@@ -299,3 +299,12 @@ a.row:hover .title { text-decoration: underline; text-decoration-thickness: 1.5p
   ::view-transition-old(root) { animation-duration: 140ms; }
   ::view-transition-new(root) { animation-duration: 260ms; animation-delay: 80ms; }
 }
+
+/* One line under the top bar when something real happens to a strategy the reader is not looking at. */
+.live-notice { display: flex; align-items: flex-start; gap: 12px; margin: 14px var(--gutter) 0; padding: 12px 14px; max-width: 860px; border: 1.5px solid var(--ink); border-radius: 10px; background: var(--paper); font-size: var(--t-15); line-height: 1.45; }
+.live-notice > span { flex: none; display: inline-flex; margin-top: 2px; }
+.live-notice p { flex: 1 1 auto; margin: 0; }
+.live-notice q { font-family: var(--serif); font-size: 1.12em; quotes: "\201C" "\201D"; }
+.live-notice a { font-weight: 600; white-space: nowrap; }
+.live-notice-close { flex: none; display: inline-flex; align-items: center; justify-content: center; width: 32px; height: 32px; margin: -5px -6px -5px 0; border: 0; border-radius: 8px; background: none; color: var(--graphite); cursor: pointer; }
+.live-notice-close:hover { color: var(--ink); background: var(--wash); }

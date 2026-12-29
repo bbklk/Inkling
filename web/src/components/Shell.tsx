@@ -1,6 +1,7 @@
 import type { ReactNode } from 'react'
 import { Link, NavLink } from 'react-router-dom'
 import { Companion } from '@/components/Companion'
+import { LiveNotice } from '@/components/LiveNotice'
 import { useSession } from '@/state/session'
 
 const links = [
@@ -26,6 +27,7 @@ export function Shell({ children }: { children: ReactNode }) {
           {stream === 'live' ? 'Live' : stream === 'retrying' ? 'Reconnecting' : 'Connecting'}
         </span>
       </header>
+      <LiveNotice />
       {children}
       <nav className="tabs" aria-label="Main">
         {links.map((l) => <NavLink key={l.to} to={l.to}>{l.label}</NavLink>)}
