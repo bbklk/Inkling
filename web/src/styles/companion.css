@@ -40,13 +40,21 @@
 .cmp-face:hover, .cmp-face[aria-expanded='true'] { border-color: var(--ink); }
 .cmp-face:focus-visible { border-radius: 50%; }
 
+/* The name under the portrait. At rest only the surname fits in the gutter; beside a saying, the full name and the method's name. */
+.cmp-caption { display: block; }
+.cmp-caption b { display: block; font-weight: 600; color: var(--ink); }
+.cmp-caption span { display: block; color: var(--graphite); }
+.cmp-name { width: 56px; margin: 3px 0 0 -6px; font-size: 11px; line-height: 1.2; text-align: center; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.cmp-name.open { position: absolute; z-index: 2; left: 14px; top: 79px; width: 100px; margin: 0; font-size: 12px; line-height: 1.25; text-align: left; white-space: normal; text-wrap: balance; }
+.cmp-name.open span { margin-top: 1px; }
+
 /* ── The saying ──────────────────────────────────────────────────────────── */
 /* At rest the card is only an empty, clipped live region. */
 .cmp-card { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
 .cmp-card[data-open] {
-  position: relative; width: min(460px, calc(100vw - 32px)); height: auto; min-height: 88px;
+  position: relative; width: min(500px, calc(100vw - 32px)); height: auto;
   overflow: visible; clip-path: none;
-  padding: 16px 48px 12px 88px;
+  padding: 16px 48px 12px 128px; min-height: 132px;
   background: var(--paper); border: 1px solid var(--ink); border-radius: 14px;
 }
 /* The control grows into the saying's portrait and stays the same button. */
@@ -57,7 +65,8 @@
 .cmp-quote::before { content: '\201C'; }
 .cmp-quote::after { content: '\201D'; }
 .cmp-by { margin-top: 9px; font-size: var(--t-13); line-height: 1.4; color: var(--graphite); }
-.cmp-by b { display: block; color: var(--ink); font-weight: 600; }
+/* The name is written under the portrait; here it stays for screen readers, which hear the saying and then who said it. */
+.cmp-by b { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
 .cmp-by a { text-decoration: underline; text-decoration-thickness: 1px; text-underline-offset: 3px; }
 .cmp-by a:hover { color: var(--ink); }
 .cmp-more {
@@ -85,6 +94,7 @@
   font-size: var(--t-15);
 }
 .cmp-who { font-family: var(--serif); font-size: var(--t-20); line-height: 1.2; letter-spacing: -0.008em; }
+.cmp-who span { display: block; margin-top: 2px; font-family: var(--sans); font-size: var(--t-13); letter-spacing: 0; color: var(--graphite); }
 .cmp-menu fieldset { min-width: 0; margin: 0; padding: 0; border: 0; }
 .cmp-menu legend { padding: 0; margin-bottom: 7px; font-size: var(--t-13); color: var(--graphite); }
 .cmp-paces { display: flex; flex-wrap: wrap; gap: 6px; }

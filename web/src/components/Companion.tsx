@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState, useSyncExternalStore } from 'react'
 import { useHome } from '@/api/queries'
-import { DotPortrait } from '@/components/DotPortrait'
+import { DotPortrait, PortraitCaption, usePortraitName } from '@/components/DotPortrait'
 import { investorKey } from '@/lib/persona'
 import { dots, type Dot } from '@/lib/portraits'
 import { INVESTOR_NAMES, type InvestorKey, type QuoteTopic } from '@/lib/quotes'
@@ -297,6 +297,7 @@ function Present({ username }: { username: string }) {
   const stored = home.data?.profile?.investor
   const investor = typeof stored === 'string' && stored.trim() ? stored.trim() : null
   const key = investorKey(investor)
+  const named = usePortraitName(investor)
   const profileKnown = home.data != null
 
   const loaded = useCompanion((s) => s.username === username)
@@ -357,6 +358,8 @@ function Present({ username }: { username: string }) {
   if (!ready) return null
 
   const who = key ? INVESTOR_NAMES[key] : null
+  // The method's name goes with a listed investor; a reader with their own approach hears from all seven.
+  const lens = key ? named?.lens ?? null : null
   const said = quote ? INVESTOR_NAMES[quote.investor] : null
   const cited = quote ? (quote.source.includes(String(quote.year)) ? quote.source : `${quote.source}, ${quote.year}`) : ''
 
@@ -410,10 +413,15 @@ function Present({ username }: { username: string }) {
       >
         <DotPortrait investor={quote ? quote.investor : investor} reader={username} size={quote ? 56 : 40} />
       </button>
+      {/* The portrait is never left to be guessed: its name sits under it. */}
+      <PortraitCaption investor={quote ? quote.investor : investor} short={!quote} className={quote ? 'cmp-name open' : 'cmp-name'} />
 
       {menuOpen && (
         <div className="cmp-menu" id="cmp-menu" role="group" aria-label="Sayings and cursor">
-          <p className="cmp-who">{who ? `Words from ${who}` : 'Words from seven investors'}</p>
+          <p className="cmp-who">
+            {who ? `Words from ${who}` : 'Words from seven investors'}
+            {lens && <span>{lens}</span>}
+          </p>
           <button type="button" className="btn line small" onClick={hearOne}>Hear one now</button>
           <fieldset>
             <legend>How often a saying appears</legend>
