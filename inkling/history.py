@@ -98,15 +98,45 @@ class MarketDataProvider:
             raise HTTPException(503, "Market data temporarily unavailable") from None
 
 
+def observation_time(bar, crypto):
+    # Unix seconds are inclusive. A daily equity bar can close early, so use
+    # 16:00 ET as a conservative availability bound before the next session.
+    if crypto:
+        return bar.time + 899
+    session = datetime.fromtimestamp(bar.time, ZoneInfo("America/New_York"))
+    return int(session.replace(hour=16, minute=0, second=0).timestamp())
+
+
 def replay(plan: Plan, days=30, end=None, series=None):
     end = end or now() // DAY * DAY
     start = end - days * DAY
     bars, source = series or MarketDataProvider.history(plan.symbol, days, end)
+    bars = [b for b in bars if b.time < end]
     start_i = next((i for i, b in enumerate(bars) if b.time >= start), len(bars))
     sample = bars[start_i:]
     if len(sample) < 2 or not enough(plan.entry, start_i):
         raise HTTPException(422, "Missing history or indicator warmup")
     crypto = plan.symbol in CRYPTO
+    if crypto and [b.time for b in sample] != list(range(start, end, 900)):
+        raise HTTPException(422, "Replay requires complete 15m bars from midnight UTC")
+    if any(
+        b.time <= a.time or (crypto and b.time - a.time != 900)
+        for a, b in zip(bars, bars[1:])
+    ):
+        raise HTTPException(422, "Invalid order or gaps in historical bars")
+    if any(
+        not (
+            0
+            < b.low
+            <= min(b.open, b.close)
+            <= max(b.open, b.close)
+            <= b.high
+            < float("inf")
+            and 0 <= b.volume < float("inf")
+        )
+        for b in bars
+    ):
+        raise HTTPException(422, "Invalid OHLCV data")
     fee = 0.00045 if crypto else 0.0001
     slip = 0.0005
     unit = Decimal(
@@ -116,9 +146,22 @@ def replay(plan: Plan, days=30, end=None, series=None):
     initial = cash = 10000.0
     notional = float(plan.amount)
     first = sample[0].open
+    reference = None
+    if plan.basis == "instruction":
+        # A present-day quote would leak future information into this replay.
+        known = (
+            plan.reference_time is not None
+            and plan.reference_time <= sample[0].time
+            and plan.reference is not None
+        )
+        reference = dict(
+            price=plan.reference if known else str(first),
+            time=plan.reference_time if known else sample[0].time,
+            proxy=not known,
+        )
     trades = []
     curve = []
-    days_hit = set()
+    first_hits = {}
     day_index = {}
     held = 0
     costs = 0.0
@@ -126,7 +169,6 @@ def replay(plan: Plan, days=30, end=None, series=None):
     exit_signal = None
     lots = []
     entered = 0
-    next_entry = start
 
     def trade(b, enter, signal, why, price):
         nonlocal cash, costs
@@ -138,6 +180,10 @@ def replay(plan: Plan, days=30, end=None, series=None):
                     unit, rounding=ROUND_DOWN
                 )
             )
+            if not qty:
+                raise HTTPException(
+                    422, "Allocation per installment is below the quantity increment"
+                )
             lots.append((b.time, qty, execution))
         else:
             qty = sum(q for _, q, _ in lots)
@@ -160,6 +206,7 @@ def replay(plan: Plan, days=30, end=None, series=None):
 
     for i, b in enumerate(sample, start_i):
         d = day(b.time)
+        observed_at = observation_time(b, crypto)
         if d not in day_index:
             day_index[d] = i - start_i
             opening = b.open
@@ -175,7 +222,20 @@ def replay(plan: Plan, days=30, end=None, series=None):
         ):
             trade(b, True, pending, "Next open after " + plan.entry.op, b.open)
             entered += 1
-            next_entry = b.time + plan.interval_days * DAY
+        elif (
+            lots
+            and entered < plan.installments
+            and b.time >= lots[0][0] + entered * plan.interval_days * DAY
+        ):
+            # The original fill fixes the schedule, as in the serial worker.
+            trade(
+                b,
+                True,
+                observation_time(bars[i - 1], crypto),
+                "Scheduled entry",
+                b.open,
+            )
+            entered += 1
         pending = None
         if lots:
             held += 1
@@ -184,23 +244,31 @@ def replay(plan: Plan, days=30, end=None, series=None):
             )
             move = sign * (b.close / avg - 1) * 100
             if plan.stop_pct and move <= -plan.stop_pct:
-                exit_signal = (b.time, "Stop loss")
+                exit_signal = (observed_at, "Stop loss")
             elif plan.take_pct and move >= plan.take_pct:
-                exit_signal = (b.time, "Take profit")
+                exit_signal = (observed_at, "Take profit")
             elif (
                 b.time + (900 if crypto else 86400)
                 >= lots[0][0] + 60 * plan.exit_minutes
             ):
-                exit_signal = (b.time, "Holding limit")
-        base = opening if plan.basis == "utc_open" else first
+                exit_signal = (observed_at, "Holding limit")
+        base = opening if reference is None else reference["price"]
         if matches(plan.entry, bars, i, base):
-            days_hit.add(d)
-            if b.time >= next_entry and (not plan.expires_at or d == day(start)):
-                pending = b.time
+            if d not in first_hits:
+                first_hits[d] = dict(
+                    date=d, signal_time=observed_at, reference=str(base)
+                )
+            if (
+                plan.mode != "Watch"
+                and not entered
+                and (not plan.expires_at or d == day(start))
+            ):
+                pending = observed_at
         value = cash + sign * sum(q for _, q, _ in lots) * b.close
         curve.append(
             dict(
                 time=b.time,
+                as_of=observed_at,
                 price=b.close,
                 equity=money(value),
                 benchmark=money(initial + notional * (b.close / first - 1)),
@@ -240,8 +308,10 @@ def replay(plan: Plan, days=30, end=None, series=None):
         win_rate_pct=(100 if pnl > 0 else 0) if closed else None,
         best_trade=money(pnl) if closed else None,
         worst_trade=money(pnl) if closed else None,
-        trigger_days=len(days_hit),
-        trigger_dates=sorted(days_hit),
+        trigger_days=len(first_hits),
+        trigger_dates=list(first_hits),
+        daily_first_hits=list(first_hits.values()),
+        replay_reference=reference,
         trades=trades,
         curve=curve,
         day_index=day_index,
@@ -256,8 +326,20 @@ def replay(plan: Plan, days=30, end=None, series=None):
             "Short, selected sample. No statistical significance or future performance inferred.",
         ],
     )
-    if plan.basis == "instruction":
+    if reference is not None:
         data["assumptions"].append(
-            "First sample open substitutes for the original instruction price."
+            "The first sample open stands in for an instruction quote unavailable at replay start."
+            if reference["proxy"]
+            else "A known instruction quote remains fixed throughout replay."
+        )
+    if plan.expires_at:
+        data["assumptions"].append(
+            "The hypothetical authorization expires at the end of the first UTC day. A final-bar signal can expire before the next open."
+        )
+    if plan.mode == "Watch":
+        data["assumptions"].append("Watch records triggers and holds cash throughout.")
+    if not crypto:
+        data["assumptions"].append(
+            "Daily equity observations are timestamped at 16:00 ET, including early closes."
         )
     return data

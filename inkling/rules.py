@@ -115,7 +115,9 @@ def matches(c, bars, i, base, price=None):
     if op == "friday":
         return (b.time // 86400 + 4) % 7 == 5
     if op == "drop":
-        return (b.low if price is None else px) <= base * (1 - c.value / 100)
+        observed = Decimal(str(b.low if price is None else px))
+        threshold = Decimal(str(base)) * (1 - Decimal(str(c.value)) / 100)
+        return observed <= threshold
     if op == "below":
         return px <= c.value
     if op == "above":
@@ -127,7 +129,7 @@ def matches(c, bars, i, base, price=None):
         if op == "any":
             return any(results)
         return not results[0] if enough(c, i) else False
-    if i < n + 1:
+    if not enough(c, i):
         return False
     if op == "bounce":
         return px >= min(x.low for x in bars[i - n + 1 : i + 1]) * (1 + c.value / 100)
@@ -151,4 +153,8 @@ def matches(c, bars, i, base, price=None):
 def enough(c, i):
     if c.children:
         return all(enough(x, i) for x in c.children)
-    return c.op in ("now", "friday", "drop", "below", "above") or i >= c.period + 1
+    if c.op in ("now", "friday", "drop", "below", "above"):
+        return True
+    if c.op in ("bounce", "above_sma"):
+        return i >= c.period - 1
+    return i >= c.period + (1 if c.op == "rsi_recovery" else 0)
