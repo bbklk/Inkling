@@ -35,14 +35,27 @@ export async function logIn(page: Page, user: TestUser) {
 
 /** Calls the API from inside the page, with the page's own cookie and CSRF token. Useful for test setup only. */
 export async function apiFromPage<T>(page: Page, method: 'GET' | 'POST' | 'PUT', path: string, body?: unknown): Promise<T> {
+  // A proxy can answer 502 with an empty body while the API restarts or is busy. Reads are safe to
+  // repeat and every write in these tests carries a request id, so a gateway error is retried; any
+  // other failure is reported in the server's own words instead of as a JSON parsing error.
   return page.evaluate(async ({ method, path, body }) => {
-    const home = await (await fetch('/api/me/home', { credentials: 'same-origin' })).json()
-    const response = await fetch(path, {
+    const call = async (url: string, init: RequestInit) => {
+      let last = ''
+      for (let attempt = 0; attempt < 4; attempt++) {
+        const response = await fetch(url, { credentials: 'same-origin', ...init })
+        const text = await response.text()
+        if (response.ok) return text ? JSON.parse(text) : null
+        last = `${init.method ?? 'GET'} ${url} answered ${response.status}: ${text.slice(0, 300)}`
+        if (![502, 503, 504].includes(response.status)) break
+        await new Promise((resolve) => setTimeout(resolve, 800 * (attempt + 1)))
+      }
+      throw new Error(last)
+    }
+    const home = await call('/api/me/home', {})
+    return call(path, {
       method,
-      credentials: 'same-origin',
       headers: { 'Content-Type': 'application/json', 'X-CSRF-Token': home.csrf_token },
       body: body === undefined ? undefined : JSON.stringify(body),
     })
-    return response.json()
   }, { method, path, body }) as Promise<T>
 }
