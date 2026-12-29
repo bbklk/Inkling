@@ -15,6 +15,7 @@ export const knobs: Partial<Record<Op, { value?: { min: number; max: number; ste
   below: { value: { min: 1, max: 1_000_000, step: 1, unit: '$' } },
   above: { value: { min: 1, max: 1_000_000, step: 1, unit: '$' } },
   rsi_below: { value: { min: 5, max: 95, step: 1, unit: '' }, period: { min: 2, max: 50, step: 1 } },
+  rsi_above: { value: { min: 5, max: 95, step: 1, unit: '' }, period: { min: 2, max: 50, step: 1 } },
   rsi_recovery: { value: { min: 5, max: 95, step: 1, unit: '' }, period: { min: 2, max: 50, step: 1 } },
   above_sma: { period: { min: 5, max: 200, step: 1 } },
   breakout: { period: { min: 5, max: 200, step: 1 } },
@@ -27,6 +28,7 @@ export const opNames: Record<Op, string> = {
   below: 'Price below a level',
   above: 'Price above a level',
   rsi_below: 'RSI below a level',
+  rsi_above: 'RSI above a level',
   rsi_recovery: 'RSI recovering above a level',
   bounce: 'A bounce off the low',
   above_sma: 'Close above the moving average',
@@ -43,6 +45,7 @@ export const addable: { op: Op; seed: Condition }[] = [
   { op: 'drop', seed: { op: 'drop', value: 3 } },
   { op: 'rsi_below', seed: { op: 'rsi_below', value: 30, period: 14 } },
   { op: 'rsi_recovery', seed: { op: 'rsi_recovery', value: 30, period: 14 } },
+  { op: 'rsi_above', seed: { op: 'rsi_above', value: 70, period: 14 } },
   { op: 'bounce', seed: { op: 'bounce', value: 3 } },
   { op: 'above_sma', seed: { op: 'above_sma', period: 20 } },
   { op: 'breakout', seed: { op: 'breakout', period: 20 } },
@@ -59,6 +62,7 @@ export function conditionText(c: Condition, basis: Plan['basis']): string {
     case 'below': return `if it falls below ${usd(v)}`
     case 'above': return `if it rises above ${usd(v)}`
     case 'rsi_below': return `if RSI(${n}) is below ${v}`
+    case 'rsi_above': return `if RSI(${n}) is above ${v}`
     case 'rsi_recovery': return `once RSI(${n}) climbs back above ${v}`
     case 'bounce': return `once it bounces ${v}% off its low`
     case 'above_sma': return `once it closes above its ${n}-bar average`

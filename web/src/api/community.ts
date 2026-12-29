@@ -13,19 +13,12 @@ import { duration, newId, pct, plural, usd, utcDay } from '@/lib/format'
 
 // ── Shapes the live API returns ─────────────────────────────────────────────
 
-/** The replay summary frozen into a post at the moment it was published. Demo posts carry none. */
-export interface ReplaySnapshot {
-  total_return_pct: number
-  max_drawdown_pct: number
-  source: string
-  start: C.UTC
-  end: C.UTC
-  trade_count: number
-}
+/** The replay summary frozen into a post at the moment it was published. Demo posts may carry none. */
+export type ReplaySnapshot = C.ReplaySummary
 
-export interface Post extends C.Post { replay?: ReplaySnapshot }
+export type Post = C.Post
 
-export interface Subscription extends C.Subscription { status?: string }
+export type Subscription = C.Subscription
 
 export interface DiscoverPage { posts: Post[]; following: Subscription[] }
 

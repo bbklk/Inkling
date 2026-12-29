@@ -15,7 +15,7 @@ const post = (id: string, over: Partial<Post> = {}): Post => ({
   id, creator: 'alex', title: `Post ${id}`, version: 1, fee_pct: '1', plan: plan(), demo: false, created_at: 1000, ...over,
 })
 
-const snapshot = (ret: number, dd: number, trades = 2) => ({ total_return_pct: ret, max_drawdown_pct: dd, source: 'Hyperliquid Testnet', start: 0, end: 2_592_000, trade_count: trades })
+const snapshot = (ret: number, dd: number, trades = 2) => ({ total_return_pct: ret, max_drawdown_pct: dd, source: 'Hyperliquid Testnet', start: 0, end: 2_592_000, trade_count: trades, profit_loss: null, initial_capital: null, benchmark_return_pct: null, allocation_return_pct: null })
 
 describe('figuresOf', () => {
   it('reads a published summary against the money put in, not the $10,000 account', () => {

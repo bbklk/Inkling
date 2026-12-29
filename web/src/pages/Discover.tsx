@@ -51,6 +51,7 @@ const STARTS: Record<Condition['op'], string> = {
   below: 'below a price',
   above: 'above a price',
   rsi_below: 'on a low RSI',
+  rsi_above: 'when RSI is high',
   rsi_recovery: 'as RSI recovers',
   bounce: 'on a bounce',
   above_sma: 'above its average',

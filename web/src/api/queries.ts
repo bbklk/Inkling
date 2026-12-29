@@ -4,9 +4,9 @@ import type {
   ActivityPage, Backtest, Credentials, Explanation, Health, Home, Idea, Plan, PortfolioView, Preview, Research,
   Session, Strategy, StrategyBundle, StrategyList,
 } from './types'
+import type { InvestorOverview, PersonaResponse } from '@contract'
 import { newId } from '@/lib/format'
 import { useSession } from '@/state/session'
-import { awayEvents } from '@/lib/ideas'
 
 export const keys = {
   health: ['health'] as const,
@@ -16,6 +16,8 @@ export const keys = {
   activity: ['activity'] as const,
   strategy: (id: string) => ['strategy', id] as const,
   idea: (id: string) => ['idea', id] as const,
+  investors: ['investors'] as const,
+  persona: ['persona'] as const,
 }
 
 const retry = (count: number, error: unknown) =>
@@ -48,7 +50,6 @@ export function useHome(enabled = true) {
         session.signIn(home.user)
         const last = home.since_last_visit.reduce((m, e) => Math.max(m, e.cursor ?? 0), 0)
         if (last) session.seedCursor(last)
-        awayEvents(home.csrf_token, home.since_last_visit)
         return home
       } catch (error) {
         if (error instanceof ApiError && error.status === 401) {
@@ -105,9 +106,23 @@ export function useSaveProfile() {
   const client = useQueryClient()
   return useMutation({
     mutationFn: (profile: Record<string, unknown>) => put<unknown>('/api/me/profile', profile),
-    onSuccess: () => client.invalidateQueries({ queryKey: keys.home }),
+    onSuccess: () => {
+      void client.invalidateQueries({ queryKey: keys.persona })
+      return client.invalidateQueries({ queryKey: keys.home })
+    },
   })
 }
+
+/** The public catalogue of investor methods: stable id, full name, persona name (lens), question and sources. */
+export const useInvestors = () =>
+  useQuery({ queryKey: keys.investors, queryFn: () => get<InvestorOverview[]>('/api/investors'), staleTime: 3_600_000, retry })
+
+/** What the server derives from the stored profile: the chosen investor, a risk label, a first idea and why. */
+export const usePersona = (enabled = true) =>
+  useQuery({ queryKey: keys.persona, enabled, queryFn: () => get<PersonaResponse>('/api/me/persona'), staleTime: 30_000, retry })
+
+/** Tells the server the reader has seen everything up to this event, so the next visit starts after it. */
+export const acknowledgeVisit = (cursor: number) => post<{ cursor: number }>('/api/me/visit', { cursor })
 
 // ── Ideas ───────────────────────────────────────────────────────────────────
 
