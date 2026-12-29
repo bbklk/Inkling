@@ -1,0 +1,70 @@
+x-app: &app
+  image: ${COMPOSE_PROJECT_NAME:-inkling}-server
+  build: .
+  restart: unless-stopped
+  depends_on:
+    postgres: {condition: service_healthy}
+    redis: {condition: service_healthy}
+  environment: &common
+    DATABASE_URL: postgresql+psycopg://postgres:${DB_PASSWORD:?set DB_PASSWORD}@postgres:5432/inkling
+    REDIS_URL: redis://redis:6379/0
+    RELEASE: ${RELEASE:-local}
+services:
+  postgres:
+    image: postgres:16-alpine
+    restart: unless-stopped
+    environment:
+      POSTGRES_DB: inkling
+      POSTGRES_PASSWORD: ${DB_PASSWORD}
+    volumes: [pgdata:/var/lib/postgresql/data]
+    healthcheck:
+      test: [CMD-SHELL, pg_isready -U postgres -d inkling]
+      interval: 3s
+      timeout: 3s
+      retries: 20
+  redis:
+    image: redis:7.4.6-alpine
+    restart: unless-stopped
+    healthcheck:
+      test: [CMD, redis-cli, ping]
+      interval: 3s
+      timeout: 3s
+      retries: 20
+  api:
+    <<: *app
+    environment:
+      <<: *common
+      PUBLIC_ORIGIN: ${PUBLIC_ORIGIN:-}
+      MODEL_ID: ${MODEL_ID:-gpt-4.1-mini}
+      MODEL_BASE_URL: ${MODEL_BASE_URL:-https://api.openai.com/v1}
+      MODEL_API_KEY: ${MODEL_API_KEY:-}
+    command: [sh, -c, 'alembic upgrade head && exec uvicorn inkling.api:app --host 0.0.0.0 --port 8000 --no-access-log']
+    healthcheck:
+      test: [CMD, python, -c, "import urllib.request as u; u.urlopen('http://127.0.0.1:8000/api/health')"]
+      interval: 5s
+      timeout: 4s
+      retries: 15
+  worker:
+    <<: *app
+    depends_on:
+      api: {condition: service_healthy}
+    environment:
+      <<: *common
+      INKLING_SIGNER: ${INKLING_SIGNER:-disabled}
+      HL_ACCOUNT_ADDRESS: ${HL_ACCOUNT_ADDRESS:-}
+      HL_API_WALLET_ADDRESS: ${HL_API_WALLET_ADDRESS:-}
+      HL_API_PRIVATE_KEY: ${HL_API_PRIVATE_KEY:-}
+      PAUSE_NEW: ${PAUSE_NEW:-0}
+      EMERGENCY_CLOSE: ${EMERGENCY_CLOSE:-0}
+    command: [python, -m, inkling.worker]
+  gateway:
+    image: nginx:alpine
+    restart: unless-stopped
+    depends_on:
+      api: {condition: service_healthy}
+    ports: ["127.0.0.1:${PORT:-18481}:80"]
+    volumes:
+      - ./gateway.conf:/etc/nginx/conf.d/default.conf:ro
+      - ${WEB_ROOT:-./demo}:/usr/share/nginx/html:ro
+volumes:
+  pgdata:

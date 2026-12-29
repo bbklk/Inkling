@@ -1,0 +1,27 @@
+<!doctype html>
+<html lang="en">
+<meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Inkling • Market notebook</title>
+<link rel="stylesheet" href="/style.css">
+<header><a href="/" class="brand"><i>✳</i> inkling</a><span>Market notebook</span><span id="account">Test funds only</span></header>
+<main>
+<section id="welcome">
+<small>THE IDEA LAB &nbsp; / &nbsp; TEST FUNDS ONLY</small>
+<h1>What’s your<br><em>hunch?</em></h1>
+<p>Put a market idea into words. Explore the last 30 days, adjust the rules and decide what to run.</p>
+<form id="auth"><input name="username" autocomplete="username" placeholder="Username" aria-label="Username" required minlength="3" maxlength="24"><input name="password" autocomplete="current-password" type="password" placeholder="Password · 8+ characters" aria-label="Password" required minlength="8" maxlength="128"><button value="register">Create account ↗</button><button class="light" value="login">Sign in</button></form>
+</section>
+<aside id="tape"><small>ETH / USD &nbsp; · &nbsp; TESTNET</small><h2 id="quote">…</h2><div id="plot"></div><p id="time"></p></aside>
+<section id="desk" hidden>
+<small>YOUR NOTEBOOK &nbsp; / &nbsp; TEST FUNDS ONLY</small>
+<h2>Start with an idea.</h2>
+<textarea id="thought" rows="3" maxlength="1500" placeholder="If ETH drops 3% today, buy $100 of it."></textarea>
+<div id="samples" class="row"></div><button id="analyze">Explore idea →</button>
+<div id="answer"></div><div id="plans"></div><div id="result"></div>
+</section>
+<aside id="library" hidden></aside>
+</main>
+<div role="status" id="status"></div>
+<footer>Inkling &nbsp; / &nbsp; All times UTC &nbsp; / &nbsp; No real money</footer>
+<script src="/app.js"></script>
+</html>
