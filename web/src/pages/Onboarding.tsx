@@ -6,17 +6,22 @@ import { ApiError } from '@/api/client'
 import { keys, useHome, useInvestors, usePersona, useSaveProfile } from '@/api/queries'
 import type { Home } from '@/api/types'
 import { nudge } from '@/components/Companion'
-import { DotPortrait, PortraitCaption, gridFor } from '@/components/DotPortrait'
+import { DotPortrait, usePortraitName } from '@/components/DotPortrait'
+import { useFrame } from '@/components/Line'
 import { Mark } from '@/components/Mark'
-import { PersonaCurve, useBox } from '@/components/PersonaCurve'
+import { Card, CARD_PER, CARD_W, LINE, type CardData, type CardHandle, type CardTimes } from '@/components/onboarding/Card'
+import { prepareFace, useFace } from '@/components/onboarding/faces'
+import { Bends, Figures, LineBand, inkPath, place, type Box } from '@/components/onboarding/LineBand'
+import { cardImage, download, fileName } from '@/components/onboarding/saveCard'
+import { useBox } from '@/components/PersonaCurve'
 import { usd } from '@/lib/format'
+import { Spring } from '@/lib/line'
 import { reducedMotion } from '@/lib/motion'
 import {
-  DROP_SCENE, FIELDS, OWN_APPROACH, WORDS_LIMIT, adoptCatalogue, answeredCount, firstUnanswered, investorChoices, isStep, lensOf,
-  nextStep, ownWords, portray, questionFor, readAnswers, sentence, suggestedInvestor, wordsOf,
-  type Answers, type Choice, type Field, type Step,
+  DROP_SCENE, FIELDS, OWN_APPROACH, WORDS_LIMIT, adoptCatalogue, answeredCount, dayKey, emblemOf, firstUnanswered, investorChoices, isStep, lensOf,
+  linePoints, nextStep, ownWords, portray, profileCode, questionFor, readAnswers, sentence, serialOf, suggestedInvestor, wordsOf,
+  type Answers, type Choice, type Emblem, type Field, type Step,
 } from '@/lib/persona'
-import { dotPath, dots, type Dot } from '@/lib/portraits'
 import '@/styles/onboarding.css'
 
 /** An answer given here that the server has not confirmed yet. Null clears the answer. */
@@ -31,9 +36,10 @@ interface Point { x: number; y: number }
 /**
  * What the profile plays when the reader gets there: the whole reveal the first time they
  * finish the questions, or only the portrait and the name after they change the investor.
- * The point is where they last clicked, which the lemon ground spreads from.
+ * The point is where they last clicked, which the lemon ground spreads from; the band is
+ * where their inked line was on the question page, which it lifts off from.
  */
-interface Play extends Point { kind: 'arrive' | 'change' }
+interface Play extends Point { kind: 'arrive' | 'change'; band?: Box }
 /** The reader has finished and is on the way to the profile: it opens once everything is saved and the server has answered. */
 interface Leaving { at: number; pause: number; play: Play | null }
 
@@ -41,37 +47,12 @@ interface Leaving { at: number; pause: number; play: Play | null }
 const PAUSE_MS = 260
 const SCENE_HOLD_MS = 450
 const SCENE_FALL_MS = 2400
-/** Answers longer than this may wrap inside the profile paragraph; shorter ones stay on one line. */
-const LONG_ANSWER = 30
 /** The count of characters appears once this many have been written. */
 const COUNT_FROM = WORDS_LIMIT - 100
-/** How long the dots of a portrait take to gather, and how far outside its square they start (as a share of its width). */
-const ASSEMBLE_MS = 1160
-const FLIGHT_MS = 600
-const REACH = 0.6
 /** The companion says something this long after the reveal has come to rest. */
 const MEET_AFTER_MS = 3000
 
 const stepUrl = (step: Step) => `/onboarding?step=${step}`
-
-/** The width of the large portrait on the profile: enough to carry the page, small enough to leave the first idea in view. */
-const faceSize = () => Math.round(Math.min(340, Math.max(200, window.innerHeight * 0.36)) / 4) * 4
-
-const drawn = new Map<string, readonly Dot[]>()
-/**
- * The dots of the large portrait. Working them out takes a moment, so they are kept, and the
- * page works them out while the last answer is being saved instead of when the reveal begins.
- */
-function faceDots(investor: string, reader: string, size: number): readonly Dot[] {
-  const key = `${investor}|${investor === OWN_APPROACH ? reader : ''}|${gridFor(size)}`
-  let list = drawn.get(key)
-  if (!list) {
-    list = dots(investor, gridFor(size), { reader })
-    if (drawn.size > 12) drawn.clear()
-    drawn.set(key, list)
-  }
-  return list
-}
 
 /** Where a control was clicked, or its middle when it was pressed from the keyboard. */
 function pointOf(e: { clientX?: number; clientY?: number }, control: Element): Point {
@@ -115,22 +96,27 @@ function Flow({ username, stored }: { username: string; stored: Record<string, u
   /** Saves under way, each counted until the server's reading of the new profile has come back too. */
   const [settling, setSettling] = useState(0)
   const [leaving, setLeaving] = useState<Leaving | null>(null)
+  /** The reader has finished and everything is in: ink is running along their line. */
+  const [inking, setInking] = useState(false)
   const [play, setPlay] = useState<Play | null>(null)
   const settled = useCallback(() => setPlay(null), [])
   const [saveError, setSaveError] = useState<string | null>(null)
   const [refusal, setRefusal] = useState<Refusal | null>(null)
   const [savedHere, setSavedHere] = useState(false)
 
+  // What the server has accepted while saves are still going out. A reading of the profile taken
+  // between two saves can be a step behind; until the saves have settled, an accepted answer stands.
+  const [held, setHeld] = useState<Partial<Record<Field, string | null>>>({})
   const answers = useMemo<Answers>(() => {
     const merged: Answers = { ...server }
     for (const field of FIELDS) {
-      const draft = drafts[field]
-      if (!draft) continue
-      if (draft.value === null) delete merged[field]
-      else merged[field] = draft.value
+      const value = drafts[field] ? drafts[field].value : held[field]
+      if (value === undefined) continue
+      if (value === null) delete merged[field]
+      else merged[field] = value
     }
     return merged
-  }, [server, drafts])
+  }, [server, drafts, held])
 
   // Where to pick up is decided once, from what was stored when the page opened:
   // the first question without an answer, or the profile when all six have one.
@@ -201,6 +187,7 @@ function Flow({ username, stored }: { username: string; stored: Record<string, u
               mark(unsent, null)
               stay()
               setLeaving(null)
+              setInking(false)
               setRefusal({ step: from, message: error.message })
               navigate(stepUrl(from), { replace: true })
             } else {
@@ -210,6 +197,7 @@ function Flow({ username, stored }: { username: string; stored: Record<string, u
             return
           }
           client.setQueryData<Home | null>(keys.home, (old) => (old ? { ...old, profile: { ...old.profile, [field]: value } } : old))
+          setHeld((h) => ({ ...h, [field]: value }))
           mark([change], null)
           setSavedHere(true)
         }
@@ -222,26 +210,41 @@ function Flow({ username, stored }: { username: string; stored: Record<string, u
     })
   }, [client, mutateAsync, navigate, stay])
 
+  useEffect(() => {
+    if (settling === 0) setHeld((h) => (Object.keys(h).length ? {} : h))
+  }, [settling])
+
   const failed = FIELDS.filter((f) => drafts[f]?.state === 'failed')
   const saving = FIELDS.some((f) => drafts[f]?.state === 'saving')
   const retry = () => persist(failed.map((f) => [f, drafts[f]!.value] as const), failed[0]!)
-  /** Everything the profile page shows from the server is in, and belongs to the answers as they now stand. */
-  const ready = settling === 0 && !persona.isPending && !lenses.isPending
+  // The card's portrait is worked out away from the page, ahead of the moment it is needed:
+  // for every choice while the reader is choosing, and for the one they have chosen.
+  const face = useFace(answers.investor, username)
+  useEffect(() => {
+    if (step !== 'investor') return
+    for (const choice of investorChoices(catalogue)) prepareFace(choice.key, username)
+    prepareFace(OWN_APPROACH, username)
+  }, [step, catalogue, username])
+  /** Everything the profile page shows is in, and belongs to the answers as they now stand. */
+  const ready = settling === 0 && !persona.isPending && !lenses.isPending && face !== null
 
   /** The reader has dealt with the last open question: the profile opens as soon as it can be shown whole. */
   const finish = (point: Point, investor: string | null, pause: number) => {
     const kind = !earned.current ? 'arrive' : investor !== seenInvestor.current ? 'change' : null
     setLeaving({ at: performance.now(), pause, play: kind && { kind, ...point } })
-    // The portrait is prepared now, once the chosen answer has been painted, so the reveal starts without a hitch.
-    if (investor) window.setTimeout(() => faceDots(investor, username, faceSize()), 60)
+    prepareFace(investor, username)
+    // The line is at the top of the page: bring it back into view, so the reader sees it take its ink.
+    if (window.scrollY > 0) window.scrollTo({ top: 0, behavior: reducedMotion() ? 'auto' : 'smooth' })
   }
   const unsaved = failed.length > 0
   useEffect(() => {
     if (!leaving) return
     // An answer that did not reach the server keeps the reader here, where they can send it again.
-    if (unsaved) { setLeaving(null); return }
+    if (unsaved) { setLeaving(null); setInking(false); return }
     if (!ready) return
     const timer = window.setTimeout(() => {
+      // The first arrival is inked on this page first; the profile opens when the ink has run.
+      if (leaving.play?.kind === 'arrive' && !reducedMotion()) { setInking(true); return }
       if (leaving.play?.kind === 'arrive') earned.current = true
       setPlay(leaving.play)
       setLeaving(null)
@@ -249,6 +252,33 @@ function Flow({ username, stored }: { username: string; stored: Record<string, u
     }, Math.max(0, leaving.pause - (performance.now() - leaving.at)))
     return () => window.clearTimeout(timer)
   }, [leaving, unsaved, ready, navigate])
+  const inked = (band: Box) => {
+    if (!leaving?.play) return
+    earned.current = true
+    setPlay({ ...leaving.play, band: band.w > 0 ? band : undefined })
+    setLeaving(null)
+    setInking(false)
+    navigate(stepUrl('profile'))
+  }
+
+  // Like the rest of the reveal, the inking can be cut short: a press or a key opens the finished card at once.
+  useEffect(() => {
+    if (!inking) return
+    const skip = () => {
+      earned.current = true
+      setPlay(null)
+      setLeaving(null)
+      setInking(false)
+      navigate(stepUrl('profile'))
+    }
+    const quiet = { capture: true, passive: true } as const
+    window.addEventListener('pointerdown', skip, quiet)
+    window.addEventListener('keydown', skip, quiet)
+    return () => {
+      window.removeEventListener('pointerdown', skip, quiet)
+      window.removeEventListener('keydown', skip, quiet)
+    }
+  }, [inking, navigate])
 
   /** Records the reader's answer to `from`, then moves on from `point`, or stays on the question when there is none. */
   const answer = (from: Field, changes: readonly Change[], point: Point | null) => {
@@ -315,86 +345,81 @@ function Flow({ username, stored }: { username: string; stored: Record<string, u
     ))
 
   return (
-    <main className="page onb">
+    <main className="page onb onb-asking" data-tight={step === 'reaction' || step === 'investor' ? '' : undefined}>
       <div className="onb-head">
         <p className="onb-progress">
           <span className="num">{index + 1} of {FIELDS.length}</span>
-          <span className="onb-ticks" aria-hidden="true">
-            {FIELDS.map((f) => <i key={f} data-state={f === step ? 'here' : answers[f] ? 'done' : 'open'} />)}
-          </span>
           <span role="status">{unsaved ? '' : saving ? 'Saving' : leaving ? 'Drawing your profile' : savedHere ? 'Saved' : ''}</span>
         </p>
-        <Link className="btn plain small" to="/home">Skip for now</Link>
+        <div className="onb-head-links">
+          {answered > 0 && <Link className="btn plain small" to={stepUrl('profile')}>See my profile</Link>}
+          <Link className="btn plain small" to="/home">Skip for now</Link>
+        </div>
       </div>
+
+      <aside className="onb-band" aria-label="Your profile so far">
+        <LineBand username={username} answers={answers} step={step} thinking={!!leaving && !ready} inking={inking} onInked={inked} />
+        <Bends said={sentence(answers)} step={step} unsaved={(field) => !!drafts[field]} urlOf={stepUrl} />
+        <p className="onb-band-note">
+          {answered === 0
+            ? 'Each answer bends one stretch of this line. It is saved the moment you give it, and you can change any of them later. The line is an emblem of your answers, not price data.'
+            : 'Your line. An emblem drawn from your name and your answers, not price data.'}
+        </p>
+      </aside>
 
       {notSaved}
 
-      <div className="onb-layout">
-        <section className="onb-q" aria-labelledby="onb-question" key={step}>
-          {step === 'reaction' ? (
-            <RiskScene heading={heading} ask={question.ask}>{options(question.choices)}</RiskScene>
-          ) : (
-            <>
-              <h1 id="onb-question" tabIndex={-1} ref={heading as Ref<HTMLHeadingElement>}>{question.ask.replace('{username}', username)}</h1>
-              {question.note && <p className="onb-note">{question.note}</p>}
-              <div className={`onb-options${picking ? ' two' : ''}`} role="group" aria-labelledby="onb-question">
-                {options(picking ? investorChoices(catalogue) : question.choices)}
-                {picking && (
-                  <OwnApproach
-                    chosen={own}
-                    words={own ? answers.philosophy ?? '' : words}
-                    face={<DotPortrait investor={OWN_APPROACH} reader={username} size={FACE_SMALL} />}
-                    lens={lensOf(OWN_APPROACH, catalogue)?.lens}
-                    onUse={(text, point) => answer('investor', [['philosophy', text], ['investor', OWN_APPROACH]], point)}
-                  />
-                )}
-              </div>
-              {step === 'philosophy' && (own || words) && (
-                // With an approach of their own, the reader's sentence is the answer here and stays editable.
-                <WordsForm
-                  id="onb-words"
-                  label="In my own words"
-                  help={own ? 'Inkling holds each proposal up to this sentence and quotes it back to you.' : 'You wrote this yourself. Choosing an answer above replaces it.'}
-                  initial={words}
-                  chosen={!!words}
-                  submit="Save my words"
-                  onSubmit={(text, point) => answer('philosophy', [['philosophy', text]], point)}
+      <section className="onb-q" aria-labelledby="onb-question" key={step}>
+        {step === 'reaction' ? (
+          <RiskScene heading={heading} ask={question.ask}>{options(question.choices)}</RiskScene>
+        ) : (
+          <>
+            <h1 id="onb-question" tabIndex={-1} ref={heading as Ref<HTMLHeadingElement>}><Figures text={question.ask.replace('{username}', username)} /></h1>
+            {question.note && <p className="onb-note">{question.note}</p>}
+            <div className="onb-options" data-count={picking ? 8 : question.choices.length} role="group" aria-labelledby="onb-question">
+              {options(picking ? investorChoices(catalogue) : question.choices)}
+              {picking && (
+                <OwnApproach
+                  chosen={own}
+                  words={own ? answers.philosophy ?? '' : words}
+                  face={<DotPortrait investor={OWN_APPROACH} reader={username} size={FACE_SMALL} />}
+                  lens={lensOf(OWN_APPROACH, catalogue)?.lens}
+                  onUse={(text, point) => answer('investor', [['philosophy', text], ['investor', OWN_APPROACH]], point)}
                 />
               )}
-            </>
-          )}
-          {refused}
-          <div className="onb-foot">
-            {previous && <Link className="btn plain small" to={stepUrl(previous)}>Back</Link>}
-            <Link
-              className="btn plain small" to={stepUrl(onward)}
-              onClick={onward === 'profile' ? (e) => {
-                // The last open question: the profile waits for the server's reading before it opens.
-                e.preventDefault()
-                if (!leaving) finish(pointOf(e, e.currentTarget), answers.investor ?? null, 0)
-              } : undefined}
-            >
-              {answers[step] ? 'Keep this answer' : 'Skip this question'}
-            </Link>
-            {picking && answers.investor && (
-              <button type="button" className="btn plain small" onClick={() => answer('investor', [['investor', null]], null)}>Clear my choice</button>
+            </div>
+            {step === 'philosophy' && (own || words) && (
+              // With an approach of their own, the reader's sentence is the answer here and stays editable.
+              <WordsForm
+                id="onb-words"
+                label="In my own words"
+                help={own ? 'Inkling holds each proposal up to this sentence and quotes it back to you.' : 'You wrote this yourself. Choosing an answer above replaces it.'}
+                initial={words}
+                chosen={!!words}
+                submit="Save my words"
+                onSubmit={(text, point) => answer('philosophy', [['philosophy', text]], point)}
+              />
             )}
-          </div>
-        </section>
-
-        <aside className="onb-sofar" aria-labelledby="onb-sofar-title">
-          <h2 id="onb-sofar-title">Your profile so far</h2>
-          <PersonaCurve username={username} answers={answers} />
-          {answered === 0 ? (
-            <p className="small quiet">Each answer adds a stroke to your line and a sentence here. It is saved the moment you give it, and you can change any of them later.</p>
-          ) : (
-            <>
-              <Said answers={answers} drafts={drafts} />
-              <div><Link className="btn line small" to={stepUrl('profile')}>See my profile</Link></div>
-            </>
+          </>
+        )}
+        {refused}
+        <div className="onb-foot">
+          {previous && <Link className="btn plain small" to={stepUrl(previous)}>Back</Link>}
+          <Link
+            className="btn plain small" to={stepUrl(onward)}
+            onClick={onward === 'profile' ? (e) => {
+              // The last open question: the profile waits for the server's reading before it opens.
+              e.preventDefault()
+              if (!leaving) finish(pointOf(e, e.currentTarget), answers.investor ?? null, 0)
+            } : undefined}
+          >
+            {answers[step] ? 'Keep this answer' : 'Skip this question'}
+          </Link>
+          {picking && answers.investor && (
+            <button type="button" className="btn plain small" onClick={() => answer('investor', [['investor', null]], null)}>Clear my choice</button>
           )}
-        </aside>
-      </div>
+        </div>
+      </section>
     </main>
   )
 }
@@ -575,7 +600,20 @@ function DropScene({ onEnd }: { onEnd: () => void }) {
     }
     setProgress(0)
     frame = requestAnimationFrame(tick)
-    return () => cancelAnimationFrame(frame)
+    // A reader in a hurry can cut the fall short: a press or a key shows its end, and the question with it.
+    const skip = () => {
+      cancelAnimationFrame(frame)
+      setProgress(1)
+      onEnd()
+    }
+    const quiet = { capture: true, passive: true } as const
+    window.addEventListener('pointerdown', skip, quiet)
+    window.addEventListener('keydown', skip, quiet)
+    return () => {
+      cancelAnimationFrame(frame)
+      window.removeEventListener('pointerdown', skip, quiet)
+      window.removeEventListener('keydown', skip, quiet)
+    }
   }, [run, still, onEnd])
 
   const values = DROP_SCENE.values
@@ -625,69 +663,46 @@ function DropScene({ onEnd }: { onEnd: () => void }) {
   )
 }
 
-/** A long answer may wrap, but its last word stays with the mark that says it can be changed. */
-function Wrapped({ text }: { text: string }) {
-  const cut = text.lastIndexOf(' ') + 1
-  return <>{text.slice(0, cut)}<span className="onb-tail">{text.slice(cut)}</span></>
-}
-
-/** The reader's answers as their own short paragraph. Every answer is a way back to its question. */
-function Said({ answers, drafts }: { answers: Answers; drafts: Drafts }) {
-  const said = sentence(answers)
-  const open = said.filter((s) => !s.answered)
-  return (
-    <div className="onb-said">
-      <p>
-        {said.filter((s) => s.answered).map((s) => (
-          <span key={s.field}>
-            {s.before}
-            <Link
-              className={`tok pick onb-tok${drafts[s.field] ? ' unsaved' : ''}${s.text.length > LONG_ANSWER ? ' long' : ''}`}
-              to={stepUrl(s.field)}
-              aria-label={`${s.before}${s.text}${s.after} Change this answer.`}
-            >
-              {s.text.length > LONG_ANSWER ? <Wrapped text={s.text} /> : s.text}
-            </Link>
-            {s.after}{' '}
-          </span>
-        ))}
-      </p>
-      {open.length > 0 && (
-        <p className="onb-open">
-          Still open:{' '}
-          {open.map((s, i) => (
-            <span key={s.field}>
-              <Link className="tok pending onb-tok" to={stepUrl(s.field)}>{s.text}</Link>
-              {i < open.length - 1 ? ', ' : '.'}
-            </span>
-          ))}
-        </p>
-      )}
-    </div>
-  )
-}
-
 /** When each part of the reveal starts, in milliseconds from arrival. Left out, a part is simply there. */
-interface Times { ink?: number; face?: number; caption?: number; lead?: number; name: number; rest?: number; end: number }
+interface Times { card: CardTimes; name?: number; sides?: number; end: number }
 
-const timesFor = (kind: Play['kind'], face: boolean): Times =>
+const timesFor = (kind: Play['kind'], face: boolean, flight: boolean): Times =>
   kind === 'arrive'
-    ? face ? { ink: 200, face: 800, caption: 1900, lead: 1950, name: 2200, rest: 3000, end: 3350 } : { ink: 200, lead: 900, name: 1150, rest: 1950, end: 2300 }
-    : face ? { face: 0, caption: 1100, name: 1000, end: 1950 } : { name: 0, end: 950 }
+    ? face
+      ? { card: { flight, paper: 420, accent: 1000, face: 950, extras: 1400, caption: 2050, lead: 2150, name: 2350, words: 2650, details: 2850, serial: 3200 }, sides: 3300, end: 3750 }
+      : { card: { flight, paper: 420, lead: 1050, name: 1250, extras: 1400, details: 1850, serial: 2200 }, sides: 2300, end: 2750 }
+    : face
+      ? { card: { accent: 0, face: 0, extras: 300, caption: 1100, name: 1000, words: 1250 }, name: 1000, end: 1950 }
+      : { card: { name: 0, extras: 0 }, name: 0, end: 950 }
 
 /** The props that give an element its place in the sequence: a shared motion class and when it starts. */
 const at = (ms: number | undefined, motion: string, base?: string) =>
   ms === undefined ? { className: base } : { className: base ? `${base} ${motion}` : motion, style: { animationDelay: `${ms}ms` } }
 
-/** The width of the large portrait, kept in step with the window. */
-function useFaceSize(): number {
-  const [size, setSize] = useState(faceSize)
+/**
+ * The day a card was drawn. The server keeps no date for a profile, so this browser remembers
+ * the day it first drew the card for these answers; other answers, or another browser, start from today.
+ */
+function useCardDate(username: string, answers: Answers): Date {
+  const code = profileCode(username, answers)
+  const key = `inkling.card.${username}`
+  const date = useMemo(() => {
+    try {
+      const kept = JSON.parse(localStorage.getItem(key) ?? 'null') as { code?: unknown; day?: unknown } | null
+      if (kept && kept.code === code && typeof kept.day === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(kept.day)) return new Date(`${kept.day}T00:00:00Z`)
+    } catch {
+      // Storage can be switched off; the card is then dated today on every visit.
+    }
+    return new Date()
+  }, [key, code])
   useEffect(() => {
-    const update = () => setSize(faceSize())
-    window.addEventListener('resize', update)
-    return () => window.removeEventListener('resize', update)
-  }, [])
-  return size
+    try {
+      localStorage.setItem(key, JSON.stringify({ code, day: dayKey(date) }))
+    } catch {
+      // See above.
+    }
+  }, [key, code, date])
+  return date
 }
 
 function Reveal({ username, answers, drafts, heading, notice, catalogue, persona, ready, play, onSettled }: {
@@ -700,28 +715,36 @@ function Reveal({ username, answers, drafts, heading, notice, catalogue, persona
   catalogue: InvestorOverview[] | undefined
   /** The server's reading of the profile: risk label, first idea and explanation. Absent when it could not be loaded. */
   persona: PersonaResponse | undefined
-  /** False while a save, or the server's reading after it, is still on its way. */
+  /** False while a save, the server's reading after it, or the portrait is still on its way. */
   ready: boolean
   play: Play | null
   onSettled: () => void
 }) {
-  // The page opens once, when everything from the server is in, so nothing on it changes after it appears.
+  // The page opens once, when everything is in, so nothing on it changes after it appears.
   const [open, setOpen] = useState(ready)
   useEffect(() => { if (ready) setOpen(true) }, [ready])
   const [playing, setPlaying] = useState<Play | null>(() => (play && !reducedMotion() ? play : null))
   const [arrived] = useState(play?.kind === 'arrive')
-  const size = useFaceSize()
+  const [flipped, setFlipped] = useState(false)
+  const [image, setImage] = useState<{ state: 'idle' | 'busy' | 'failed' } | { state: 'saved'; name: string }>({ state: 'idle' })
+  const card = useRef<CardHandle>(null)
 
   const chosen = answers.investor
-  const face = !!chosen
+  const dots = useFace(chosen, username)
+  const who = usePortraitName(chosen)
   const answered = answeredCount(answers)
+  const date = useCardDate(username, answers)
+  const shown = useMemo(() => portray(username, answers, catalogue), [username, answers, catalogue])
+  const emblem = useMemo(() => emblemOf(username, answers), [username, answers])
+  const said = useMemo(() => sentence(answers), [answers])
+  const face = !!chosen && !!who
 
   // One sequence, then stillness. A press, a key or a scroll ends it at once, at its end state.
   useEffect(() => {
     if (!open) return
     if (!playing) { onSettled(); return }
     const end = () => setPlaying(null)
-    const timer = window.setTimeout(end, timesFor(playing.kind, face).end)
+    const timer = window.setTimeout(end, timesFor(playing.kind, face, !!playing.band).end)
     const quiet = { capture: true, passive: true } as const
     const inputs = ['pointerdown', 'keydown', 'wheel', 'touchstart'] as const
     for (const input of inputs) window.addEventListener(input, end, quiet)
@@ -738,7 +761,13 @@ function Reveal({ username, answers, drafts, heading, notice, catalogue, persona
     return () => window.clearTimeout(timer)
   }, [arrived, open, playing])
 
-  const shown = useMemo(() => portray(username, answers, catalogue), [username, answers, catalogue])
+  const data = useMemo<CardData>(() => ({
+    username, emblem, lead: shown.lead, name: shown.name, id: shown.id, keywords: shown.keywords,
+    who: face ? { name: who.name, lens: who.lens } : null,
+    dots: face && dots ? dots : [],
+    riskLabel: persona?.risk_label ?? null, idea: persona?.first_idea ?? null, explanation: persona?.explanation ?? null,
+    date, serial: serialOf(username, answers, date), said,
+  }), [username, emblem, shown, face, who?.name, who?.lens, dots, persona, date, answers, said])
 
   if (answered === 0) {
     return (
@@ -752,9 +781,9 @@ function Reveal({ username, answers, drafts, heading, notice, catalogue, persona
       </main>
     )
   }
-  if (!open) return <main className="page onb"><p className="busy" role="status">Drawing your profile</p></main>
+  if (!open || dots === null) return <main className="page onb"><p className="busy" role="status">Drawing your profile</p></main>
 
-  const times = playing ? timesFor(playing.kind, face) : null
+  const times = playing ? timesFor(playing.kind, face, !!playing.band) : null
   const entry = catalogue?.find((i) => i.investor === chosen)
   const source = entry?.sources.find((src) => /^https:\/\//.test(src.url))
   const words = shown.id === 'custom' || !chosen ? wordsOf(answers) : ''
@@ -762,51 +791,75 @@ function Reveal({ username, answers, drafts, heading, notice, catalogue, persona
   const unanswered = firstUnanswered(answers)
   const origin = playing ? ({ '--onb-fx': `${playing.x}px`, '--onb-fy': `${playing.y}px` } as CSSProperties) : undefined
 
+  const save = async () => {
+    const front = card.current?.front()
+    if (!front || image.state === 'busy') return
+    setImage({ state: 'busy' })
+    try {
+      const name = fileName(username, shown.name)
+      download(await cardImage(front), name)
+      setImage({ state: 'saved', name })
+    } catch {
+      setImage({ state: 'failed' })
+    }
+  }
+
   return (
     <main className="page onb onb-reveal" data-play={playing?.kind} style={origin}>
       <div className="onb-ground" aria-hidden="true" />
       {notice}
-      <div className={`onb-poster${face ? '' : ' alone'}`}>
-        <div className="onb-who">
+      {playing?.band && <Flight emblem={emblem} from={playing.band} to={() => card.current?.band() ?? null} onLanded={() => card.current?.showBand()} />}
+      <div className="onb-stage">
+        <div {...at(times?.sides, 'm-rise', 'onb-side')}>
           <h1 tabIndex={-1} ref={heading as Ref<HTMLHeadingElement>} aria-live="polite">
-            <span {...at(times?.lead, 'onb-unveil', 'onb-h-lead')}><span {...at(times?.lead, 'm-ink-text')}>{shown.lead} </span></span>
-            <span {...at(times?.name, 'onb-unveil', shown.id ? 'onb-h-name' : 'onb-h-name plain')}><span {...at(times?.name, 'm-ink-text')}>{shown.name}</span></span>
+            <span className="onb-h-lead"><Figures text={shown.lead} /> </span>
+            <span className="onb-h-name"><span {...at(times?.name, 'm-ink-text')}>{shown.name}</span></span>
           </h1>
-          <div {...at(times?.rest, 'm-rise', 'onb-deck')}>
-            {shown.description && <p className="onb-lede">{shown.description}</p>}
-            {words && <p className="onb-words">{'\u201c'}{words}{'\u201d'}</p>}
-            {!chosen && (
-              <p className="notice pencil onb-neutral">
-                No investor is chosen, so Inkling reviews your ideas without one method in mind.
-                {nearest && <> Your answer {'\u201c'}{answers.philosophy}{'\u201d'} sits nearest to {nearest}.</>}{' '}
-                <Link to={stepUrl('investor')}>Choose an investor</Link>
-              </p>
-            )}
-            {unanswered && (
-              <p className="small onb-reason">
-                This is drawn from {answered} of {FIELDS.length} answers. <Link to={stepUrl(unanswered)}>Answer the rest</Link>
-              </p>
-            )}
-          </div>
+          {shown.description && <p className="onb-lede">{shown.description}</p>}
+          {words && <p className="onb-words">{'\u201c'}{words}{'\u201d'}</p>}
+          {!chosen && (
+            <p className="notice pencil onb-neutral">
+              No investor is chosen, so Inkling reviews your ideas without one method in mind.
+              {nearest && <> Your answer {'\u201c'}{answers.philosophy}{'\u201d'} sits nearest to {nearest}.</>}{' '}
+              <Link to={stepUrl('investor')}>Choose an investor</Link>
+            </p>
+          )}
+          {unanswered && (
+            <p className="small onb-reason">
+              This is drawn from {answered} of {FIELDS.length} answers. <Link to={stepUrl(unanswered)}>Answer the rest</Link>
+            </p>
+          )}
+          <section className="onb-answers" aria-labelledby="onb-answers-title">
+            <h2 id="onb-answers-title">Your answers</h2>
+            <Bends said={said} unsaved={(field) => !!drafts[field]} urlOf={stepUrl} list />
+            <p className="tiny onb-fine">
+              Each one is a bend in your line and can be changed.
+              {!chosen ? ' Choose an investor and the card takes the name of their method.'
+                : chosen === OWN_APPROACH ? ' The card is named for your own approach: choose an investor and it changes with them.'
+                : ` The card is named for ${chosen}\u2019s method: choose someone else and it changes with them.`}
+            </p>
+          </section>
         </div>
-        {chosen && (
-          <figure className="onb-face">
-            <Assembly investor={chosen} reader={username} size={size} after={times?.face} />
-            <figcaption {...at(times?.caption, 'onb-unveil')}>
-              <span {...at(times?.caption, 'm-ink-text')}><PortraitCaption investor={chosen} /></span>
-            </figcaption>
-          </figure>
-        )}
-        <PersonaCurve username={username} answers={answers} inked inkAfter={times?.ink} bleed />
-      </div>
 
-      <div {...at(times?.rest, 'm-rise', 'onb-rest')}>
-        <div className="onb-reveal-grid">
+        <div className="onb-hold">
+          <Card ref={card} data={data} times={times?.card ?? null} flipped={flipped} onFlip={setFlipped} />
+          <div {...at(times?.sides, 'm-rise', 'onb-tools')}>
+            <button type="button" className="btn line small" aria-pressed={flipped} onClick={() => setFlipped((f) => !f)}>{flipped ? 'Show the front' : 'Turn the card over'}</button>
+            <button type="button" className="btn line small" onClick={save} disabled={image.state === 'busy'}>{image.state === 'busy' ? 'Drawing the image' : 'Save as image'}</button>
+          </div>
+          <p className="tiny onb-saved" role="status">
+            {image.state === 'saved' ? <>Saved as <span className="num">{image.name}</span>. It was drawn in this browser and sent nowhere.</>
+              : image.state === 'failed' ? 'The image could not be drawn in this browser. Nothing was lost: try again, or take a screenshot of the card.'
+              : ''}
+          </p>
+        </div>
+
+        <div {...at(times?.sides, 'm-rise', 'onb-side')}>
           <section aria-labelledby="onb-idea-title">
             <h2 id="onb-idea-title">A first idea</h2>
             {persona ? (
               <>
-                <p className="onb-idea">{'\u201c'}{persona.first_idea}{'\u201d'}</p>
+                <p className="onb-idea">{'\u201c'}<Figures text={persona.first_idea} />{'\u201d'}</p>
                 <div className="actions">
                   <Link className="btn" to={`/home?idea=${encodeURIComponent(persona.first_idea)}`}>Start with this idea</Link>
                   <Link className="btn plain" to="/home">Write my own</Link>
@@ -823,121 +876,98 @@ function Reveal({ username, answers, drafts, heading, notice, catalogue, persona
             </p>
           </section>
 
-          <section aria-labelledby="onb-how-title">
-            <h2 id="onb-how-title">How you invest</h2>
-            <dl className="sheet onb-sheet">
-              {entry && (
-                <>
-                  <dt>Method</dt>
-                  <dd>
-                    {entry.lens}
-                    <span className="onb-sheet-note">{entry.description}</span>
-                    <span className="onb-sheet-note">
-                      Inkling will ask: {entry.question}
-                      {source && <> From <a href={source.url} target="_blank" rel="noreferrer">{source.title}</a>.</>}
-                    </span>
-                  </dd>
-                </>
-              )}
-              {persona && (
-                <>
-                  <dt>When prices fall</dt>
-                  <dd>
-                    {persona.risk_label}
-                    <span className="onb-sheet-note">{persona.explanation}</span>
-                  </dd>
-                </>
-              )}
-              {shown.keywords.length > 0 && (
-                <>
-                  <dt>In a few words</dt>
-                  <dd><ul className="onb-keywords">{shown.keywords.map((k) => <li key={k}>{k}</li>)}</ul></dd>
-                </>
-              )}
-            </dl>
-          </section>
+          {(entry || persona) && (
+            <section aria-labelledby="onb-how-title">
+              <h2 id="onb-how-title">How you invest</h2>
+              <dl className="onb-how">
+                {entry && (
+                  <>
+                    <dt>Method</dt>
+                    <dd>
+                      <b>{entry.lens}</b> {entry.description}
+                      <span className="onb-how-note">
+                        Inkling will ask: {entry.question}
+                        {source && <> From <a href={source.url} target="_blank" rel="noreferrer">{source.title}</a>.</>}
+                      </span>
+                    </dd>
+                  </>
+                )}
+                {persona && (
+                  <>
+                    <dt>When prices fall</dt>
+                    <dd>
+                      <b>{persona.risk_label}</b>
+                      <span className="onb-how-note">{persona.explanation}</span>
+                    </dd>
+                  </>
+                )}
+              </dl>
+            </section>
+          )}
         </div>
-
-        <section className="onb-answers" aria-labelledby="onb-answers-title">
-          <h2 id="onb-answers-title">Your answers</h2>
-          <Said answers={answers} drafts={drafts} />
-          <p className="small onb-fine">
-            Every highlighted answer can be changed.
-            {!chosen ? ' Choose an investor and this page takes the name of their method.'
-              : chosen === OWN_APPROACH ? ' The name at the top follows your own approach: choose an investor and it changes with them.'
-              : ` The name at the top follows ${chosen}: choose someone else and it changes with them.`}
-          </p>
-        </section>
       </div>
     </main>
   )
 }
 
 /**
- * A dot portrait that gathers once: its dots start scattered around their places and settle
- * into the face, the middle first. While they move they are drawn on one canvas; at rest the
- * portrait is the ordinary sharp drawing. Without `after` it is simply at rest.
+ * The inked line on its way from the question page to the card. It is carried whole, as an
+ * object: its box travels on springs and the line keeps its shape, so nothing about it wobbles.
  */
-function Assembly({ investor, reader, size, after }: { investor: string; reader: string; size: number; after?: number }) {
-  const canvas = useRef<HTMLCanvasElement | null>(null)
-  const flying = after !== undefined
-  // Worked out once: the same dots are drawn at rest and while they gather.
-  const list = useMemo(() => faceDots(investor, reader, size), [investor, reader, size])
-  const drawing = useMemo(() => dotPath(list, 100), [list])
+function Flight({ emblem, from, to, onLanded }: { emblem: Emblem; from: Box; to: () => Box | null; onLanded: () => void }) {
+  const svg = useRef<SVGSVGElement>(null)
+  const path = useRef<SVGPathElement>(null)
+  const tip = useRef<SVGCircleElement>(null)
+  const unit = useMemo(() => linePoints(emblem, CARD_PER), [emblem])
+  const state = useRef({
+    x: new Spring(from.x, { stiffness: 95, damping: 15 }),
+    y: new Spring(from.y, { stiffness: 95, damping: 15 }),
+    w: new Spring(from.w, { stiffness: 95, damping: 17 }),
+    h: new Spring(from.h, { stiffness: 95, damping: 17 }),
+    weight: new Spring(2.4, { stiffness: 95, damping: 17 }),
+    waited: 0,
+    aimed: false,
+    landed: false,
+  })
+  const landed = useRef(onLanded)
+  landed.current = onLanded
+  const aim = useRef(to)
+  aim.current = to
 
-  useEffect(() => {
-    const el = canvas.current
-    const pen = el?.getContext('2d')
-    if (after === undefined || !el || !pen) return
-    const ratio = Math.min(window.devicePixelRatio || 1, 2)
-    const margin = size * REACH
-    const side = size + 2 * margin
-    el.width = el.height = Math.round(side * ratio)
-    pen.setTransform(ratio, 0, 0, ratio, 0, 0)
-    pen.fillStyle = getComputedStyle(el).color
-    // The same scatter every time: each dot's start depends only on its place in the list.
-    const chance = (n: number) => { const v = Math.sin(n * 12.9898 + 78.233) * 43758.5453; return v - Math.floor(v) }
-    const flock = list.map((dot, i) => {
-      const angle = chance(i) * Math.PI * 2
-      const far = size * (0.16 + (REACH - 0.16) * chance(i + 0.37))
-      const x = margin + dot.x * size
-      const y = margin + dot.y * size
-      return {
-        x, y, r: dot.r * size,
-        fromX: x + Math.cos(angle) * far,
-        fromY: y + Math.sin(angle) * far,
-        wait: (ASSEMBLE_MS - FLIGHT_MS) * (0.75 * Math.min(1, Math.hypot(dot.x - 0.5, dot.y - 0.46) / 0.72) + 0.25 * chance(i + 0.71)),
-      }
-    })
-    let frame = 0
-    let began: number | null = null
-    const tick = (now: number) => {
-      began ??= now
-      const t = now - began - after
-      pen.clearRect(0, 0, side, side)
-      if (t >= 0) {
-        const arriving = Math.min(1, t / 160)
-        for (const dot of flock) {
-          const p = Math.min(1, Math.max(0, (t - dot.wait) / FLIGHT_MS))
-          const eased = 1 - (1 - p) ** 3
-          pen.globalAlpha = arriving * (0.4 + 0.6 * eased)
-          pen.beginPath()
-          pen.arc(dot.fromX + (dot.x - dot.fromX) * eased, dot.fromY + (dot.y - dot.fromY) * eased, dot.r * (0.6 + 0.4 * eased), 0, Math.PI * 2)
-          pen.fill()
-        }
-      }
-      if (t < ASSEMBLE_MS) frame = requestAnimationFrame(tick)
+  useFrame((dt) => {
+    const s = state.current
+    if (s.landed) return
+    s.waited += dt
+    // A breath on the page first, then the lift.
+    if (!s.aimed && s.waited > 0.16) {
+      const end = aim.current()
+      if (!end) { s.landed = true; landed.current(); return }
+      s.aimed = true
+      s.x.target = end.x
+      s.y.target = end.y
+      s.w.target = end.w
+      s.h.target = end.h
+      s.weight.target = (LINE * end.w) / (CARD_W - 80)
     }
-    frame = requestAnimationFrame(tick)
-    return () => cancelAnimationFrame(frame)
-  }, [after, list, size])
+    const springs = [s.x, s.y, s.w, s.h, s.weight]
+    for (const spring of springs) spring.step(dt)
+    const points = place(unit, { x: s.x.value, y: s.y.value, w: s.w.value, h: s.h.value })
+    const end = points[points.length - 1]!
+    path.current?.setAttribute('d', inkPath(points))
+    path.current?.setAttribute('stroke-width', s.weight.value.toFixed(2))
+    tip.current?.setAttribute('transform', `translate(${end[0].toFixed(1)} ${end[1].toFixed(1)})`)
+    tip.current?.setAttribute('r', (s.weight.value * 2).toFixed(2))
+    if (s.aimed && (springs.every((spring) => Math.abs(spring.value - spring.target) < 0.4 && Math.abs(spring.velocity) < 6) || s.waited > 2.4)) {
+      s.landed = true
+      landed.current()
+      if (svg.current) svg.current.style.visibility = 'hidden'
+    }
+  })
 
   return (
-    <div className="onb-portrait" style={{ width: size, height: size }}>
-      <svg className={flying ? 'onb-unseen' : undefined} width={size} height={size} viewBox="0 0 100 100" aria-hidden="true" focusable="false">
-        <path d={drawing} fill="currentColor" />
-      </svg>
-      {flying && <canvas ref={canvas} aria-hidden="true" />}
-    </div>
+    <svg ref={svg} className="onb-flight" aria-hidden="true">
+      <path ref={path} d={inkPath(place(unit, from))} strokeWidth={2.4} />
+      <circle ref={tip} r={0} />
+    </svg>
   )
 }

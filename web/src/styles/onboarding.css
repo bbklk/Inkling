@@ -1,35 +1,69 @@
 /*
- * The investor profile: six questions, then the profile they add up to.
- * An option is pencil (dashed) until it is chosen and ink (cobalt, solid) once it is.
- * The reader's line is pencil while the questions are open and inks on the profile.
+ * The investor profile: six questions that bend one line, then the card the line lands on.
+ * Pencil moves, ink holds: the line is pencil and alive while the questions are open, is
+ * inked when the reader has finished, and from then on is carried as part of an object.
+ * An option is pencil (dashed) until it is chosen and ink (solid) once it is.
  *
  * Motion of this page's own, beside the shared verbs:
- *   onb-flood   the lemon ground spreads once from the reader's last click: the profile is theirs to act on
- *   onb-unveil  words are sketched in along their line, ahead of the ink (pair it with .m-ink-text)
+ *   onb-flood     the lemon ground spreads once from the reader's last click: the profile is theirs
+ *   onb-c-unfold  the card's paper opens out from the line that has just landed on it
+ *   onb-c-write   the name is written across the card, left to right
+ *   onb-c-rise    a part of the card, or a column beside it, takes its place
  */
-.onb { display: grid; gap: clamp(18px, 3.2vh, 30px); align-content: start; }
-.onb h1, .onb-setup, .onb-idea, .onb-said { font-family: var(--serif); font-weight: 400; }
-.onb h1 { font-size: clamp(34px, 4.5vw, 60px); line-height: 1.05; letter-spacing: -0.02em; max-width: 15em; overflow-wrap: anywhere; text-wrap: balance; }
+.onb { display: grid; gap: clamp(14px, 2.4vh, 24px); align-content: start; }
+.onb h1, .onb-setup, .onb-idea { font-family: var(--serif); font-weight: 400; }
+.onb h1 { font-size: clamp(34px, 4.2vw, 58px); line-height: 1.05; letter-spacing: -0.02em; max-width: 22em; overflow-wrap: anywhere; text-wrap: balance; }
 /* Headings take focus only so a new question is announced; they are not controls and show no ring. */
 .onb h1:focus, .onb-setup:focus { outline: none; }
 .onb h2 { font-size: var(--t-15); font-weight: 600; color: var(--graphite); }
+/* The serif's 1 reads as an l, so figures inside serif words are set in the sans. */
+.onb-fig { font-family: var(--sans); font-size: 0.8em; font-weight: 400; letter-spacing: -0.01em; }
 
-.onb-head { display: flex; align-items: center; justify-content: space-between; gap: 16px; min-height: 44px; }
-.onb-head .btn { margin-right: -10px; min-height: 44px; }
+.onb-asking { max-width: none; padding-top: clamp(10px, 2vh, 24px); padding-bottom: 16px; }
+.onb-head { display: flex; align-items: center; justify-content: space-between; gap: 16px; min-height: 40px; }
+.onb-head .btn { min-height: 40px; }
+.onb-head-links { display: flex; gap: 6px; margin-right: -10px; }
 .onb-progress { display: flex; align-items: center; gap: 12px; font-size: var(--t-13); color: var(--graphite); }
-.onb-progress .num { white-space: nowrap; }
-.onb-ticks { display: flex; gap: 5px; }
-.onb-ticks i { width: 20px; border-top: 2px dashed var(--pencil); }
-.onb-ticks i[data-state='done'] { border-top: 2px solid var(--cobalt); }
-.onb-ticks i[data-state='here'] { border-top: 2px solid var(--ink); }
+.onb-progress .num { white-space: nowrap; color: var(--ink); font-weight: 500; }
 .onb-unsaved { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 10px 16px; max-width: 720px; }
 
-.onb-layout { display: grid; grid-template-columns: minmax(0, 1fr) minmax(240px, 330px); gap: clamp(32px, 6vw, 96px); align-items: start; }
-.onb-q { display: grid; gap: clamp(16px, 2.6vh, 26px); min-width: 0; align-content: start; }
-.onb-note { max-width: 36em; }
+/* The line, across the whole window. The lemon stretch is the one the next answer bends. */
+.onb-band { display: grid; margin: 0 calc(-1 * var(--gutter)); }
+.onb-band-plot { height: clamp(96px, 20vh, 200px); }
+/* The last two questions have a scene and eight people to fit, so the line gives them room. */
+.onb-asking[data-tight] .onb-band-plot { height: clamp(84px, 12vh, 132px); }
+.onb-asking[data-tight] .onb-foot .btn { min-height: 36px; }
+.onb-band-plot svg { display: block; width: 100%; height: 100%; overflow: visible; }
+.onb-band-here { fill: var(--lemon); }
+.onb-band-join { stroke: var(--pencil); stroke-width: 1.5; }
+.onb-band-tip { fill: var(--ink); }
+.onb-band-tip[data-hidden] { visibility: hidden; }
+.onb-band-ink { fill: none; stroke: var(--ink); stroke-width: 2.4; stroke-linecap: round; stroke-linejoin: round; }
+.onb-band-plot[data-inking] .line { filter: none; }
+.onb-band-note { padding: 8px var(--gutter) 0; font-size: var(--t-13); color: var(--graphite); }
 
-.onb-options { display: grid; gap: 10px; max-width: 560px; }
-.onb-options.two, .onb-options.pair { grid-template-columns: repeat(2, minmax(0, 1fr)); max-width: 860px; }
+.onb-bends { display: grid; grid-template-columns: repeat(6, minmax(0, 1fr)); margin: 0; padding: 0; list-style: none; }
+.onb-bends li { display: grid; gap: 1px; align-content: start; min-width: 0; min-height: 62px; padding: 6px 12px 8px 14px; border-left: 1.5px dashed var(--pencil); }
+.onb-bends li:first-child { padding-left: var(--gutter); border-left-color: transparent; }
+.onb-bends li[data-state='here'] { background: var(--lemon); }
+.onb-bend-name { font-size: var(--t-13); color: var(--graphite); }
+.onb-bends li[data-state='here'] .onb-bend-name { color: var(--ink); font-weight: 600; }
+.onb-bend-said { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; overflow: hidden; font-family: var(--serif); font-size: clamp(17px, 1.5vw, 22px); line-height: 1.12; letter-spacing: -0.008em; color: var(--ink); text-decoration: none; }
+.onb-bend-said:hover { text-decoration: underline; text-underline-offset: 3px; text-decoration-thickness: 1.5px; }
+.onb-bend-said:focus-visible, .onb-bend-open:focus-visible { outline-offset: 2px; border-radius: 4px; }
+.onb-bend-said.unsaved { color: var(--graphite); }
+.onb-bend-open { font-size: var(--t-15); color: var(--graphite); text-underline-offset: 3px; }
+.onb-bends.list { grid-template-columns: minmax(0, 1fr); }
+.onb-bends.list li { grid-template-columns: 76px minmax(0, 1fr); align-items: baseline; gap: 10px; min-height: 0; padding: 4px 0; border-left: 0; border-top: 1px solid var(--rule); }
+.onb-bends.list li:first-child { padding-left: 0; border-top: 0; }
+.onb-bends.list .onb-bend-said { font-size: clamp(17px, 1.35vw, 20px); -webkit-line-clamp: 1; }
+
+.onb-q { display: grid; gap: clamp(14px, 2.4vh, 24px); min-width: 0; align-content: start; padding-top: clamp(2px, 1.2vh, 14px); }
+.onb-note { max-width: 44em; }
+
+.onb-options { display: grid; gap: 10px; grid-template-columns: repeat(2, minmax(0, 1fr)); max-width: 860px; }
+.onb-options[data-count='5'], .onb-options[data-count='6'] { grid-template-columns: repeat(3, minmax(0, 1fr)); max-width: 1120px; }
+.onb-options[data-count='8'], .onb-options.pair { grid-template-columns: repeat(4, minmax(0, 1fr)); max-width: none; }
 .option.onb-option { min-height: 58px; border: 1.5px dashed var(--pencil); -webkit-tap-highlight-color: transparent; }
 .option.onb-option:focus-visible { outline-offset: 2px; border-radius: 12px; }
 .option.onb-option[aria-pressed='true'] { border: 1.5px solid var(--cobalt); color: var(--cobalt); }
@@ -41,6 +75,8 @@
 .onb-option-who { display: flex; flex-wrap: wrap; align-items: baseline; gap: 0 9px; flex: 1 1 auto; min-width: 0; }
 .onb-option-lens { font-size: var(--t-15); font-weight: 400; line-height: 1.3; }
 .onb-option.person { padding: 9px 16px 10px 14px; }
+/* A person's method always sits under their name, so the eight read as one set. */
+.onb-option.person .onb-option-who { display: grid; gap: 0; }
 .onb-option.person .onb-option-line { font-size: var(--t-13); }
 .onb-option .mark { margin-top: 3px; font-weight: 500; color: var(--graphite); white-space: normal; align-items: flex-start; }
 .onb-option-line { font-size: var(--t-15); font-weight: 400; line-height: 1.35; color: var(--graphite); }
@@ -55,7 +91,7 @@
 .onb-other-row { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 8px 16px; }
 .onb-other-row .onb-option-line { flex: 1 1 220px; }
 .onb-q > .onb-other { max-width: 560px; }
-.onb-options.two > .onb-option:has(+ .onb-other) { align-self: start; }
+.onb-options > .onb-other { grid-column: span 2; }
 .onb-refused { max-width: 560px; }
 .onb-other textarea { width: 100%; min-height: 84px; padding: 10px 12px; border: 1.5px solid var(--ink); border-radius: 10px; background: #fff; font-family: var(--serif); font-size: 21px; line-height: 1.25; resize: vertical; }
 .onb-other textarea:focus-visible { outline-offset: 2px; border-radius: 10px; }
@@ -68,7 +104,7 @@
 /* The $1,000 scene */
 .onb-setup { font-size: clamp(22px, 2.3vw, 30px); line-height: 1.2; letter-spacing: -0.012em; }
 .onb-scene { display: grid; gap: 4px; max-width: 860px; }
-.onb-scene-plot { height: clamp(150px, 23vh, 220px); }
+.onb-scene-plot { height: clamp(104px, 17vh, 190px); }
 .onb-scene svg { width: 100%; height: 100%; overflow: visible; }
 .onb-scene text { font-size: 12px; fill: var(--graphite); font-variant-numeric: tabular-nums; }
 .onb-scene-line { fill: none; stroke: var(--cobalt); stroke-width: 2.4; stroke-linejoin: round; stroke-linecap: round; }
@@ -83,102 +119,130 @@
   .onb-after[data-shown='false'] { opacity: 0; }
 }
 
-/* The answers so far, as the reader's own paragraph */
-.onb-sofar { display: grid; gap: 14px; border-top: 1.5px solid var(--ink); padding-top: 16px; }
-.onb-sofar .onb-emblem-plot { height: 86px; }
-.onb-said { display: grid; gap: 10px; font-size: clamp(21px, 1.7vw, 24px); line-height: 1.6; letter-spacing: -0.008em; max-width: 30em; }
-.onb-said .onb-open { font-family: var(--sans); font-size: var(--t-15); line-height: 1.9; letter-spacing: 0; color: var(--graphite); }
-.onb-tok { display: inline; white-space: nowrap; text-decoration: none; cursor: pointer; -webkit-box-decoration-break: clone; box-decoration-break: clone; }
-/* Widens the place a thumb can land without moving the words. */
-.onb-tok::before { content: ''; position: absolute; inset: -9px -2px; }
-.onb-tok.long { white-space: normal; overflow-wrap: anywhere; }
-.onb-tok.long::after { content: none; }
-.onb-tail { white-space: nowrap; }
-.onb-tail::after { content: ''; display: inline-block; width: 0.3em; height: 0.3em; margin-left: 0.16em; vertical-align: 0.2em; border-right: 0.07em solid currentColor; border-bottom: 0.07em solid currentColor; transform: rotate(45deg); opacity: 0.6; }
-.onb-tok.unsaved { color: var(--graphite); background: none; border-bottom: 2px dashed var(--pencil); border-radius: 0; }
-.onb-tok.pending { padding: 4px 0 1px; }
-
-/* The profile. One of the few places where lemon is the whole page. */
-body:has(.onb-reveal:not([data-play='arrive'])) { background: var(--lemon); }
-.onb-ground { display: none; position: fixed; inset: 0; z-index: -1; background: var(--lemon); }
-.onb-reveal { --rule: rgba(23, 23, 23, 0.22); gap: clamp(26px, 4.4vh, 44px); max-width: none; padding-top: clamp(18px, 3.4vh, 36px); }
-
-/* The poster: the name, the face and the line. Everything else on the page is secondary to these three. */
-.onb-poster { display: grid; grid-template-columns: minmax(0, 1fr) auto; column-gap: clamp(28px, 5vw, 80px); row-gap: clamp(8px, 1.6vh, 18px); align-items: end; }
-.onb-poster > .onb-emblem { grid-column: 1 / -1; }
-.onb-who { display: grid; gap: clamp(12px, 2vh, 20px); min-width: 0; }
-.onb-reveal h1 { display: grid; justify-items: start; max-width: none; font-size: clamp(32px, 3.8vw, 56px); line-height: 1.04; letter-spacing: -0.018em; text-wrap: wrap; }
-.onb-h-lead, .onb-h-name { display: block; }
-.onb-h-name { font-size: clamp(84px, 11.4vw, 172px); line-height: 0.9; letter-spacing: -0.034em; margin-left: -0.035em; padding-bottom: 0.06em; }
-.onb-h-name.plain { font-size: clamp(60px, 7.4vw, 112px); line-height: 0.96; }
-.onb-poster.alone .onb-h-name.plain { font-size: clamp(84px, 11.4vw, 172px); line-height: 0.9; }
-.onb-deck { display: grid; gap: 10px; }
-.onb-lede { font-size: clamp(18px, 1.5vw, 21px); line-height: 1.45; max-width: 33em; }
-.onb-reason { max-width: 44em; }
-.onb-neutral { max-width: 40em; }
-.onb-words { font-family: var(--serif); font-size: clamp(22px, 2vw, 28px); line-height: 1.2; letter-spacing: -0.01em; max-width: 26em; overflow-wrap: anywhere; }
-
-.onb-face { display: grid; gap: 12px; justify-items: start; }
-.onb-portrait { position: relative; color: var(--ink); }
-.onb-portrait canvas { position: absolute; left: -60%; top: -60%; width: 220%; height: 220%; pointer-events: none; }
-.onb-unseen { visibility: hidden; }
-.onb-face figcaption { min-height: 3.1em; line-height: 1.3; }
-.onb-face .cmp-caption b { font-size: var(--t-17); }
-.onb-face .cmp-caption span { font-family: var(--serif); font-size: 24px; letter-spacing: -0.01em; line-height: 1.15; color: var(--ink); }
-
+/* The line where it is only shown, still and in ink. */
 .onb-emblem { display: grid; gap: 6px; min-width: 0; }
-.onb-emblem-plot { height: clamp(96px, 15vh, 150px); }
-.onb-emblem.bleed .onb-emblem-plot { margin: 0 calc(-1 * var(--gutter)); }
+.onb-emblem-plot { height: clamp(72px, 12vh, 120px); }
 .onb-emblem svg { width: 100%; height: 100%; overflow: visible; }
 .onb-emblem path { fill: none; stroke-linejoin: round; stroke-linecap: round; }
 .onb-line-open { stroke: var(--pencil); stroke-width: 1.5; stroke-dasharray: 1.5 7; }
-.onb-line-pencil { stroke: var(--graphite); stroke-width: 1.8; stroke-dasharray: 7 5; }
-.onb-line-ink { stroke: var(--cobalt); stroke-width: 3; }
-.onb-emblem circle { fill: var(--cobalt); }
+.onb-line-ink { stroke: var(--ink); stroke-width: 2.4; }
 .onb-emblem figcaption { font-size: var(--t-13); color: var(--graphite); }
 
-.onb-rest { display: grid; gap: clamp(26px, 4.4vh, 44px); }
-.onb-reveal-grid { display: grid; grid-template-columns: minmax(0, 1.05fr) minmax(0, 1fr); gap: clamp(28px, 6vw, 96px); align-items: start; }
-.onb-reveal-grid > section, .onb-answers { display: grid; gap: 12px; align-content: start; border-top: 1.5px solid var(--ink); padding-top: 16px; }
-.onb-idea { font-size: clamp(27px, 3vw, 42px); line-height: 1.1; letter-spacing: -0.014em; max-width: 16em; }
-.onb-reveal .actions { margin-top: 6px; }
+/* The profile. One of the few places where lemon is the whole page. */
+/* The lemon ground is a layer of its own behind the page, so nothing else has to be repainted when the flood ends. */
+.onb-ground { position: fixed; inset: 0; z-index: -1; background: var(--lemon); }
+.onb-reveal { --card-w: clamp(280px, calc((100vh - 258px) * 0.8), 520px); --card-r: calc(var(--card-w) * 0.036); --rule: rgba(23, 23, 23, 0.22); max-width: none; gap: 12px; padding-top: clamp(10px, 2vh, 26px); padding-bottom: 36px; overflow-x: clip; }
+
+/* The stage: the card in the middle, who it is on the left, what to do with it on the right. */
+.onb-stage { display: grid; grid-template-columns: minmax(0, 1fr) var(--card-w) minmax(0, 1fr); gap: clamp(24px, 3.8vw, 64px); align-items: center; }
+.onb-side { display: grid; gap: clamp(10px, 1.8vh, 18px); align-content: center; min-width: 0; }
+.onb-reveal h1 { display: grid; justify-items: start; max-width: none; font-size: clamp(40px, 4vw, 60px); line-height: 0.98; letter-spacing: -0.024em; text-wrap: wrap; }
+.onb-h-lead { font-size: 0.56em; line-height: 1.2; letter-spacing: -0.012em; }
+.onb-h-name { display: block; padding-bottom: 0.06em; }
+.onb-lede { font-size: var(--t-15); line-height: 1.45; max-width: 34em; }
+.onb-reason, .onb-neutral { max-width: 34em; }
+.onb-neutral { font-size: var(--t-15); }
+.onb-words { font-family: var(--serif); font-size: clamp(19px, 1.6vw, 23px); line-height: 1.2; letter-spacing: -0.01em; overflow-wrap: anywhere; display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 3; overflow: hidden; }
+.onb-side > section, .onb-answers { display: grid; gap: 8px; align-content: start; border-top: 1.5px solid var(--ink); padding-top: 12px; }
+.onb-idea { font-size: clamp(24px, 2.3vw, 34px); line-height: 1.1; letter-spacing: -0.014em; }
+.onb-reveal .actions { margin-top: 2px; }
 .onb-fine .mark { margin-right: 4px; vertical-align: -3px; }
-.onb-sheet { max-width: none; grid-template-columns: minmax(96px, 150px) minmax(0, 1fr); }
-.onb-sheet dt:last-of-type, .onb-sheet dd:last-of-type { border-bottom: 0; }
-.onb-sheet a { text-underline-offset: 3px; }
-.onb-sheet-note { display: block; margin-top: 3px; font-weight: 400; font-size: var(--t-15); }
-.onb-keywords { display: grid; gap: 2px; font-weight: 500; }
-.onb-reveal h2, .onb-reveal .onb-reason, .onb-reveal .onb-fine, .onb-reveal .sheet dt, .onb-reveal .onb-emblem figcaption { color: #4a5059; }
-.onb-reveal .tok:not(.unsaved):not(.pending) { background: linear-gradient(transparent 12%, #fff 12%, #fff 92%, transparent 92%); }
+.onb-how { display: grid; gap: 8px; margin: 0; font-size: var(--t-13); line-height: 1.42; }
+.onb-how dd { margin: 0; }
+.onb-how b { font-weight: 600; font-size: var(--t-15); }
+.onb-how-note { display: block; margin-top: 2px; }
+.onb-how a { text-underline-offset: 3px; }
+.onb-reveal h2, .onb-reveal .onb-reason, .onb-reveal .onb-fine, .onb-reveal .onb-how dt, .onb-reveal .onb-bend-name, .onb-reveal .onb-saved { color: #4a5059; }
+.onb-reveal .onb-bends.list li { border-top-color: var(--rule); }
 .onb-reveal .notice.error { background: #fff; }
 .onb-reveal .notice.pencil { border-color: #4a5059; }
 
+/* The card. Its front is one drawing; everything that moves it is a transform. */
+.onb-hold { display: grid; gap: 12px; justify-items: center; min-width: 0; perspective: 1500px; }
+.onb-card-wrap { position: relative; width: var(--card-w); aspect-ratio: 4 / 5; border-radius: var(--card-r); cursor: pointer; touch-action: pan-y; -webkit-user-select: none; user-select: none; -webkit-tap-highlight-color: transparent; }
+.onb-card-wrap:focus-visible { outline: 2.5px solid var(--ink); outline-offset: 9px; }
+.onb-card-shadow { position: absolute; inset: 0; border-radius: var(--card-r); background: rgba(23, 23, 23, 0.17); transform: translate3d(9px, 11px, 0); }
+.onb-card { position: absolute; inset: 0; transform-style: preserve-3d; will-change: transform; }
+.onb-card-face { position: absolute; inset: 0; overflow: hidden; border: 1.5px solid var(--ink); border-radius: var(--card-r); background: #fff; -webkit-backface-visibility: hidden; backface-visibility: hidden; }
+.onb-card-face > svg { display: block; width: 100%; height: 100%; }
+.onb-card-face.back { transform: rotateY(180deg); container-type: inline-size; }
+.onb-card-gather { position: absolute; pointer-events: none; }
+.onb-unseen { visibility: hidden; }
+
+.onb-back { position: absolute; inset: 0; display: grid; grid-template-rows: auto auto minmax(0, 1fr) auto auto; gap: 2cqw; padding: 6cqw 7cqw 4.6cqw; font-size: 2.7cqw; line-height: 1.34; color: var(--ink); }
+.onb-back-top { display: flex; align-items: baseline; justify-content: space-between; font-family: var(--serif); font-size: 5.2cqw; letter-spacing: -0.02em; }
+.onb-back-top .num, .onb-back-foot .num { font-family: var(--sans); font-size: 2.2cqw; font-weight: 500; letter-spacing: 0.1em; color: var(--graphite); }
+.onb .onb-back h2 { font-family: var(--serif); font-size: 6.2cqw; font-weight: 400; line-height: 1.04; letter-spacing: -0.02em; color: var(--ink); }
+.onb-back-bends { display: grid; align-content: space-between; margin: 0; padding: 0; list-style: none; }
+.onb-back-bends li { display: grid; grid-template-columns: 23cqw minmax(0, 1fr); gap: 3.6cqw; align-items: center; padding: 0.5cqw 0; border-top: 1px solid var(--rule); }
+.onb-back-bends svg { display: block; width: 100%; height: 9cqw; overflow: visible; }
+.onb-back-bends path { fill: none; stroke: var(--ink); stroke-width: 2.2; stroke-linecap: round; stroke-linejoin: round; vector-effect: non-scaling-stroke; }
+.onb-back-bends li[data-answered='false'] path { stroke: var(--pencil); stroke-dasharray: 2 6; }
+.onb-back-bends b { display: block; font-size: 2.3cqw; font-weight: 500; color: var(--graphite); }
+.onb-back-bends span { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; overflow: hidden; font-family: var(--serif); font-size: 4.1cqw; line-height: 1.12; letter-spacing: -0.008em; }
+.onb-back-bends span .onb-fig { display: inline; }
+.onb-back-why { padding-top: 1.8cqw; border-top: 1.5px solid var(--ink); }
+.onb-back-why b { font-weight: 600; }
+.onb-back-foot { font-size: 2.2cqw; color: var(--graphite); }
+.onb-back-foot .num { letter-spacing: 0.06em; color: var(--ink); }
+
+.onb-tools { display: flex; flex-wrap: wrap; justify-content: center; gap: 8px; }
+.onb-tools .btn { background: rgba(255, 255, 255, 0.6); }
+.onb-tools .btn[aria-pressed='true'] { background: var(--ink); color: #fff; }
+.onb-saved { min-height: 1.5em; max-width: var(--card-w); text-align: center; }
+
+/* The inked line on its way from the question page to the card. */
+.onb-flight { position: fixed; inset: 0; z-index: 5; width: 100vw; height: 100vh; pointer-events: none; }
+.onb-flight path { fill: none; stroke: var(--ink); stroke-linecap: round; stroke-linejoin: round; }
+.onb-flight circle { fill: var(--ink); }
+
 @media (prefers-reduced-motion: no-preference) {
-  .onb-reveal[data-play='arrive'] .onb-ground { display: block; animation: onb-flood 700ms var(--m-ease) both; }
+  .onb-band-here { transition: transform 460ms var(--ease); }
+  .onb-band-ink { stroke-dasharray: 1; animation: m-draw 700ms cubic-bezier(0.45, 0.05, 0.3, 1) both; }
+  .onb-reveal[data-play='arrive'] .onb-ground { animation: onb-flood 700ms var(--m-ease) both; }
   @keyframes onb-flood {
     from { clip-path: circle(0 at var(--onb-fx, 50%) var(--onb-fy, 50%)); }
     to { clip-path: circle(150vmax at var(--onb-fx, 50%) var(--onb-fy, 50%)); }
   }
-  .onb-unveil { animation: onb-unveil var(--m-move) var(--m-ease) backwards; }
-  @keyframes onb-unveil { from { clip-path: inset(-14% 100% -14% -4%); } to { clip-path: inset(-14% -4% -14% -4%); } }
+  .onb-c-rise { animation: m-rise 380ms var(--m-ease) backwards; }
+  .onb-c-write { animation: onb-c-write 640ms var(--m-ease) backwards; }
+  @keyframes onb-c-write { from { clip-path: inset(-25% 100% -25% -3%); } to { clip-path: inset(-25% -3% -25% -3%); } }
+  .onb-c-unfold { animation: onb-c-unfold 560ms var(--m-ease) both; }
+  @keyframes onb-c-unfold {
+    from { clip-path: inset(var(--onb-fold, 50%) 0 calc(100% - var(--onb-fold, 50%)) 0 round var(--card-r)); }
+    to { clip-path: inset(0 0 0 0 round var(--card-r)); }
+  }
+}
+
+/* A short window (1280×720): the same composition, drawn tighter, so each question still sits on one screen. */
+@media (max-height: 800px) and (min-width: 861px) {
+  .onb-asking { padding-top: 4px; padding-bottom: 12px; }
+  .onb-head, .onb-head .btn { min-height: 32px; }
+  .onb-band-plot { height: clamp(84px, 15vh, 132px); }
+  .onb-asking[data-tight] .onb-band-plot { height: clamp(64px, 11.5vh, 96px); }
+  .onb-bends li { min-height: 48px; padding-top: 4px; padding-bottom: 4px; }
+  .onb-band-note { padding-top: 4px; }
+  .onb-asking h1 { font-size: clamp(30px, 5.8vh, 46px); }
+  .onb-q { gap: 10px; padding-top: 4px; }
+  .onb-asking .onb-note { max-width: none; }
+  .onb-asking[data-tight] .onb-setup { font-size: 22px; }
+  .onb-asking[data-tight] .onb-scene-plot { height: 100px; }
+  .onb-asking[data-tight] .onb-scene figcaption { min-height: 36px; }
+  .onb-option.person { padding: 6px 12px 7px; }
+  .onb-option.person .onb-option-line { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; overflow: hidden; }
+  .onb-foot .btn { min-height: 34px; }
 }
 
 @media (max-width: 860px) {
-  .onb-layout, .onb-reveal-grid, .onb-poster { grid-template-columns: minmax(0, 1fr); }
-  .onb-emblem-plot { height: clamp(88px, 13vh, 130px); }
-  .onb-ticks i { width: 14px; }
-  .onb-options.pair { gap: 10px; }
+  .onb-stage { grid-template-columns: minmax(0, 1fr); }
+  .onb-bends { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+  .onb-options, .onb-options[data-count], .onb-options.pair { grid-template-columns: minmax(0, 1fr); }
+  .onb-options.pair { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 10px; }
   /* Two narrow columns leave no room for the ring: the tick sits on the corner of the chosen answer instead. */
   .onb-options.pair .onb-option { position: relative; padding: 10px 14px; min-height: 64px; line-height: 1.3; }
   .onb-options.pair .onb-check { position: absolute; top: -9px; right: -9px; }
   .onb-options.pair .onb-option[aria-pressed='false'] .onb-check { display: none; }
-  .onb-reveal { gap: 20px; }
-  .onb-reveal .actions { order: -1; margin: 0 0 2px; }
-  .onb-reveal .onb-idea { order: -2; }
-  .onb-reveal-grid h2 { order: -3; }
-  .onb-options.two { grid-template-columns: minmax(0, 1fr); }
-  .onb-said { line-height: 2; }
-  .onb-said .onb-open { line-height: 2.6; }
+  .onb-options > .onb-other { grid-column: auto; }
   .onb-scene-plot { height: clamp(140px, 21vh, 190px); }
   .onb-other .btn { flex: 1 0 auto; }
   .onb-reveal .actions .btn:first-child { flex: 1 1 100%; }

@@ -573,3 +573,121 @@ export function emblemPath(emblem: Emblem, width: number, height: number, pad = 
   }
   return d
 }
+
+/** How many points the line has for each stretch when it is drawn alive. The joins are shared. */
+export const STRETCH_POINTS = 30
+
+/**
+ * The same line as `emblemPath` draws, as points in the unit square: `per` to a stretch plus
+ * the first point, left to right. A stretch always owns the same points, so when one answer
+ * changes only that stretch's points move. The corners of a sharp stretch fall on points.
+ */
+export function linePoints(emblem: Emblem, per = STRETCH_POINTS): Point[] {
+  const out: Point[] = []
+  for (const stretch of emblem) {
+    const p = stretch.points
+    const segs = p.length - 1
+    if (!out.length) out.push(p[0]!)
+    const knot = (k: number) => Math.round((per * k) / segs)
+    let i = 0
+    for (let j = 1; j <= per; j++) {
+      while (i < segs - 1 && j > knot(i + 1)) i++
+      const t = (j - knot(i)) / (knot(i + 1) - knot(i))
+      const p1 = p[i]!
+      const p2 = p[i + 1]!
+      const x = p1[0] + (p2[0] - p1[0]) * t
+      if (stretch.sharp || segs === 1) {
+        out.push([x, p1[1] + (p2[1] - p1[1]) * t])
+        continue
+      }
+      const p0 = p[i - 1] ?? [0, p2[1]]
+      const p3 = p[i + 2] ?? [0, p1[1]]
+      const c1 = clamp(p1[1] + (p2[1] - p0[1]) / 6, 0, 1)
+      const c2 = clamp(p2[1] - (p3[1] - p1[1]) / 6, 0, 1)
+      const m = 1 - t
+      out.push([x, m * m * m * p1[1] + 3 * m * m * t * c1 + 3 * m * t * t * c2 + t * t * t * p2[1]])
+    }
+  }
+  return out
+}
+
+// ── The card ────────────────────────────────────────────────────────────────
+
+/** What each stretch of the line is called where there is room for one or two words. */
+export const BEND_NAMES: Record<Field, string> = {
+  experience: 'Experience',
+  assets: 'Means',
+  goal: 'Reason',
+  philosophy: 'Style',
+  reaction: 'In a fall',
+  investor: 'Team',
+}
+
+const MONTHS = ['January', 'February', 'March', 'April', 'May', 'June', 'July', 'August', 'September', 'October', 'November', 'December']
+const two = (n: number) => String(n).padStart(2, '0')
+
+/** A day as the card prints it, always in UTC: "29 December 2026, UTC". */
+export const dateLine = (date: Date): string => `${date.getUTCDate()} ${MONTHS[date.getUTCMonth()]} ${date.getUTCFullYear()}, UTC`
+
+/** The same day as a key: "2026-12-29". */
+export const dayKey = (date: Date): string => `${date.getUTCFullYear()}-${two(date.getUTCMonth() + 1)}-${two(date.getUTCDate())}`
+
+/** Letters and digits that cannot be mistaken for one another in print. */
+const PLAIN = '0123456789ABCDEFGHJKMNPQRSTVWXYZ'
+
+/** Four characters made from the reader's name and their six answers: the same profile always gives the same four. */
+export function profileCode(username: string, answers: Answers): string {
+  let h = hash(`${username.trim().toLowerCase()}|${FIELDS.map((f) => answers[f] ?? '').join('|')}`)
+  let out = ''
+  for (let i = 0; i < 4; i++) {
+    out += PLAIN[h & 31]
+    h >>>= 5
+  }
+  return out
+}
+
+/**
+ * A card's serial: the UTC day it was drawn and the profile's four characters, "261229-7F3A".
+ * It identifies this profile on this day and is not a count of anything.
+ */
+export function serialOf(username: string, answers: Answers, date: Date): string {
+  return `${two(date.getUTCFullYear() % 100)}${two(date.getUTCMonth() + 1)}${two(date.getUTCDate())}-${profileCode(username, answers)}`
+}
+
+/** The marks a method adds to the reader's line on its card. */
+export type BandStroke = 'plain' | 'underlined' | 'ruled' | 'measured' | 'mirrored' | 'trail' | 'sampled' | 'fan' | 'retraced'
+/** The lemon shape that stands behind the portrait. */
+export type Accent = 'none' | 'disc' | 'block' | 'grid' | 'half' | 'ring' | 'bars' | 'quarter' | 'frame'
+
+export interface CardStyle {
+  stroke: BandStroke
+  accent: Accent
+  /** The side of the card the portrait stands on. */
+  side: 'left' | 'right'
+}
+
+const STYLES: Record<string, CardStyle> = {
+  buffett: { stroke: 'underlined', accent: 'disc', side: 'left' },
+  munger: { stroke: 'ruled', accent: 'block', side: 'right' },
+  dalio: { stroke: 'measured', accent: 'grid', side: 'left' },
+  soros: { stroke: 'mirrored', accent: 'half', side: 'right' },
+  lynch: { stroke: 'trail', accent: 'ring', side: 'left' },
+  simons: { stroke: 'sampled', accent: 'bars', side: 'right' },
+  wood: { stroke: 'fan', accent: 'quarter', side: 'left' },
+  custom: { stroke: 'retraced', accent: 'frame', side: 'right' },
+}
+const STROKES: readonly BandStroke[] = ['underlined', 'ruled', 'measured', 'mirrored', 'trail', 'sampled', 'fan', 'retraced']
+const ACCENTS: readonly Accent[] = ['disc', 'block', 'grid', 'half', 'ring', 'bars', 'quarter', 'frame']
+
+/**
+ * How a method's card differs from the others: the stroke its line is drawn with and the
+ * shape behind its portrait, by the catalogue's id. No id (no investor chosen) gives the line
+ * alone; an id this page has not met gets a pairing of its own from its letters.
+ */
+export function cardStyle(id: string | null | undefined): CardStyle {
+  if (!id) return { stroke: 'plain', accent: 'none', side: 'left' }
+  const known = STYLES[id]
+  if (known) return known
+  const h = hash(id)
+  return { stroke: STROKES[h % STROKES.length]!, accent: ACCENTS[(h >>> 8) % ACCENTS.length]!, side: (h >>> 16) % 2 ? 'left' : 'right' }
+}

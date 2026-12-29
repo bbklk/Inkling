@@ -1,8 +1,8 @@
 import { afterEach, describe, expect, it } from 'vitest'
 import {
-  DROP_SCENE, FIELDS, INVESTORS, OWN_APPROACH, PHILOSOPHIES, QUESTIONS, WORDS_LIMIT, adoptCatalogue, answeredCount, emblemOf, emblemPath,
-  firstUnanswered, forgetCatalogue, investorChoices, investorKey, isStep, lensOf, nextStep, ownWords, philosophyKey, portray, readAnswers,
-  sentence, suggestedInvestor, wordsOf, type Answers, type Catalogue,
+  BEND_NAMES, DROP_SCENE, FIELDS, INVESTORS, OWN_APPROACH, PHILOSOPHIES, QUESTIONS, STRETCH_POINTS, WORDS_LIMIT, adoptCatalogue, answeredCount,
+  cardStyle, dateLine, dayKey, emblemOf, emblemPath, firstUnanswered, forgetCatalogue, investorChoices, investorKey, isStep, lensOf, linePoints,
+  nextStep, ownWords, philosophyKey, portray, profileCode, readAnswers, sentence, serialOf, suggestedInvestor, wordsOf, type Answers, type Catalogue,
 } from './persona'
 
 const full: Answers = {
@@ -339,5 +339,109 @@ describe('the reader\u2019s line', () => {
     expect(emblemPath(emblemOf('alex', full), 600, 120).match(/M/g)).toHaveLength(1)
     expect(emblemPath(emblemOf('alex', {}), 600, 120)).toBe('')
     expect(emblemPath(emblemOf('alex', full), 600, 120, 10, false)).toBe('')
+  })
+})
+
+describe('the line as points', () => {
+  const N = FIELDS.length * STRETCH_POINTS + 1
+
+  it('has the same number of points whatever the answers, running left to right through every join', () => {
+    for (const answers of [{}, { goal: 'test' }, full]) {
+      const emblem = emblemOf('alex', answers)
+      const points = linePoints(emblem)
+      expect(points).toHaveLength(N)
+      for (let i = 1; i < points.length; i++) expect(points[i]![0]).toBeGreaterThan(points[i - 1]![0])
+      emblem.forEach((stretch, k) => {
+        expect(points[k * STRETCH_POINTS]![0]).toBeCloseTo(stretch.points[0]![0], 10)
+        expect(points[k * STRETCH_POINTS]![1]).toBeCloseTo(stretch.points[0]![1], 10)
+      })
+      expect(points[N - 1]).toEqual(emblem[5]!.points[emblem[5]!.points.length - 1])
+      for (const [x, y] of points) {
+        expect(x).toBeGreaterThanOrEqual(0)
+        expect(x).toBeLessThanOrEqual(1)
+        expect(y).toBeGreaterThanOrEqual(0)
+        expect(y).toBeLessThanOrEqual(1)
+      }
+    }
+  })
+
+  it('moves only the points of the stretch whose answer changed', () => {
+    const before = linePoints(emblemOf('alex', full))
+    FIELDS.forEach((field, k) => {
+      const other = QUESTIONS[k]!.choices.find((c) => c.key !== full[field])!.key
+      const after = linePoints(emblemOf('alex', { ...full, [field]: other }))
+      const moved = after.map((p, i) => p[0] !== before[i]![0] || p[1] !== before[i]![1])
+      expect(moved.some(Boolean)).toBe(true)
+      moved.forEach((did, i) => {
+        if (did) {
+          expect(i).toBeGreaterThan(k * STRETCH_POINTS)
+          expect(i).toBeLessThan((k + 1) * STRETCH_POINTS)
+        }
+      })
+    })
+  })
+
+  it('keeps an unanswered stretch straight and puts the corners of a sharp one on points', () => {
+    const open = linePoints(emblemOf('alex', {}))
+    for (let k = 0; k < FIELDS.length; k++) {
+      const a = open[k * STRETCH_POINTS]!
+      const b = open[(k + 1) * STRETCH_POINTS]!
+      for (let j = 1; j < STRETCH_POINTS; j++) {
+        const p = open[k * STRETCH_POINTS + j]!
+        expect(p[1]).toBeCloseTo(a[1] + ((b[1] - a[1]) * (p[0] - a[0])) / (b[0] - a[0]), 10)
+      }
+    }
+    // "Sell everything." is three sharp turns: each corner is one of the points.
+    const emblem = emblemOf('alex', { reaction: 'sell' })
+    const points = linePoints(emblem)
+    for (const corner of emblem[4]!.points) expect(points.some((p) => Math.abs(p[0] - corner[0]) < 1e-9 && Math.abs(p[1] - corner[1]) < 1e-9)).toBe(true)
+  })
+})
+
+describe('the card', () => {
+  const day = new Date(Date.UTC(2026, 11, 29, 23, 59, 30))
+
+  it('prints its day in UTC', () => {
+    expect(dateLine(day)).toBe('29 December 2026, UTC')
+    expect(dayKey(day)).toBe('2026-12-29')
+    expect(dateLine(new Date(Date.UTC(2027, 0, 1, 0, 0, 1)))).toBe('1 January 2027, UTC')
+    expect(dayKey(new Date('2027-03-04T00:00:00Z'))).toBe('2027-03-04')
+  })
+
+  it('makes its serial from the day and the profile, and from nothing else', () => {
+    const serial = serialOf('alex', full, day)
+    expect(serial).toMatch(/^261229-[0-9A-HJKMNP-TV-Z]{4}$/)
+    expect(serialOf(' Alex ', { ...full }, new Date(Date.UTC(2026, 11, 29, 0, 0, 0)))).toBe(serial)
+    expect(serial.slice(7)).toBe(profileCode('alex', full))
+    // Another day changes only the day; another answer or another reader changes only the four characters.
+    expect(serialOf('alex', full, new Date(Date.UTC(2027, 0, 2)))).toBe(`270102-${profileCode('alex', full)}`)
+    expect(profileCode('alex', { ...full, reaction: 'buy' })).not.toBe(profileCode('alex', full))
+    expect(profileCode('sam', full)).not.toBe(profileCode('alex', full))
+    expect(profileCode('alex', {})).toMatch(/^[0-9A-HJKMNP-TV-Z]{4}$/)
+  })
+
+  it('gives every method in the catalogue a stroke and an accent of its own', () => {
+    const styles = catalogue.map((entry) => cardStyle(entry.id))
+    expect(new Set(styles.map((s) => s.stroke)).size).toBe(catalogue.length)
+    expect(new Set(styles.map((s) => s.accent)).size).toBe(catalogue.length)
+    for (const style of styles) {
+      expect(style.stroke).not.toBe('plain')
+      expect(style.accent).not.toBe('none')
+    }
+    expect(cardStyle('simons')).toEqual({ stroke: 'sampled', accent: 'bars', side: 'right' })
+  })
+
+  it('leaves the line alone when no investor is chosen, and still dresses a method it has not met', () => {
+    expect(cardStyle(null)).toEqual({ stroke: 'plain', accent: 'none', side: 'left' })
+    expect(cardStyle(undefined).stroke).toBe('plain')
+    const unmet = cardStyle('graham')
+    expect(unmet).toEqual(cardStyle('graham'))
+    expect(unmet.stroke).not.toBe('plain')
+    expect(unmet.accent).not.toBe('none')
+  })
+
+  it('has a short name for every bend', () => {
+    expect(Object.keys(BEND_NAMES)).toEqual([...FIELDS])
+    for (const name of Object.values(BEND_NAMES)) expect(name.length).toBeLessThanOrEqual(10)
   })
 })

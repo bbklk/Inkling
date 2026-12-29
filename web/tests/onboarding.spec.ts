@@ -1,4 +1,5 @@
-import { expect, test, type Page } from '@playwright/test'
+import { readFileSync } from 'node:fs'
+import { expect, test, type Page, type Request } from '@playwright/test'
 import { apiFromPage, newUser, signUp, type TestUser } from './helpers'
 
 interface Investor { id: string; lens: string; investor: string }
@@ -37,7 +38,11 @@ const question = (page: Page) => page.getByRole('heading', { level: 1 })
 const soFar = (page: Page) => page.getByRole('complementary', { name: 'Your profile so far' })
 const answers = (page: Page) => page.getByRole('region', { name: 'Your answers' })
 const reveal = (page: Page) => page.locator('.onb-reveal')
-const caption = (page: Page) => page.locator('.onb-face figcaption')
+/** The card, and the parts of its front that the tests read. */
+const card = (page: Page) => page.getByRole('group', { name: /card, showing its (front|back)/ })
+const caption = (page: Page) => card(page).locator('[data-part="caption"]')
+const serial = (page: Page) => card(page).locator('[data-part="serial"]')
+const firstIdea = (page: Page) => page.getByRole('region', { name: 'A first idea' })
 const how = (page: Page) => page.getByRole('region', { name: 'How you invest' })
 /** The sequence has ended, however it ended. */
 const settled = (page: Page) => expect(reveal(page)).not.toHaveAttribute('data-play', /./, { timeout: 20_000 })
@@ -111,7 +116,7 @@ test('six answers survive a reload and become the profile the server describes',
   await expect(how(page)).toContainText(persona.explanation)
   // The server's own description of this method, from its public catalogue.
   await expect(how(page).getByText(/Inkling will ask:/)).toBeVisible()
-  await expect(page.getByText(`\u201c${persona.first_idea}\u201d`)).toBeVisible()
+  await expect(firstIdea(page).getByText(`\u201c${persona.first_idea}\u201d`)).toBeVisible()
   const href = (await page.getByRole('link', { name: 'Start with this idea' }).getAttribute('href'))!
   expect(href).toBe(`/home?idea=${encodeURIComponent(persona.first_idea)}`)
   expect(new URL(href, 'http://localhost').searchParams.get('idea')).toBe(persona.first_idea)
@@ -122,11 +127,48 @@ test('six answers survive a reload and become the profile the server describes',
     experience: 'regular', assets: '10k_100k', goal: 'test', philosophy: 'Find patterns in data.', reaction: 'wait', investor: 'Jim Simons',
   })
 
-  // Coming back shows the page at rest: nothing plays a second time.
+  // The card is an object. Its serial is the day and four characters made from the answers.
+  const printed = (await serial(page).textContent())!
+  expect(printed).toMatch(/^\d{6}-[0-9A-HJKMNP-TV-Z]{4}$/)
+  await expect(card(page)).toHaveAccessibleName(/showing its front/)
+  await page.getByRole('button', { name: 'Turn the card over' }).click()
+  await expect(page.getByRole('button', { name: 'Show the front', pressed: true })).toBeVisible()
+  await expect(card(page)).toHaveAccessibleName(/showing its back/)
+  // The back: the six answers as six bends, the server's explanation, and what the serial is.
+  await expect(card(page).getByRole('heading', { name: /line, bend by bend$/ })).toBeVisible()
+  await expect(card(page).getByText('I\u2019d want Jim Simons on my team.')).toBeVisible()
+  await expect(card(page).getByText(persona.explanation)).toBeVisible()
+  await expect(card(page).getByText('It is not an edition number.')).toBeVisible()
+  // From the keyboard: the card takes the focus and Enter turns it back.
+  await card(page).focus()
+  await page.keyboard.press('Enter')
+  await expect(card(page)).toHaveAccessibleName(/showing its front/)
+  await expect(page.getByRole('button', { name: 'Turn the card over', pressed: false })).toBeVisible()
+
+  // Saving draws the front in this browser and hands it over as a file: nothing is sent anywhere.
+  const sent: string[] = []
+  const watch = (request: Request) => {
+    const carries = (request.postDataBuffer()?.length ?? 0) > 4096 || /image|multipart|octet/.test(request.headers()['content-type'] ?? '')
+    if (request.method() !== 'GET' && carries) sent.push(request.url())
+  }
+  page.on('request', watch)
+  const save = page.getByRole('button', { name: 'Save as image' })
+  await save.focus()
+  const [file] = await Promise.all([page.waitForEvent('download'), page.keyboard.press('Enter')])
+  expect(file.suggestedFilename()).toBe(`inkling-${user.username.replace(/[^a-z0-9]+/g, '-')}-${simons.lens.replace(/^The /, '').toLowerCase().replace(/ /g, '-')}.png`)
+  const png = readFileSync(await file.path())
+  expect(png.subarray(1, 4).toString('latin1')).toBe('PNG')
+  expect([png.readUInt32BE(16), png.readUInt32BE(20)]).toEqual([1200, 1500])
+  await expect(page.getByRole('status').filter({ hasText: `Saved as ${file.suggestedFilename()}.` })).toContainText('sent nowhere')
+  page.off('request', watch)
+  expect(sent).toEqual([])
+
+  // Coming back shows the page at rest: nothing plays a second time, and the card is the same card.
   await page.reload()
   await expect(question(page)).toHaveText(`${user.username}, you\u2019re ${simons.said}`)
   expect(await reveal(page).getAttribute('data-play')).toBeNull()
-  await expect(page.locator('.onb-portrait canvas')).toHaveCount(0)
+  await expect(page.locator('.onb-card-gather, .onb-flight')).toHaveCount(0)
+  await expect(serial(page)).toHaveText(printed)
 
   // Changing the investor changes the name, and the change is stored.
   await answers(page).getByRole('link', { name: /Jim Simons/ }).click()
@@ -138,20 +180,60 @@ test('six answers survive a reload and become the profile the server describes',
   await expect(page.getByRole('button', { name: /^Jim Simons/ })).toContainText(simons.lens)
   await choose(page, /^Cathie Wood/)
   await expect(question(page)).toHaveText(`${user.username}, you\u2019re ${wood.said}`)
+  // A key at any moment ends whatever is playing: what is left is the finished card.
+  await page.keyboard.press('Shift')
+  expect(await reveal(page).getAttribute('data-play')).toBeNull()
+  await expect(page.locator('.onb-card-gather, .onb-flight')).toHaveCount(0)
   await expect(caption(page)).toContainText('Cathie Wood')
   await expect(caption(page)).toContainText(wood.lens)
-  await settled(page)
+  await expect(card(page).locator('[data-part="name"]')).toHaveText(`${wood.lens.replace(/^The /, '')}.`)
+  // Another answer is another card: the four characters change with it.
+  await expect(serial(page)).not.toHaveText(printed)
+  await expect(serial(page)).toHaveText(/^\d{6}-[0-9A-HJKMNP-TV-Z]{4}$/)
   await page.goto('/onboarding')
   await expect(question(page)).toHaveText(`${user.username}, you\u2019re ${wood.said}`)
   expect(await reveal(page).getAttribute('data-play')).toBeNull()
 
   // The server's idea for this profile travels to the home screen in the address.
   const next = (await personaOf(page)).first_idea
-  await expect(page.getByText(`\u201c${next}\u201d`)).toBeVisible()
+  await expect(firstIdea(page).getByText(`\u201c${next}\u201d`)).toBeVisible()
   await Promise.all([
     page.waitForURL((url) => url.pathname === '/home' && url.searchParams.get('idea') === next),
     page.getByRole('link', { name: 'Start with this idea' }).click(),
   ])
+})
+
+test('neither the questions nor the reveal ever make the page wider than the window', async ({ page }) => {
+  test.slow()
+  for (const viewport of [{ width: 1440, height: 900 }, { width: 1280, height: 720 }]) {
+    await page.context().clearCookies()
+    await page.setViewportSize(viewport)
+    await quietUser(page, true)
+    await expect(page.getByText('1 of 6')).toBeVisible()
+    for (const answer of [{ experience: 'regular' }, { assets: '10k_100k' }, { goal: 'test' }, { philosophy: 'Find patterns in data.' }, { reaction: 'wait' }]) {
+      await apiFromPage(page, 'PUT', '/api/me/profile', answer)
+    }
+    await page.goto('/onboarding')
+    await expect(page.getByText('6 of 6')).toBeVisible()
+    // From here on, every frame is measured: the last question, the inking, the flight and the card.
+    await page.evaluate(() => {
+      const seen = window as unknown as { widest: number }
+      seen.widest = -Infinity
+      const measure = () => {
+        seen.widest = Math.max(seen.widest, document.documentElement.scrollWidth - window.innerWidth)
+        requestAnimationFrame(measure)
+      }
+      requestAnimationFrame(measure)
+    })
+    await choose(page, /^Jim Simons/)
+    await expect(card(page)).toBeVisible()
+    await settled(page)
+    // The card turned over is still inside the page.
+    await page.getByRole('button', { name: 'Turn the card over' }).click()
+    await expect(card(page)).toHaveAccessibleName(/showing its back/)
+    await expect.poll(() => page.evaluate(() => (window as unknown as { widest: number }).widest), { message: `${viewport.width}\u00d7${viewport.height}` }).toBeGreaterThan(-Infinity)
+    expect(await page.evaluate(() => (window as unknown as { widest: number }).widest), `${viewport.width}\u00d7${viewport.height}`).toBeLessThanOrEqual(0)
+  }
 })
 
 test('questions can be skipped one at a time, or all at once', async ({ page }) => {
@@ -202,11 +284,14 @@ test('an approach of one\u2019s own is kept in the reader\u2019s words, and with
   await page.getByRole('button', { name: 'Use my own approach' }).click()
   expect((await saved).ok()).toBe(true)
 
-  // First arrival, without motion: the end state at once, and no dots in flight.
+  // First arrival, without motion: the finished card at once, with no line in flight and no dots gathering.
   const own = await methodOf(page, 'Custom')
   await expect(question(page)).toHaveText(`${user.username}, you\u2019re ${own.said}`)
   expect(await reveal(page).getAttribute('data-play')).toBeNull()
-  await expect(page.locator('.onb-portrait canvas')).toHaveCount(0)
+  await expect(page.locator('.onb-card-gather, .onb-flight')).toHaveCount(0)
+  await expect(card(page).locator('[data-part="name"]')).toHaveText(`${own.lens.replace(/^The /, '')}.`)
+  await expect(card(page).getByRole('img', { name: /an emblem drawn from your name and answers/ })).toBeVisible()
+  await expect(serial(page)).toHaveText(/^\d{6}-[0-9A-HJKMNP-TV-Z]{4}$/)
   await expect(caption(page)).toContainText('Your own approach')
   await expect(caption(page)).toContainText(own.lens)
   await expect(page.getByText(`\u201c${mine}\u201d`).first()).toBeVisible()
@@ -214,7 +299,7 @@ test('an approach of one\u2019s own is kept in the reader\u2019s words, and with
   const persona = await personaOf(page)
   expect(persona.investor).toBe('Custom')
   await expect(how(page)).toContainText(persona.risk_label)
-  await expect(page.getByText(`\u201c${persona.first_idea}\u201d`)).toBeVisible()
+  await expect(firstIdea(page).getByText(`\u201c${persona.first_idea}\u201d`)).toBeVisible()
   expect(await profile()).toMatchObject({ reaction: 'buy', investor: 'Custom', philosophy: mine })
 
   // Question four now holds their sentence and lets them change it.
@@ -243,7 +328,11 @@ test('an approach of one\u2019s own is kept in the reader\u2019s words, and with
   await page.getByRole('link', { name: 'See my profile' }).click()
   await expect(question(page)).toHaveText(`${user.username}, this is your line.`)
   expect((await personaOf(page)).investor).toBeNull()
+  // The card is complete all the same: the line alone, with no portrait and no caption.
   await expect(caption(page)).toHaveCount(0)
+  await expect(card(page).getByRole('img', { name: /an emblem drawn from your name and answers/ })).toBeVisible()
+  await expect(serial(page)).toHaveText(/^\d{6}-[0-9A-HJKMNP-TV-Z]{4}$/)
+  await expect(page.getByRole('button', { name: 'Save as image' })).toBeEnabled()
   await expect(page.getByText('No investor is chosen, so Inkling reviews your ideas without one method in mind.')).toBeVisible()
   await expect(page.getByRole('link', { name: 'Choose an investor' })).toBeVisible()
 })
