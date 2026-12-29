@@ -5,17 +5,21 @@ import { useQuery } from '@tanstack/react-query'
 import { ApiError, get } from '@/api/client'
 import { acknowledgeVisit, useCreateIdea, useHome } from '@/api/queries'
 import type { Activity, Fill, Home as HomeData, Idea, Strategy } from '@/api/types'
+import { HomeLine } from '@/components/home/HomeLine'
 import { Mark } from '@/components/Mark'
 import { plural, usd, utcStamp } from '@/lib/format'
+import { homeLine } from '@/lib/home'
 import {
   arrival, eventText, EXAMPLE_VIEWS, headlineTitle, lastWaiting, MAX_IDEA, newsSince, questionParts, unfinishedIdeas, usableHeadlines, voiceSize,
   type Headline,
 } from '@/lib/ideas'
+import { readAnswers } from '@/lib/persona'
 import { planText } from '@/lib/plan'
 import { modeName, statusView } from '@/lib/status'
 import { withTransition } from '@/lib/transition'
 import { useSession } from '@/state/session'
 import '@/styles/ideas.css'
+import '@/styles/home.css'
 
 /** Public headlines chosen by the server from the reader's own ideas. Never written here. */
 function useBrief() {
@@ -94,14 +98,6 @@ export function Home() {
   useEffect(() => { if (suggested) setText(suggested.slice(0, MAX_IDEA)) }, [suggested])
 
   const size = voiceSize(text)
-  // The line grows with what is written, so a long view is never hidden behind a scrollbar.
-  useLayoutEffect(() => {
-    const el = line.current
-    if (!el) return
-    el.style.height = 'auto'
-    el.style.height = `${el.scrollHeight}px`
-  }, [text, size])
-
   const data = home.data ?? null
   const name = user?.username ?? data?.user.username ?? ''
   const headlines = brief.data ?? []
@@ -119,6 +115,23 @@ export function Home() {
   useEffect(() => { if (fresh.length) setHeld((was) => was ?? fresh) }, [fresh])
   const away = held ?? fresh
   const returning = away.length > 0
+
+  // The reader's own line, what sits on it, and the one idea to go back into. With a summary of
+  // what happened on the page, that summary offers the way back and the idea is not offered twice.
+  const answers = useMemo(() => readAnswers(data?.profile), [data?.profile])
+  const onLine = useMemo(() => (data ? homeLine(data.ideas, data.strategies) : { marks: [], total: 0, current: null }), [data])
+  const current = returning ? null : onLine.current
+  const [writing, setWriting] = useState(false)
+  const [atCurrent, setAtCurrent] = useState(false)
+
+  // The line grows with what is written, so a long view is never hidden behind a scrollbar.
+  const quiet = current !== null
+  useLayoutEffect(() => {
+    const el = line.current
+    if (!el) return
+    el.style.height = 'auto'
+    el.style.height = `${el.scrollHeight}px`
+  }, [text, size, quiet])
 
   const shownAt = useRef(0)
   useEffect(() => {
@@ -190,11 +203,38 @@ export function Home() {
       {returning && data ? (
         <Away name={name} data={data} events={away} continueWith={waiting[0]} onNew={() => focusLine()} onActed={() => acknowledge(last)} />
       ) : (
-        <h1 className="ideas-hello">Hey, {name}. <span>What&rsquo;s your take today?</span></h1>
+        <h1 className="ideas-hello">
+          Hey, {name}. <span>{current ? `You have ${current.what} open.` : 'What\u2019s your take today?'}</span>
+        </h1>
       )}
 
-      <form className="ideas-compose" onSubmit={onSubmit} aria-busy={create.isPending}>
+      {current && (
+        <section className="home-current" aria-labelledby="home-current-title">
+          <h2 className="sr" id="home-current-title">{current.what === 'an idea' ? 'Your current idea' : current.what === 'a draft' ? 'Your current draft' : 'Your current drafts'}</h2>
+          <p className="ideas-voice ideas-words home-current-words" data-size="m">{current.words}</p>
+          <div className="home-current-go">
+            {/* Once a new idea is ready to send, that is the one thing to do and this steps back. */}
+            <Link
+              className={ready ? 'btn line' : 'btn ink'}
+              to={current.to}
+              onPointerEnter={() => setAtCurrent(true)}
+              onPointerLeave={() => setAtCurrent(false)}
+              onFocus={() => setAtCurrent(true)}
+              onBlur={() => setAtCurrent(false)}
+            >
+              {current.action}
+            </Link>
+            <span className="tiny quiet home-current-note">
+              {current.note}
+              {current.written ? <span className="num ideas-when">Written {utcStamp(current.written)}</span> : null}
+            </span>
+          </div>
+        </section>
+      )}
+
+      <form className="ideas-compose" data-quiet={quiet ? '' : undefined} onSubmit={onSubmit} aria-busy={create.isPending}>
         {returning && <h2 className="ideas-hello">What&rsquo;s your take today?</h2>}
+        {quiet && <h2 className="home-new">Or write a new one</h2>}
         <label className="sr" htmlFor="ideas-line">Your idea, in your own words</label>
         <div className="take ideas-line">
           <textarea
@@ -210,6 +250,8 @@ export function Home() {
             readOnly={create.isPending}
             onChange={(e) => { setText(e.target.value); if (create.isError) create.reset() }}
             onKeyDown={onKeyDown}
+            onFocus={() => setWriting(true)}
+            onBlur={() => setWriting(false)}
             aria-describedby="ideas-line-help"
             autoCapitalize="sentences"
             enterKeyHint="send"
@@ -252,6 +294,19 @@ export function Home() {
           {spark?.kind === 'example' && <p className="quiet">An example view, not advice. Change it until it says what you think.</p>}
         </div>
       </form>
+
+      {data && (
+        <HomeLine
+          username={name}
+          answers={answers}
+          marks={onLine.marks}
+          total={onLine.total}
+          currentKey={onLine.current?.key ?? null}
+          doing={create.isPending || leaving ? 'sending' : writing && text.trim() ? 'writing' : 'idle'}
+          lookBack={atCurrent}
+          onToday={() => focusLine()}
+        />
+      )}
 
       {home.isPending && <p className="busy section" role="status">Loading your ideas and strategies</p>}
       {home.isError && (
