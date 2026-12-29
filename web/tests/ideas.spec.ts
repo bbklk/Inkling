@@ -110,8 +110,8 @@ test('proposals asked twice give the same strategies', async ({ page }) => {
   await signUp(page)
   const id = await write(page, ETH)
   const path = `/api/ideas/${id}/strategies`
-  const requestIds: string[] = []
-  page.on('request', (r) => { if (r.method() === 'POST' && r.url().endsWith(path)) requestIds.push((r.postDataJSON() as { request_id: string }).request_id) })
+  const sent: { request_id: string; expected_revision?: number }[] = []
+  page.on('request', (r) => { if (r.method() === 'POST' && r.url().endsWith(path)) sent.push(r.postDataJSON() as { request_id: string }) })
 
   await answerAll(page)
   await expect(proposals(page).first()).toBeVisible({ timeout: 30_000 })
@@ -124,11 +124,14 @@ test('proposals asked twice give the same strategies', async ({ page }) => {
   const response = await again
   expect(response.status()).toBe(200)
   expect(ids(((await response.json()) as { strategies: Saved[] }).strategies)).toEqual(ids(first.strategies))
-  expect(requestIds.length).toBeGreaterThanOrEqual(2)
-  expect(new Set(requestIds).size).toBe(1)
+  expect(sent.length).toBeGreaterThanOrEqual(2)
+  expect(new Set(sent.map((body) => body.request_id)).size).toBe(1)
+  // The request is tied to the revision of the idea it was made for, and a repeat says the same.
+  expect(typeof sent[0]!.expected_revision).toBe('number')
+  expect(new Set(sent.map((body) => body.expected_revision)).size).toBe(1)
 
-  // So does a second request straight after it, as a double click would send.
-  const direct = await apiFromPage<{ strategies: Saved[] }>(page, 'POST', path, { request_id: requestIds[0] })
+  // So does a second request straight after it, as a double click would send: the same body again.
+  const direct = await apiFromPage<{ strategies: Saved[] }>(page, 'POST', path, sent[0])
   expect(ids(direct.strategies)).toEqual(ids(first.strategies))
   const after = await apiFromPage<Detail>(page, 'GET', `/api/ideas/${id}`)
   expect(ids(after.strategies)).toEqual(ids(first.strategies))
@@ -324,4 +327,256 @@ test('an idea from another account is not shown', async ({ page }) => {
   await expect(page.getByRole('heading', { name: 'This idea is not in your account.' })).toBeVisible()
   await page.getByRole('link', { name: 'Back to home' }).click()
   await expect(page).toHaveURL(/\/home/)
+})
+
+// ── The questions as a route (preview) ──────────────────────────────────────
+
+const PANIC = 'I want to buy ETH when everyone panics.'
+/** The sample's questions on the route, in order: the name of the node and the answer clicked. */
+const WALK = [['Approach', 'Oversold'], ['Amount', '$20'], ['Runs on', 'Simulation'], ['Exit', 'After 5 minutes']] as const
+
+interface Step { field: string; answer: string; valid: boolean }
+interface Routed { idea_revision: number; question: { field: string } | null; steps: Step[] }
+interface Marks { replies: number[]; shown: { at: number; ready: boolean; heading: string }[] }
+
+/** Turns the preview switches on or off for every page of the test, before the app starts. */
+const preview = (page: Page, flags: { journeyPaths: boolean; figures: boolean }) =>
+  page.addInitScript((value) => { localStorage.setItem('inkling.preview', JSON.stringify(value)) }, flags)
+const stage = (page: Page) => page.locator('.journey')
+const choice = (page: Page, name: string) => stage(page).locator('.journey-choices').getByRole('button', { name, exact: true })
+const nodes = (page: Page) => stage(page).locator('button.journey-node')
+const node = (page: Page, label: string) => stage(page).getByRole('button', { name: new RegExp(`^${label}: `) })
+const asked = (page: Page) => stage(page).locator('.journey-asked h2')
+const answered = (page: Page) => page.waitForResponse((r) => /\/api\/ideas\/[^/]+\/answers$/.test(r.url()) && r.request().method() === 'POST')
+
+/** Clicks one answer on the route and waits for the server to take it. */
+async function pick(page: Page, label: string, answer: string) {
+  const reply = answered(page)
+  await choice(page, answer).click()
+  expect((await reply).status()).toBe(200)
+  await expect(node(page, label)).toHaveAccessibleName(`${label}: ${answer}. Change`)
+}
+
+async function walk(page: Page) {
+  for (const [label, answer] of WALK) await pick(page, label, answer)
+  await expect(stage(page)).toContainText('Every question is answered')
+  await expect(nodes(page)).toHaveCount(WALK.length)
+}
+
+/**
+ * Notes, inside the page and on the page's own clock, when each answer's reply had fully arrived
+ * and when the stage next changed, so the time from one to the other can be read afterwards.
+ */
+const watchReplies = (page: Page) => page.addInitScript(() => {
+  const marks: Marks = { replies: [], shown: [] }
+  ;(window as unknown as { __route: Marks }).__route = marks
+  new PerformanceObserver((list) => {
+    for (const entry of list.getEntries() as PerformanceResourceTiming[]) if (/\/answers$/.test(entry.name)) marks.replies.push(entry.responseEnd)
+  }).observe({ type: 'resource', buffered: true })
+  let last = ''
+  new MutationObserver(() => {
+    const route = document.querySelector('.journey')
+    if (!route) return
+    const heading = route.querySelector('.journey-asked h2')?.textContent ?? ''
+    const choices = route.querySelectorAll('.journey-choice:not(:disabled), .journey-other input:not(:disabled)').length
+    const end = route.querySelector('.journey-end') !== null
+    const key = `${heading}|${choices}|${end}`
+    if (key === last) return
+    last = key
+    marks.shown.push({ at: performance.now(), ready: (heading !== '' && choices > 0) || end, heading })
+  }).observe(document, { subtree: true, childList: true, attributes: true, characterData: true })
+})
+
+test('route preview: the sample is walked by clicks, and each next question is usable as soon as its reply is in', async ({ page }) => {
+  await preview(page, { journeyPaths: true, figures: true })
+  await watchReplies(page)
+  await signUp(page)
+  const id = await write(page, PANIC)
+
+  // The route replaces the question block; the page around it is the one it was.
+  await expect(asked(page)).toBeVisible()
+  await expect(question(page)).toHaveCount(0)
+  await expect(stage(page).locator('.figure')).toHaveCount(1)
+  await expect(nodes(page)).toHaveCount(0)
+  await expect(understood(page).locator('.ideas-blank', { hasText: 'asked above' })).toBeVisible()
+
+  await walk(page)
+  await expect(nodes(page)).toHaveText(WALK.map(([label, answer]) => `${label}${answer}`))
+  await expect(proposals(page).first()).toBeVisible({ timeout: 60_000 })
+  await expect(page.getByText('Thinking it through')).toHaveCount(0)
+
+  // The route is the server's: every step it holds is a node, in its order.
+  const saved = await apiFromPage<Routed>(page, 'GET', `/api/ideas/${id}`)
+  expect(saved.question).toBeNull()
+  expect(saved.steps.filter((s) => s.valid).map((s) => s.answer)).toEqual(WALK.map(([, answer]) => answer))
+
+  // From each reply having arrived to the next question (or the end) being there to use.
+  const marks = await page.evaluate(() => (window as unknown as { __route: Marks }).__route)
+  expect(marks.replies).toHaveLength(WALK.length)
+  const waits = marks.replies.map((reply) => {
+    const next = marks.shown.find((s) => s.at >= reply && s.ready)
+    expect(next, 'the stage was usable again after the reply').toBeTruthy()
+    return Math.round(next!.at - reply)
+  })
+  test.info().annotations.push({ type: 'reply to usable, ms', description: waits.join(', ') })
+  console.log(`route preview: reply to usable, ms: ${waits.join(', ')}`)
+  for (const wait of waits) expect(wait).toBeLessThan(300)
+})
+
+test('route preview: an earlier answer is reopened in place and changed', async ({ page }) => {
+  await preview(page, { journeyPaths: true, figures: true })
+  await signUp(page)
+  const id = await write(page, PANIC)
+  await pick(page, 'Approach', 'Oversold')
+  const amountAsked = (await asked(page).textContent()) ?? ''
+  await pick(page, 'Amount', '$20')
+  const openAsked = (await asked(page).textContent()) ?? ''
+  expect(openAsked).not.toBe(amountAsked)
+
+  // The node opens its own question again, with the answer given marked and the others on offer.
+  await node(page, 'Amount').click()
+  await expect(asked(page)).toHaveText(amountAsked)
+  await expect(node(page, 'Amount')).toHaveAttribute('aria-expanded', 'true')
+  await expect(choice(page, '$20')).toHaveAttribute('aria-pressed', 'true')
+  await expect(choice(page, '$50')).toHaveAttribute('aria-pressed', 'false')
+
+  // Escape closes it, and so does a click anywhere else: the open question is back.
+  await page.keyboard.press('Escape')
+  await expect(asked(page)).toHaveText(openAsked)
+  await node(page, 'Amount').click()
+  await expect(asked(page)).toHaveText(amountAsked)
+  await page.getByRole('heading', { level: 1 }).click()
+  await expect(asked(page)).toHaveText(openAsked)
+
+  // Another choice answers that step again through the ordinary call, tied to the revision on screen.
+  await node(page, 'Amount').click()
+  const reply = answered(page)
+  await choice(page, '$50').click()
+  const response = await reply
+  expect(response.status()).toBe(200)
+  expect(response.request().postDataJSON()).toMatchObject({ field: 'amount', answer: '$50', expected_revision: 2 })
+  await expect(node(page, 'Amount')).toHaveAccessibleName('Amount: $50. Change')
+  await expect(understood(page)).toContainText('$50')
+
+  // What stays on the route afterwards is what the server still holds, no more, and the changed node kept its place.
+  const saved = await apiFromPage<Routed>(page, 'GET', `/api/ideas/${id}`)
+  const held = saved.steps.filter((s) => s.valid && s.field !== saved.question?.field)
+  await expect(nodes(page)).toHaveCount(held.length)
+  expect(held.map((s) => s.answer)).toContain('$50')
+  expect(held.map((s) => s.answer)).not.toContain('$20')
+  await expect(nodes(page).first()).toHaveText('ApproachOversold')
+  await expect(nodes(page).nth(1)).toHaveText('Amount$50')
+
+  // Opened once more it still asks its own question, now with the new answer marked.
+  await node(page, 'Amount').click()
+  await expect(asked(page)).toHaveText(amountAsked)
+  await expect(choice(page, '$50')).toHaveAttribute('aria-pressed', 'true')
+  await expect(choice(page, '$20')).toHaveAttribute('aria-pressed', 'false')
+})
+
+test('route preview without the person: nothing is drawn of them and the route still completes', async ({ page }) => {
+  await preview(page, { journeyPaths: true, figures: false })
+  await signUp(page)
+  await write(page, PANIC)
+  await expect(asked(page)).toBeVisible()
+  await expect(page.locator('.figure')).toHaveCount(0)
+  await walk(page)
+  await expect(page.locator('.figure')).toHaveCount(0)
+  await expect(proposals(page).first()).toBeVisible({ timeout: 60_000 })
+})
+
+test('route preview with reduced motion: every change is simply there', async ({ page }) => {
+  await page.emulateMedia({ reducedMotion: 'reduce' })
+  await preview(page, { journeyPaths: true, figures: true })
+  await signUp(page)
+  await write(page, PANIC)
+  await expect(asked(page)).toBeVisible()
+  await expect(page.locator('main')).not.toHaveAttribute('data-arrival', '')
+  // One strand for each choice and one for typing, already drawn; the person stands at the frontier.
+  await expect(stage(page).locator('.journey-strand')).toHaveCount(await stage(page).locator('.journey-choice, .journey-other').count())
+  await expect(stage(page).locator('.figure')).toHaveCount(1)
+
+  const reply = answered(page)
+  await choice(page, 'Oversold').click()
+  // Nothing is in motion, so there is nothing to skip.
+  await expect(page.getByRole('button', { name: 'Skip animation' })).toHaveCount(0)
+  expect((await reply).status()).toBe(200)
+  await expect(node(page, 'Approach')).toHaveAccessibleName('Approach: Oversold. Change')
+  await expect(page.getByRole('button', { name: 'Skip animation' })).toHaveCount(0)
+
+  for (const [label, answer] of WALK.slice(1)) await pick(page, label, answer)
+  await expect(stage(page)).toContainText('Every question is answered')
+  await expect(nodes(page)).toHaveCount(WALK.length)
+})
+
+test('route preview: a slow reply says it is thinking, shows no question of its own, and can be sent again unchanged', async ({ page }) => {
+  await preview(page, { journeyPaths: true, figures: true })
+  await signUp(page)
+  await write(page, PANIC)
+  const first = (await asked(page).textContent()) ?? ''
+
+  // The first send is held back for longer than the page is willing to wait in silence.
+  const bodies: string[] = []
+  let held = false
+  await page.route('**/api/ideas/*/answers', async (route) => {
+    bodies.push(route.request().postData() ?? '')
+    if (!held) { held = true; await new Promise((done) => setTimeout(done, 12_000)) }
+    await route.continue().catch(() => undefined)
+  })
+
+  await choice(page, 'Oversold').click()
+  await expect(stage(page).getByText('Thinking it through')).toBeVisible()
+  // While it waits there is no question and nothing to choose: the next one is never guessed.
+  await expect(asked(page)).toHaveCount(0)
+  await expect(stage(page).locator('.journey-choice')).toHaveCount(0)
+  await expect(page.getByText(first)).toHaveCount(0)
+  await expect(stage(page)).toHaveAttribute('aria-busy', 'true')
+
+  // After a long wait the same request can be sent again: same id, same body.
+  const again = stage(page).getByRole('button', { name: 'Try again' })
+  await expect(again).toBeVisible({ timeout: 15_000 })
+  await again.click()
+  await expect(node(page, 'Approach')).toHaveAccessibleName('Approach: Oversold. Change')
+  await expect(stage(page).getByText('Thinking it through')).toHaveCount(0)
+  await expect(asked(page)).toBeVisible()
+  await expect(asked(page)).not.toHaveText(first)
+  expect(bodies).toHaveLength(2)
+  expect(bodies[1]).toBe(bodies[0])
+  expect(JSON.parse(bodies[0]!)).toMatchObject({ field: 'focus', answer: 'Oversold', expected_revision: 0 })
+
+  // The held reply arrives later and changes nothing.
+  const next = (await asked(page).textContent()) ?? ''
+  await page.waitForResponse((r) => /\/answers$/.test(r.url()), { timeout: 20_000 }).catch(() => undefined)
+  await expect(asked(page)).toHaveText(next)
+  await expect(nodes(page)).toHaveCount(1)
+})
+
+test('route preview: when the idea changed elsewhere it is read again and what was typed stays', async ({ page }) => {
+  await preview(page, { journeyPaths: true, figures: true })
+  await signUp(page)
+  const id = await write(page, PANIC)
+  const first = (await asked(page).textContent()) ?? ''
+
+  // The server says once that the idea has moved on since this page read it.
+  let refused = 0
+  await page.route('**/api/ideas/*/answers', async (route) => {
+    if (refused++ === 0) await route.fulfill({ status: 409, contentType: 'application/json', body: JSON.stringify({ detail: 'Idea revision changed. Reload the idea.' }) })
+    else await route.continue()
+  })
+  const reread = page.waitForResponse((r) => r.url().endsWith(`/api/ideas/${id}`) && r.request().method() === 'GET')
+
+  const typing = stage(page).getByLabel('Something else')
+  await typing.fill('when funding turns negative')
+  await typing.press('Enter')
+  expect((await reread).status()).toBe(200)
+
+  // The page shows where the idea stands, says what happened, and the words are still in the box.
+  await expect(stage(page).getByRole('status')).toContainText('changed somewhere else')
+  await expect(asked(page)).toHaveText(first)
+  await expect(typing).toHaveValue('when funding turns negative')
+  await expect(nodes(page)).toHaveCount(0)
+
+  // The question is still usable.
+  await pick(page, 'Approach', 'Oversold')
+  await expect(stage(page).getByText('changed somewhere else')).toHaveCount(0)
 })

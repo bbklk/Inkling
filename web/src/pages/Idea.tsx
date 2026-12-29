@@ -1,15 +1,17 @@
-import { useEffect, useMemo, useRef, useState, type CSSProperties, type FormEvent, type MouseEvent } from 'react'
+import { useCallback, useEffect, useMemo, useRef, useState, type CSSProperties, type FormEvent, type MouseEvent } from 'react'
 import { flushSync } from 'react-dom'
 import { Link, useNavigate, useParams } from 'react-router-dom'
 import { useQueryClient, type UseQueryResult } from '@tanstack/react-query'
 import type { PortfolioContext } from '@contract'
 import { ApiError } from '@/api/client'
 import {
-  strategyQuery, useAnswerIdea, useIdea, useIdeaComparison, useIdeaResearch, useProposals, type IdeaDetail, type IdeaResearch,
+  answerBody, rereadIdea, sendAnswer, strategyQuery, useAnswerIdea, useIdea, useIdeaComparison, useIdeaResearch, useProposals,
+  type IdeaDetail, type IdeaResearch,
 } from '@/api/ideas'
 import { useHome } from '@/api/queries'
 import type { Idea, Strategy } from '@/api/types'
 import { Analysis } from '@/components/Analysis'
+import { Journey, type JourneyAnswer, type JourneyOutcome } from '@/components/journey/Journey'
 import { Mark } from '@/components/Mark'
 import { plural, usd, utcDay, utcStamp } from '@/lib/format'
 import {
@@ -18,6 +20,9 @@ import {
   rememberQuestion, rowFor, segments, sideGap, signedUsd, sourceWords, strategiesFor, understoodSlots, usableHeadlines, voiceSize,
   type IdeaReplay, type ReplayRow, type Slot,
 } from '@/lib/ideas'
+import { LOOKS, type LookName } from '@/lib/figure'
+import { useFlags } from '@/lib/flags'
+import { journeySteps, lookFor } from '@/lib/ideasJourney'
 import { reducedMotion, useTween } from '@/lib/motion'
 import { exitText, planText } from '@/lib/plan'
 import { modeMark, readinessView, statusView } from '@/lib/status'
@@ -80,6 +85,9 @@ function Workspace({ idea }: { idea: IdeaDetail }) {
   const [inked, setInked] = useState<{ key: string; n: number } | null>(null)
   /** An answer was changed on this visit, so the strategies on the server no longer follow the answers. */
   const [changed, setChanged] = useState(false)
+  /** The preview in which the questions are a route. With it off this page is exactly as it was. */
+  const journey = useFlags((s) => s.journeyPaths)
+  const client = useQueryClient()
 
   // The page the reader has just sent their words to plays the reading once. Any other way in,
   // a reload included, shows everything settled.
@@ -180,6 +188,26 @@ function Workspace({ idea }: { idea: IdeaDetail }) {
     })
   }
 
+  // The route preview sends its answers itself, so it can resend the same request and keep an old reply off the page.
+  const written = useRef(false)
+  written.current = linked.length + legacy.length > 0
+  const compose = useCallback((field: string, value: string) => answerBody(client, id, field, value), [client, id])
+  const sendOnRoute = useCallback(async (body: JourneyAnswer): Promise<JourneyOutcome> => {
+    try {
+      await sendAnswer(client, id, body)
+      setInked((was) => ({ key: body.field, n: (was?.n ?? 0) + 1 }))
+      if (written.current) setChanged(true)
+      return { ok: true }
+    } catch (error) {
+      const kind = statusOf(error) === 409 ? 'conflict' : refusedBy(error) ? 'refused' : 'failed'
+      // The idea changed somewhere else: it is read again before anything is said, so the page shows where it stands.
+      if (kind === 'conflict') await rereadIdea(client, id).catch(() => undefined)
+      return { ok: false, kind, message: message(error) }
+    }
+  }, [client, id])
+  const route = useMemo(() => (journey ? journeySteps(idea, recallQuestions(id)) : []), [journey, idea, id])
+  const look = lookFor(idea.analysis?.lens, Object.keys(LOOKS) as LookName[], 'reader')
+
   const remembered = editing ? recallQuestions(id)[editing] : undefined
   const asking: Question | null = editing
     ? remembered ?? { field: editing, question: `Change your answer for \u201c${fieldLabel(editing).toLowerCase()}\u201d`, options: [] }
@@ -206,6 +234,15 @@ function Workspace({ idea }: { idea: IdeaDetail }) {
         {idea.created_at ? <p className="tiny quiet num ideas-written">You wrote this {utcStamp(idea.created_at)}.</p> : null}
       </header>
 
+      {journey && (
+        <Journey
+          steps={route} question={idea.question} look={look} preparing={ask && proposed.isPending}
+          compose={compose} send={sendOnRoute}
+          note={(q) => (q.field === 'mode' && q.options.length > 0 ? <RunsNote idea={idea} options={q.options} /> : null)}
+          meaning={(q, option) => (q.field === 'mode' ? modeNote(q.options, eligibleFor(idea)).meanings[option] : undefined)}
+        />
+      )}
+
       <div className="ideas-columns">
         <div className="ideas-main">
           <section className="ideas-read" aria-labelledby="ideas-read">
@@ -217,7 +254,7 @@ function Workspace({ idea }: { idea: IdeaDetail }) {
               {slots.map((s) => (
                 <SlotItem
                   key={s.key} slot={s} inPlace={placed.has(s.key)} turn={turnOf(s.key)}
-                  asked={s.key === idea.question?.field} editing={editing} busy={answer.isPending} sketch={inked !== null}
+                  asked={s.key === idea.question?.field} editing={editing} busy={answer.isPending} sketch={inked !== null} onRoute={journey}
                   fresh={inked?.key === s.key ? inked.n : 0}
                   onChange={() => { answer.reset(); setEditing(editing === s.key ? null : s.key) }}
                 />
@@ -228,7 +265,7 @@ function Workspace({ idea }: { idea: IdeaDetail }) {
             </p>
           </section>
 
-          {asking && (
+          {!journey && asking && (
             <Ask
               key={asking.field}
               idea={idea}
@@ -266,6 +303,19 @@ function Workspace({ idea }: { idea: IdeaDetail }) {
   )
 }
 
+const eligibleFor = (idea: Idea) => (typeof idea.understood?.testnet_eligible === 'boolean' ? idea.understood.testnet_eligible : undefined)
+
+/** What cannot be changed later about where an idea runs, for the route preview. Each choice's meaning stands beside it. */
+function RunsNote({ idea, options }: { idea: Idea; options: string[] }) {
+  const note = modeNote(options, eligibleFor(idea))
+  return (
+    <p className="small quiet journey-note">
+      {note.later}
+      {note.rewrite ? <> <Link to="/home">Write a new idea</Link></> : null}
+    </p>
+  )
+}
+
 /** One stroke of the pen under a word. It is drawn from its first point to its last. */
 function Stroke() {
   return (
@@ -275,8 +325,10 @@ function Stroke() {
   )
 }
 
-function SlotItem({ slot, inPlace, turn, asked, editing, busy, fresh, sketch, onChange }: {
+function SlotItem({ slot, inPlace, turn, asked, editing, busy, fresh, sketch, onRoute, onChange }: {
   slot: Slot; inPlace: boolean; turn: number; asked: boolean; editing: string | null; busy: boolean; fresh: number
+  /** The questions are shown as a route above: answers are changed there, at their node. */
+  onRoute: boolean
   /** The reader has answered something on this visit, so a part that opens now is sketched in. */
   sketch: boolean
   onChange: () => void
@@ -288,8 +340,8 @@ function SlotItem({ slot, inPlace, turn, asked, editing, busy, fresh, sketch, on
       <dt>{slot.label}</dt>
       <dd className="num">
         {slot.value === null ? (
-          <span className={asked && sketch ? 'ideas-blank ideas-sketching' : 'ideas-blank'}>{asked ? (editing ? 'not answered yet' : 'asked below') : 'not said'}</span>
-        ) : slot.from === 'answer' ? (
+          <span className={asked && sketch ? 'ideas-blank ideas-sketching' : 'ideas-blank'}>{asked ? (editing ? 'not answered yet' : onRoute ? 'asked above' : 'asked below') : 'not said'}</span>
+        ) : slot.from === 'answer' && !onRoute ? (
           <button
             type="button" className="ideas-answer" aria-pressed={editing === slot.key} disabled={busy}
             aria-label={`${slot.label}: ${slot.value}. ${editing === slot.key ? 'Changing this answer' : 'Change this answer'}`} onClick={onChange}
@@ -297,6 +349,8 @@ function SlotItem({ slot, inPlace, turn, asked, editing, busy, fresh, sketch, on
             <span key={fresh} className={fresh ? 'ideas-ink ideas-inking' : 'ideas-ink'}>{slot.value}</span>
             <span className="ideas-change">{editing === slot.key ? 'Changing' : 'Change'}</span>
           </button>
+        ) : slot.from === 'answer' ? (
+          <span key={fresh} className={fresh ? 'ideas-ink ideas-inking' : 'ideas-ink'}>{slot.value}</span>
         ) : (
           <span className="ideas-ink ideas-said">{slot.value}</span>
         )}

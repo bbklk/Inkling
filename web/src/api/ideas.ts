@@ -1,10 +1,11 @@
-import { keepPreviousData, useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
+import { keepPreviousData, useMutation, useQuery, useQueryClient, type QueryClient } from '@tanstack/react-query'
 import type { Analysis } from '@contract'
 import { ApiError, get, post } from './client'
 import { keys } from './queries'
 import type { Idea, Research, Strategy, StrategyBundle, StrategyList } from './types'
 import type { IdeaReplay } from '@/lib/ideas'
 import { newId } from '@/lib/format'
+import { supersedes } from '@/lib/ideasJourney'
 
 /** An idea as `GET /api/ideas/{id}` returns it: with the strategies the server links to it. */
 export interface IdeaDetail extends Idea { strategies?: Strategy[] }
@@ -21,16 +22,59 @@ const retry = (count: number, error: Error) =>
 export const useIdea = (id: string) =>
   useQuery({ queryKey: keys.idea(id), queryFn: () => get<IdeaDetail>(`/api/ideas/${id}`), staleTime: 5_000, retry })
 
+/** What is sent for one answer. A retry sends the same body again; a different answer gets a new one. */
+export interface AnswerBody { request_id: string; field: string; answer: string; expected_revision?: number }
+
+const revisionOf = (client: QueryClient, id: string) => client.getQueryData<IdeaDetail>(keys.idea(id))?.idea_revision
+
+/** The body for a new answer, tied to the revision of the idea the reader is looking at when the server counts revisions. */
+export function answerBody(client: QueryClient, id: string, field: string, answer: string): AnswerBody {
+  const revision = revisionOf(client, id)
+  return { request_id: newId(), field, answer, ...(typeof revision === 'number' ? { expected_revision: revision } : {}) }
+}
+
+/** Puts an idea the server returned on screen, unless what is shown is already newer. The strategies already known stay. */
+function showIdea(client: QueryClient, id: string, idea: Idea): boolean {
+  let shown = false
+  client.setQueryData<IdeaDetail>(keys.idea(id), (old) => {
+    if (!supersedes(idea, old)) return old
+    shown = true
+    return { ...idea, strategies: old?.strategies }
+  })
+  return shown
+}
+
+/** Reads the idea again from the server, for when it turns out to have changed somewhere else. */
+export const rereadIdea = (client: QueryClient, id: string) =>
+  client.fetchQuery({ queryKey: keys.idea(id), queryFn: () => get<IdeaDetail>(`/api/ideas/${id}`), staleTime: 0 })
+
+const sent = new Map<string, number>()
+
+/**
+ * Sends one answer and shows the idea the server returns. Only the reply to the latest answer sent
+ * for an idea is shown, and never an older revision over a newer one, so a slow reply cannot paint
+ * over a later one. Returns whether the reply was put on screen.
+ */
+export async function sendAnswer(client: QueryClient, id: string, body: AnswerBody): Promise<boolean> {
+  const turn = (sent.get(id) ?? 0) + 1
+  sent.set(id, turn)
+  const idea = await post<Idea>(`/api/ideas/${id}/answers`, body)
+  void client.invalidateQueries({ queryKey: keys.home })
+  return sent.get(id) === turn && showIdea(client, id, idea)
+}
+
 /** Saves one answer. The server validates it on its own and refuses with a message when it cannot be used. */
 export function useAnswerIdea(id: string) {
   const client = useQueryClient()
   return useMutation({
-    mutationFn: (input: { field: string; answer: string }) => post<Idea>(`/api/ideas/${id}/answers`, { request_id: newId(), ...input }),
+    mutationFn: (input: { field: string; answer: string }) => post<Idea>(`/api/ideas/${id}/answers`, answerBody(client, id, input.field, input.answer)),
     onSuccess: (idea) => {
       // The answer response is the idea without its strategies: the ones already known stay.
-      client.setQueryData<IdeaDetail>(keys.idea(id), (old) => ({ ...idea, strategies: old?.strategies }))
+      showIdea(client, id, idea)
       void client.invalidateQueries({ queryKey: keys.home })
     },
+    // The idea changed somewhere else: what is shown is read again, and the reader answers what is really open.
+    onError: (error) => { if (error instanceof ApiError && error.status === 409) void rereadIdea(client, id).catch(() => undefined) },
   })
 }
 
@@ -59,7 +103,15 @@ export function useProposals(id: string, requestId: string | null) {
     staleTime: 60_000,
     refetchOnWindowFocus: false,
     queryFn: async () => {
-      const list = await post<StrategyList>(`/api/ideas/${id}/strategies`, { request_id: requestId })
+      const revision = revisionOf(client, id)
+      let list: StrategyList
+      try {
+        list = await post<StrategyList>(`/api/ideas/${id}/strategies`, { request_id: requestId, ...(typeof revision === 'number' ? { expected_revision: revision } : {}) })
+      } catch (error) {
+        // The idea moved on somewhere else. It is read again, so the next attempt is made for what it is now.
+        if (error instanceof ApiError && error.status === 409) void rereadIdea(client, id).catch(() => undefined)
+        throw error
+      }
       void client.invalidateQueries({ queryKey: keys.home })
       void client.invalidateQueries({ queryKey: keys.idea(id), exact: true })
       return list.strategies
