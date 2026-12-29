@@ -37,7 +37,8 @@ export function useTween(value: number, ms = 420): number {
     const a = from.current
     let frame = 0
     const step = (now: number) => {
-      const t = Math.min(1, (now - start) / ms)
+      // A frame can be stamped a moment before the effect ran, which would start on the wrong side.
+      const t = Math.min(1, Math.max(0, (now - start) / ms))
       const v = a + (value - a) * ease(t)
       from.current = v
       setShown(t === 1 ? value : v)
