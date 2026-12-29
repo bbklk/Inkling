@@ -287,9 +287,10 @@ test('with figures off there is no person and the page is otherwise the same; wi
     return Math.abs(person.x + person.width / 2 - (end.x + end.width / 2))
   }
   await expect.poll(fromEnd).toBeLessThan(60)
-  const stoodAt = await fromEnd()
-  await page.waitForTimeout(500)
-  expect(Math.abs((await fromEnd()) - stoodAt)).toBeLessThan(3)
+  // Being near the end is not yet standing: they have stopped once two looks, a moment apart, find them in one place.
+  const moved = async () => { const before = await fromEnd(); await page.waitForTimeout(400); return Math.abs((await fromEnd()) - before) }
+  await expect.poll(moved, { timeout: 15_000 }).toBeLessThan(3)
+  expect(await fromEnd()).toBeLessThan(60)
   expect((await page.locator('.figure-sheet').getAttribute('d')) ?? '').toBe('')
   await writingLine(page).pressSequentially('I think gold holds up')
   await expect(page.locator('.figure-sheet')).toHaveAttribute('d', /Z$/)
