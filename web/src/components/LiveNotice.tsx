@@ -5,7 +5,7 @@ import { keys } from '@/api/queries'
 import type { Activity, Home, StrategyBundle } from '@/api/types'
 import { Glyph } from '@/components/Mark'
 import { planText } from '@/lib/plan'
-import { utcClock } from '@/lib/format'
+import { usd, utcClock } from '@/lib/format'
 import { useSession } from '@/state/session'
 
 /** Events that change the reader's test money or end a rule, worth a line wherever they are in the app. */
@@ -54,8 +54,13 @@ export function LiveNotice() {
     client.getQueryData<StrategyBundle>(keys.strategy(told.id))?.strategy.plan ??
     client.getQueryData<Home>(keys.home)?.strategies.find((s) => s.strategy_id === told.id)?.plan
   const testnet = plan?.mode === 'Testnet'
-  const what = TOLD[told.event.type]!(testnet)
   const filled = told.event.type === 'FILLED' || told.event.type === 'PARTIALLY_FILLED'
+  // Newer fill events say what was done; older ones only that something filled.
+  const { side, quantity, price, symbol } = told.event
+  const exact = filled && side && quantity && price
+    ? `${told.event.type === 'PARTIALLY_FILLED' ? 'partly ' : ''}${side === 'buy' ? 'bought' : 'sold'} ${quantity} ${symbol ?? plan?.symbol ?? ''} at ${usd(price)} ${testnet ? 'on the testnet' : 'with test money'}`.replace(/\s+/g, ' ')
+    : null
+  const what = exact ?? TOLD[told.event.type]!(testnet)
 
   return (
     <aside className="live-notice m-rise" role="status" aria-label="Just now">
