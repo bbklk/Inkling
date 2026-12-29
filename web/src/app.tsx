@@ -7,6 +7,7 @@ import { useEventStream } from '@/api/events'
 import { useSession } from '@/state/session'
 import { Shell } from '@/components/Shell'
 import { Welcome } from '@/pages/Welcome'
+import { GraphiteDefs } from '@/components/Line'
 
 // Each screen is its own chunk: the welcome page stays small and a slow connection
 // only pays for the screen it opens.
@@ -74,6 +75,7 @@ export function App() {
 
   return (
     <>
+    <GraphiteDefs />
     <ScrollToTop />
     <Routes>
       <Route path="/" element={<Welcome />} />

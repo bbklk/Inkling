@@ -97,6 +97,23 @@ describe('pencil', () => {
   })
 })
 
+describe('for a reader who asked for less motion', () => {
+  it('arrives at once and neither breathes, rings nor loops', () => {
+    const line = new LivingLine({ n: 40, still: true, breath: 3 }).setTarget(segment([0, 0], [390, 0], 40))
+    line.gesture = (pts) => withLoops(pts)
+    line.grow = 0.2
+    line.setTarget(strand([0, 0], [390, 200], 40), { over: 0.6 })
+    expect(line.changing).toBe(false)
+    expect(line.points()).toHaveLength(40)
+    expect(line.points()[39]![1]).toBeCloseTo(200)
+    expect(line.pluck(200, 100, 0, 30, 400)).toBe(false)
+    line.pulse(0.5, 300)
+    run(line, 1)
+    expect(line.resting).toBe(true)
+    expect(line.points()[20]![1]).toBeCloseTo(strand([0, 0], [390, 200], 40)[20]![1], 3)
+  })
+})
+
 describe('ink', () => {
   const series: Pt[] = [[0, 50], [100, 20.5], [200, 80.25], [300, 40]]
 

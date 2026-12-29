@@ -200,6 +200,8 @@ export interface LineOptions {
   breath?: number
   /** Hold the two ends still. */
   pinned?: boolean
+  /** For a reader who asked for less motion: every change arrives at once and nothing breathes, rings or loops. */
+  still?: boolean
   seed?: number
 }
 
@@ -221,6 +223,7 @@ export class LivingLine {
   viscosity: number
   breath: number
   pinned: boolean
+  still: boolean
   /** How much of the line is drawn, 0..1 from its start. Animate it and the line draws itself. */
   grow = 1
   /** A gesture the line makes on top of its shape as it is drawn, such as loops while thinking. */
@@ -245,7 +248,7 @@ export class LivingLine {
   private exact: readonly Pt[] | null = null
   private started = false
 
-  constructor({ n = 72, stiffness = 110, damping = 3.4, tension = 400, viscosity = 10, breath = 2.2, pinned = true, seed = 1 }: LineOptions = {}) {
+  constructor({ n = 72, stiffness = 110, damping = 3.4, tension = 400, viscosity = 10, breath = 2.2, pinned = true, still = false, seed = 1 }: LineOptions = {}) {
     this.n = n
     this.stiffness = stiffness
     this.damping = damping
@@ -253,6 +256,7 @@ export class LivingLine {
     this.viscosity = viscosity
     this.breath = breath
     this.pinned = pinned
+    this.still = still
     this.seed = seed
     const a = () => new Float32Array(n)
     this.tx = a()
@@ -277,6 +281,7 @@ export class LivingLine {
     const p = points.length === this.n ? points : byX ? resampleX(points, this.n) : resample(points, this.n)
     this.inked = false
     this.exact = null
+    if (this.still) immediate = true
     if (over > 0 && this.started && !immediate) {
       for (let i = 0; i < this.n; i++) {
         this.fromX[i]! = this.tx[i]!
@@ -306,7 +311,7 @@ export class LivingLine {
 
   /** A touch: the pointer catches the line, carries it a little and lets it go with the pointer's speed. Ink ignores it. */
   pluck(px: number, py: number, dx: number, dy: number, radius = 90, carry = 0.55, kick = 5): boolean {
-    if (this.inked) return false
+    if (this.inked || this.still) return false
     const speed = Math.hypot(dx, dy)
     if (speed > 60) {
       dx *= 60 / speed
@@ -330,7 +335,7 @@ export class LivingLine {
 
   /** A pulse entering the line at position s (0..1): a keystroke, or a tick of live data. */
   pulse(s = 0, amplitude = 60, width = 3): void {
-    if (this.inked) return
+    if (this.inked || this.still) return
     const c = Math.round(s * (this.n - 1))
     for (let i = Math.max(1, c - width); i <= Math.min(this.n - 2, c + width); i++) {
       this.vy[i]! -= amplitude * (1 - Math.abs(i - c) / (width + 1))
@@ -425,11 +430,11 @@ export class LivingLine {
     let out: Pt[] = new Array(this.n)
     for (let i = 0; i < this.n; i++) {
       const edge = this.pinned ? Math.sin((i / (this.n - 1)) * Math.PI) : 1
-      const w = this.breath ? noise1(i * 0.11 + this.time * 0.22, this.seed) * this.breath * edge : 0
+      const w = this.breath && !this.still ? noise1(i * 0.11 + this.time * 0.22, this.seed) * this.breath * edge : 0
       out[i]! = [this.x[i]!, this.y[i]! + w]
     }
-    if (this.gesture) out = this.gesture(out, this.time)
-    return cut(out, this.grow)
+    if (this.gesture && !this.still) out = this.gesture(out, this.time)
+    return cut(out, this.still ? 1 : this.grow)
   }
 
   /** The SVG path to draw: smooth for pencil, straight segments through the exact points for ink. */

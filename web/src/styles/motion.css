@@ -45,3 +45,18 @@
   .m-nudge { animation: m-nudge 700ms var(--m-ease) 1 both; }
   @keyframes m-nudge { 0%, 100% { transform: translateX(0); } 35% { transform: translateX(7px); } 70% { transform: translateX(-4px); } }
 }
+
+/* ── The living line ─────────────────────────────────────────────────────────
+   Pencil moves, ink holds. A pencil line is graphite with a slightly rough edge and is alive;
+   an ink line is flat, exact and still. Components draw them with <LinePath> and <Signature>. */
+.line { stroke-linecap: round; stroke-linejoin: round; vector-effect: non-scaling-stroke; }
+.line[data-matter='pencil'] { stroke: var(--pencil); stroke-width: 1.7; filter: url(#graphite); }
+.line[data-matter='ink'] { stroke-width: 2; filter: none; }
+.line-market[data-matter='ink'] { stroke: var(--cobalt); }
+.line-rule[data-matter='ink'] { stroke: var(--ink); }
+.line-loss[data-matter='ink'] { stroke: var(--coral); }
+
+.signature { display: block; width: 100%; height: auto; overflow: visible; }
+.signature path { stroke-linecap: round; stroke-linejoin: round; }
+.signature[data-matter='pencil'] path { stroke: var(--pencil); stroke-width: 1.8; filter: url(#graphite); }
+.signature[data-matter='ink'] path { stroke: var(--ink); stroke-width: 2.2; }
