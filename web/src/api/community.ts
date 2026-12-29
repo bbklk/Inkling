@@ -14,10 +14,14 @@ import { ApiError, get, post as send } from '@/api/client'
 import { keys } from '@/api/queries'
 import type { Backtest, Plan, Strategy } from '@/api/types'
 import { duration, newId, pct, plural, usd, utcDay } from '@/lib/format'
+import type { SignatureSpec } from '@/lib/signature'
 
 // ── Shapes ──────────────────────────────────────────────────────────────────
 
-export type Post = C.Post
+/** A post on the wall. An example post also carries its fictional creator and audience. */
+export type Post = C.Post & Partial<Pick<C.DemoPost, 'creator_profile' | 'creator_earnings' | 'activity_as_of'>>
+
+export type Profile = C.CreatorProfile
 
 /** The replay summary a post carries. An example post has none until the server has replayed it. */
 export type Summary = C.ReplaySummary
@@ -88,6 +92,17 @@ const fetchPost = (id: string) => get<PostDetail>(`/api/community/${encodeURICom
 
 export const usePost = (id: string, enabled = true) =>
   useQuery({ queryKey: communityKeys.post(id), queryFn: () => fetchPost(id), retry, staleTime: REPLAY_FRESH, enabled: enabled && id !== '' })
+
+/**
+ * A post's full replay for its card on the wall. It is asked for once, when the reader reaches
+ * for the card, and then kept: a wall of cards must never ask for every replay, or again for
+ * all of them when the window comes back into view.
+ */
+export const useCardReplay = (id: string, wanted: boolean) =>
+  useQuery({
+    queryKey: communityKeys.post(id), queryFn: () => fetchPost(id), enabled: wanted && id !== '',
+    retry: false, staleTime: Infinity, gcTime: 30 * 60_000, refetchOnWindowFocus: false, refetchOnReconnect: false,
+  })
 
 /**
  * Whether posts that are missing from the wall can still be opened. The wall lists only the
@@ -316,7 +331,7 @@ export const dipText = (f: Figures) => `the test account fell ${finePct(f.max_dr
 // ── Browsing ────────────────────────────────────────────────────────────────
 
 export type Scope = 'all' | 'people' | 'demo' | 'following' | 'mine'
-export type Order = 'new' | 'result' | 'calm'
+export type Order = 'cast' | 'new' | 'result' | 'calm'
 
 export interface Browse {
   text: string
@@ -339,7 +354,7 @@ export function matchesText(post: Post, text: string): boolean {
 export const themesOf = (posts: readonly Post[]) => [...new Set(posts.map((p) => p.theme).filter((t): t is string => !!t))].sort()
 
 /**
- * Filters and orders the wall. "Newest" is the server's own order. The other two orders compare
+ * Filters and orders the wall. "Newest" is the server's own order. Two other orders compare
  * one server figure across posts and never drop a post: a loss sorts below a gain but stays on
  * the page, and a post without that figure goes to the end.
  */
@@ -355,6 +370,8 @@ export function browse(posts: readonly Post[], q: Browse, following: ReadonlySet
     return true
   })
   if (q.order === 'new') return kept
+  // The seeded strategies first, then everyone else's, each in the server's own order. Nothing is dropped.
+  if (q.order === 'cast') return [...kept.filter((p) => p.demo), ...kept.filter((p) => !p.demo)]
   // The result order reads the percentage on the money each rule uses, so every post is measured the same way.
   const key = (p: Post): number | null =>
     !p.replay ? null : q.order === 'calm' ? p.replay.max_drawdown_pct : p.replay.allocation_return_pct == null ? null : -p.replay.allocation_return_pct
@@ -379,6 +396,110 @@ export function tally(posts: readonly Post[]): Tally {
     else counts.unreplayed += 1
   }
   return counts
+}
+
+// ── Signatures ──────────────────────────────────────────────────────────────
+
+/**
+ * The opening gesture for an entry. The shared generator draws four openings and knows seven
+ * conditions by name; every other condition takes the opening of the nearest one.
+ */
+const NEAREST: Partial<Record<C.Condition['op'], string>> = {
+  below: 'below_sma', bounce: 'drop', above: 'above_sma', breakout: 'above_sma', rsi_recovery: 'rsi_above', friday: 'volume',
+}
+
+/** The condition a rule leads with: a combined rule is known by its first part. */
+const leading = (entry: C.Condition): C.Condition['op'] =>
+  entry.op === 'all' || entry.op === 'any' || entry.op === 'not' ? entry.children?.[0]?.op ?? 'now' : entry.op
+
+export const openingOf = (entry: C.Condition): string => { const op = leading(entry); return NEAREST[op] ?? op }
+
+export type EntryKind = 'now' | 'fall' | 'strength' | 'signal'
+
+/** How a rule begins, as a reader would say it. */
+export function entryKind(entry: C.Condition): EntryKind {
+  const opening = openingOf(entry)
+  if (opening === 'now') return 'now'
+  if (opening === 'drop' || opening === 'below_sma' || opening === 'rsi_below') return 'fall'
+  if (opening === 'above_sma' || opening === 'rsi_above') return 'strength'
+  return 'signal'
+}
+
+/** What a full replay adds to a signature: the observed prices, and where in the period the rule acted. */
+export interface Seen { prices: number[]; acted: number[] }
+
+/** At most this many observed prices are kept for a drawing; they are picked, never averaged. */
+const KEPT = 240
+
+export function seenIn(replay: Pick<PostReplay, 'curve' | 'trades' | 'start' | 'end'>): Seen {
+  const step = Math.max(1, Math.ceil(replay.curve.length / KEPT))
+  const span = replay.end - replay.start
+  return {
+    prices: replay.curve.filter((_, i) => i % step === 0).map((c) => c.price),
+    acted: span > 0 ? replay.trades.map((t) => Math.min(1, Math.max(0, (t.time - replay.start) / span))) : [],
+  }
+}
+
+/**
+ * What a post's signature is drawn from. The wall's summary carries no prices and no trade
+ * times, so until the full replay has been read (`seen`) the body shows only which way the
+ * asset went over the period and one loop per entry, spread evenly; a rule that acts at once
+ * has its first loop at the start. The opening, the tail and the ending come from the rule and
+ * the summary and never change.
+ */
+export function signatureSpec(post: Pick<Post, 'id' | 'plan' | 'replay'>, seen?: Seen | null): SignatureSpec {
+  const f = post.replay ?? null
+  const base = { id: post.id, side: post.plan.side, entry: openingOf(post.plan.entry), holdMinutes: post.plan.exit_minutes }
+  if (!f) return seen ? { ...base, prices: seen.prices, acted: seen.acted } : base
+  const traded = outcomeOf(f) !== 'idle'
+  const outcome = traded ? (f.allocation_return_pct ?? f.total_return_pct) / 100 : null
+  if (seen) return { ...base, prices: seen.prices, acted: seen.acted, outcome }
+  const entries = Math.min(5, f.entry_count ?? Math.ceil((f.trade_count ?? 0) / 2))
+  const atOnce = base.entry === 'now'
+  const acted = Array.from({ length: entries }, (_, i) => (atOnce ? i / entries : (i + 0.5) / entries))
+  const way = f.benchmark_return_pct == null ? 0 : Math.sign(f.benchmark_return_pct)
+  const prices = way === 0 ? [] : Array.from({ length: 12 }, (_, i) => (way > 0 ? i : 11 - i))
+  return { ...base, prices, acted, outcome }
+}
+
+/** A private draft's signature: its own rule, and nothing else until it has a replay of its own. */
+export const draftSpec = (strategy: Pick<Strategy, 'strategy_id' | 'plan'>): SignatureSpec =>
+  ({ id: strategy.strategy_id, side: strategy.plan.side, entry: openingOf(strategy.plan.entry), holdMinutes: strategy.plan.exit_minutes })
+
+// ── Dealing the wall ────────────────────────────────────────────────────────
+
+export type Deal = 'none' | 'theme' | 'entry' | 'hold' | 'result'
+
+export interface Pile { key: string; name: string; posts: Post[] }
+
+const ENTRY_NAMES: Record<EntryKind, string> = { now: 'Acts at once', fall: 'Waits for a fall', strength: 'Waits for strength', signal: 'Waits for a signal' }
+const RESULT_NAMES: Record<Outcome | 'unreplayed', string> = {
+  gained: 'Gained in the replay', lost: 'Lost in the replay', level: 'Broke even in the replay', idle: 'Never traded in the replay', unreplayed: 'No replay yet',
+}
+const ENTRY_ORDER: readonly EntryKind[] = ['now', 'fall', 'strength', 'signal']
+const RESULT_ORDER: readonly (Outcome | 'unreplayed')[] = ['gained', 'lost', 'level', 'idle', 'unreplayed']
+
+/**
+ * Deals the posts into named piles by one thing they have in common. Every post lands in exactly
+ * one pile and keeps its place among the others in it, so dealing never drops or reorders a post.
+ */
+export function deal(posts: readonly Post[], by: Deal): Pile[] {
+  if (by === 'none') return posts.length ? [{ key: 'all', name: '', posts: [...posts] }] : []
+  const piles = new Map<string, Pile>()
+  const put = (key: string, name: string, post: Post) => {
+    const pile = piles.get(key) ?? { key, name, posts: [] }
+    pile.posts.push(post)
+    piles.set(key, pile)
+  }
+  for (const p of posts) {
+    if (by === 'theme') put(p.theme ?? '', p.theme ?? 'No theme', p)
+    else if (by === 'entry') { const kind = entryKind(p.plan.entry); put(kind, ENTRY_NAMES[kind], p) }
+    else if (by === 'hold') put(String(p.plan.exit_minutes).padStart(8, '0'), `Holds for ${duration(p.plan.exit_minutes)}`, p)
+    else { const kind = p.replay ? outcomeOf(p.replay) : 'unreplayed'; put(kind, RESULT_NAMES[kind], p) }
+  }
+  const order = by === 'entry' ? ENTRY_ORDER : by === 'result' ? RESULT_ORDER : null
+  const rank = (pile: Pile) => (order ? order.indexOf(pile.key as never) : 0)
+  return [...piles.values()].sort((a, b) => rank(a) - rank(b) || a.key.localeCompare(b.key))
 }
 
 // ── Words ───────────────────────────────────────────────────────────────────
@@ -429,15 +550,45 @@ export function activeFor(seconds: number): string {
   return s < 60 ? plural(s, 'second') : duration(Math.floor(s / 60))
 }
 
-/** "1 follower with $150.00 of test money", in the server's own counts. Null when the post carries none. */
-export function followersText(post: Pick<Post, 'follower_count' | 'following_amount'>): string | null {
-  if (post.follower_count === undefined) return null
-  if (post.follower_count === 0) return 'No followers yet'
-  return `${plural(post.follower_count, 'follower')} with ${usd(post.following_amount ?? null)} of test money`
+type Counts = Pick<Post, 'follower_count' | 'following_amount' | 'remix_count'> & Partial<Pick<Post, 'demo' | 'registered_activity'>>
+
+/**
+ * What registered people have done with a post: follows, the test money behind them, remixes.
+ * On an example post the top-level counts are a fictional audience, so only `registered_activity`
+ * answers this, and the two are never added together.
+ */
+export function registered(post: Counts): Partial<C.RegisteredActivity> | null {
+  if (post.registered_activity) return post.registered_activity
+  return post.demo ? null : { follower_count: post.follower_count, following_amount: post.following_amount, remix_count: post.remix_count }
 }
 
-export const remixesText = (post: Pick<Post, 'remix_count'>): string | null =>
-  post.remix_count ? plural(post.remix_count, 'remix', 'remixes') : null
+/** "1 follower with $150.00 of test money": registered people only. Null when the post carries no such count. */
+export function followersText(post: Counts): string | null {
+  const real = registered(post)
+  if (real?.follower_count === undefined) return null
+  if (real.follower_count === 0) return 'No followers yet'
+  return `${plural(real.follower_count, 'follower')} with ${usd(real.following_amount ?? null)} of test money`
+}
+
+/** "2 remixes" by registered people, or null for none. */
+export function remixesText(post: Counts): string | null {
+  const count = registered(post)?.remix_count
+  return count ? plural(count, 'remix', 'remixes') : null
+}
+
+/**
+ * The made-up audience of an example post, in the server's figures. It is always shown under
+ * the server's own label and apart from both the replay and what registered people did.
+ */
+export function exampleAudience(post: Post): { label: string; text: string; asOf: C.UTC | null } | null {
+  if (!post.demo || !post.simulated_activity || post.follower_count === undefined) return null
+  const parts = [
+    `${plural(post.follower_count, 'follower')} with ${usd(post.following_amount ?? null)}`,
+    plural(post.remix_count ?? 0, 'remix', 'remixes'),
+    post.creator_earnings != null ? `${usd(post.creator_earnings)} in fees` : null,
+  ].filter((part): part is string => part !== null)
+  return { label: post.activity_label, text: parts.join(', '), asOf: post.activity_as_of ?? null }
+}
 
 /**
  * The plan a follower or remixer receives, shown before they commit: a simulation measured

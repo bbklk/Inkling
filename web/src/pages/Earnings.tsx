@@ -2,6 +2,7 @@ import { useEffect, useMemo } from 'react'
 import { Link, useNavigationType } from 'react-router-dom'
 import { activeFor, feeText, fineUsd, followersText, reason, remixesText, useDiscover, useEarnings, useStillPublic, type EarningsEntry, type EarningsView } from '@/api/community'
 import { Mark } from '@/components/Mark'
+import { exampleFee, useMine } from '@/demo/mine'
 import { plural, usd, utcClockSeconds, utcDay, utcStamp } from '@/lib/format'
 import '@/styles/community.css'
 
@@ -59,6 +60,8 @@ function FollowRow({ entry, link }: { entry: EarningsEntry; link: 'open' | 'gone
 export function Earnings() {
   const earnings = useEarnings()
   const discover = useDiscover()
+  // The reader's sample posts from the Community Square. They are kept in this browser and listed apart from the server's figures.
+  const { mine } = useMine()
   // A link opens this page at its top. Going back is left to the browser, which remembers the place.
   const arrivedBy = useNavigationType()
   useEffect(() => { if (arrivedBy !== 'POP') window.scrollTo(0, 0) }, [arrivedBy])
@@ -174,6 +177,35 @@ export function Earnings() {
           </p>
         )}
       </section>
+
+      {mine.talks.length > 0 && (
+        <section className="section" aria-labelledby="samples-heading">
+          <h2 id="samples-heading">Your sample posts in the Community Square</h2>
+          <p className="sq-label">Demo community {'\u00b7'} Visible in this demo, to you</p>
+          <ul className="rows">
+            {mine.talks.map((talk) => {
+              const followed = mine.followed.includes(talk.id)
+              const fee = exampleFee(talk.feePct, 1)
+              return (
+                <li key={talk.id}>
+                  <Link className="row com-mine" to={`/discover?talk=${talk.id}`}>
+                    <span className="title">{talk.title}</span>
+                    <span className="meta num">Example fee {talk.feePct}% a year {'\u00b7'} kept in this browser</span>
+                    <span className="side small num">
+                      {followed
+                        ? <>1 example follower with {usd(fee.capital, 0)} of example capital<br />{usd(fee.perYear)} a year, about {usd(fee.perDay, 4)} a day <i className="sq-illus">Illustrative data</i></>
+                        : 'No example follower'}
+                    </span>
+                  </Link>
+                </li>
+              )
+            })}
+          </ul>
+          <p className="small quiet" style={{ marginTop: 12, maxWidth: 640 }}>
+            These are examples worked in this browser. They are never added to the simulated fees above, which the server counts from real follows with test money.
+          </p>
+        </section>
+      )}
     </main>
   )
 }

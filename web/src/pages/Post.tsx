@@ -3,15 +3,20 @@ import { Link, useNavigate, useNavigationType, useParams, useSearchParams } from
 import { useQueryClient } from '@tanstack/react-query'
 import { ApiError } from '@/api/client'
 import {
-  HalfChanged, accountWords, budgetWords, communityKeys, copyPlan, dipText, feeText, finePct, fineUsd, followersText, isMissing, outcomeOf, reason, refusal,
-  remixesText, resultWords, stillOpen, tradesText, useAttempt, useChangeAmount, useDiscover, useJoin, useLeave, usePost, useRemix, useUnpublish, windowText,
+  HalfChanged, accountWords, budgetWords, communityKeys, copyPlan, dipText, exampleAudience, feeText, finePct, fineUsd, followersText, isMissing, outcomeOf, reason, refusal,
+  remixesText, resultWords, seenIn, signatureSpec, stillOpen, tradesText, useAttempt, useChangeAmount, useDiscover, useJoin, useLeave, usePost, useRemix, useUnpublish, windowText,
   type Figures, type Post, type PostReplay, type Stopped, type Subscription,
 } from '@/api/community'
 import { useHome } from '@/api/queries'
 import type { Plan } from '@/api/types'
+import { Face } from '@/components/community/Face'
+import { DEMO_LABEL, replyCount } from '@/components/community/Square'
 import { Curve, type CurveDot } from '@/components/Curve'
 import { Glyph, Mark } from '@/components/Mark'
 import { ShareLink } from '@/components/Publish'
+import { Signature } from '@/components/Signature'
+import { ago, talksAbout } from '@/demo/community'
+import { useMine } from '@/demo/mine'
 import { NumberToken } from '@/components/Token'
 import { plural, usd, utcClock, utcDay, utcStamp } from '@/lib/format'
 import { amountLimits, exitText, planText } from '@/lib/plan'
@@ -92,13 +97,16 @@ function FollowPanel({ post, onDone, onCancel }: { post: Post; onDone: (sub: Sub
           <dd>A private simulation of your own. {copyNotes(post.plan)}</dd>
           <dt>Simulated fee</dt>
           <dd className="num">
-            {feeText(post.fee_pct)} a year on your {usd(amount, 0)} of test money, counted by the second for {post.creator}.
-            Illustrative: nothing is charged and no wallet moves.
+            {feeText(post.fee_pct)} a year on your {usd(amount, 0)} of test money, counted by the second for {post.creator}
+            {post.demo ? ', a fictional creator, so no registered person is credited' : ''}. Illustrative: nothing is charged and no wallet moves.
           </dd>
         </dl>
         <ul className="com-list">
           <li>Nothing runs yet. You replay your copy and confirm it yourself before any simulated trade.</li>
-          <li>This makes your own follow record. {post.creator} sees your username and the amount, not your copy.</li>
+          <li>
+            This makes your own follow record.{' '}
+            {post.demo ? `${post.creator} is fictional, so no person sees it.` : `${post.creator} sees your username and the amount, not your copy.`}
+          </li>
           <li>You can stop following at any time. To change the amount later, the follow is stopped and made again.</li>
         </ul>
         {join.isError && <p className="notice error" role="alert" style={{ maxWidth: 640 }}>{refusal(join.error, 'You are not following this post.')}</p>}
@@ -148,7 +156,7 @@ function RemixPanel({ post, onCancel }: { post: Post; onCancel: () => void }) {
           <dt>Your draft starts as</dt>
           <dd>{ruleText(copyPlan(post.plan, amount))}</dd>
           <dt>Where it came from</dt>
-          <dd>{'\u201C'}{post.title}{'\u201D'} by {post.creator}, version {post.version}. Your draft says it is based on {post.creator}.</dd>
+          <dd>{'\u201C'}{post.title}{'\u201D'} by {post.creator}, version {post.version}. Your draft says it is based on {post.demo ? `the fictional demo creator ${post.creator}` : post.creator}.</dd>
           <dt>What it is not</dt>
           <dd>A remix does not follow the post and counts no simulated fee. It is a private draft: nothing runs until you replay it and confirm it.</dd>
         </dl>
@@ -171,6 +179,7 @@ export function StopFollowing({ sub, creator, onDone, onCancel }: { sub: Subscri
   const leave = useLeave(sub.post_id)
   const attempt = useAttempt()
   const whose = creator ?? 'the creator'
+  const fictional = sub.fee_recipient === 'simulated_creator' || sub.source_demo === true
 
   const submit = () => {
     if (leave.isPending) return
@@ -181,7 +190,10 @@ export function StopFollowing({ sub, creator, onDone, onCancel }: { sub: Subscri
     <div className="com-confirm" role="group" aria-label="Stop following">
       <p className="com-confirm-ask">Stop following{sub.title ? <> {'\u201C'}{sub.title}{'\u201D'}</> : ' this post'}?</p>
       <ul className="com-list">
-        <li>The simulated fee on your {usd(sub.amount)} of test money stops counting from that moment. What was counted before stays in {whose}{'\u2019'}s simulated records.</li>
+        <li>
+          The simulated fee on your {usd(sub.amount)} of test money stops counting from that moment.{' '}
+          {fictional ? 'It was counted for a fictional creator, so no registered person was ever credited.' : `What was counted before stays in ${whose}\u2019s simulated records.`}
+        </li>
         <li>Your private copy stays in your strategies exactly as it is. Stopping does not pause, cancel or change it.</li>
         <li>Nothing is refunded, because nothing was ever charged. Following again later makes a new follow and a new copy.</li>
       </ul>
@@ -272,6 +284,7 @@ function FollowingReceipt({ sub, post, stamped, onChanged, onHalf, onStopped }: 
 }) {
   const [manage, setManage] = useState<Manage>(null)
   const whose = post?.creator ?? 'the creator'
+  const fictional = sub.fee_recipient === 'simulated_creator' || sub.source_demo === true || post?.demo === true
   return (
     <section className="receipt sim com-receipt" aria-labelledby="following-heading">
       <h2 id="following-heading">
@@ -282,11 +295,15 @@ function FollowingReceipt({ sub, post, stamped, onChanged, onHalf, onStopped }: 
       <dl className="num">
         <dt>Your amount</dt><dd>{usd(sub.amount)} of test money</dd>
         <dt>Since</dt><dd>{utcStamp(sub.started_at)}</dd>
-        <dt>Simulated fee</dt><dd>{feeText(sub.fee_pct)} a year, counted for {whose}. Illustrative: nothing is charged.</dd>
+        <dt>Simulated fee</dt>
+        <dd>{feeText(sub.fee_pct)} a year, counted for {whose}{fictional ? ', a fictional creator. No registered person is credited' : ''}. Illustrative: nothing is charged.</dd>
         <dt>Your copy</dt><dd><CopyState strategyId={sub.strategy_id} /></dd>
       </dl>
       <p className="small" style={{ marginTop: 10 }}>
-        This record is yours alone and no wallet moved. {post ? post.creator : 'The creator'} sees your username and the amount, not your copy or its trades.
+        This record is yours alone and no wallet moved.{' '}
+        {fictional
+          ? `${whose} is fictional, so no person sees it. It counts among this demo\u2019s registered followers, apart from its example audience.`
+          : `${post ? post.creator : 'The creator'} sees your username and the amount, not your copy or its trades.`}
       </p>
       {manage === null && (
         <div className="actions" style={{ marginTop: 14 }}>
@@ -407,7 +424,7 @@ function ResultLine({ post, replay }: { post: Post; replay: Figures & Pick<PostR
   const traded = outcomeOf(replay) !== 'idle'
   const symbol = post.plan.symbol
   return (
-    <p className="result num" aria-live="polite">
+    <p className="result num m-rise" style={{ animationDelay: '340ms' }} aria-live="polite">
       Replayed for this visit, it{' '}
       {traded
         ? <><b className={words.negative ? 'neg' : undefined}>{words.lead.toLowerCase()}</b>{words.rest}, in {tradesText(replay)}.</>
@@ -525,6 +542,7 @@ function PostView({ id }: { id: string }) {
   const detail = usePost(id, !gone)
   const discover = useDiscover()
   const home = useHome()
+  const { mine } = useMine()
   // A link from the wall can ask for the follow or remix terms to be open on arrival. The request is
   // used once and then leaves the address, so a reload or a later change never reopens them.
   const asked = params.get('do')
@@ -543,7 +561,7 @@ function PostView({ id }: { id: string }) {
   const base = detail.data?.post ?? wall
   const post = useMemo(() => (
     base && wall && discover.dataUpdatedAt >= detail.dataUpdatedAt
-      ? { ...base, follower_count: wall.follower_count, following_amount: wall.following_amount, remix_count: wall.remix_count }
+      ? { ...base, follower_count: wall.follower_count, following_amount: wall.following_amount, remix_count: wall.remix_count, registered_activity: wall.registered_activity }
       : base
   ), [base, wall, discover.dataUpdatedAt, detail.dataUpdatedAt])
   const replay = detail.data?.backtest ?? null
@@ -555,6 +573,11 @@ function PostView({ id }: { id: string }) {
     time: t.time, price: Number(t.price), kind: 'replay',
     title: `Would have ${t.side === 'buy' ? 'bought' : 'sold'} at ${usd(t.price)}, ${utcStamp(t.time)}`,
   })), [replay])
+
+  // The post's signature. Once the replay for this visit is here it is made from the observed prices and
+  // from where the rule acted, and it is written once, from the first stroke.
+  const seen = useMemo(() => (replay ? seenIn(replay) : null), [replay])
+  const spec = useMemo(() => (post ? signatureSpec(post, seen) : {}), [post, seen])
 
   const onStopped = (record: Stopped) => { setStopped(record); setHalf(null); setStamped(false); setOpen(null) }
 
@@ -585,60 +608,80 @@ function PostView({ id }: { id: string }) {
   const followers = followersText(post)
   const remixes = remixesText(post)
   const posted = post.replay ?? null
-  const canAct = !own && !post.demo
+  const profile = post.creator_profile
+  const example = exampleAudience(post)
+  // A demo is followed and remixed like any other post. Nobody can follow or remix their own.
+  const canAct = !own
 
   return (
-    <main className="page com-page">
-      <header className="com-top">
-        <Link className="com-link" to="/discover">Back to Discover</Link>
-        <h1>
-          {post.title}
-          {post.demo && <span className="com-demo">Demo</span>}
-        </h1>
-        <p className="com-byline num">
-          by <b>{post.creator}</b>
-          {own && ' (you)'}
-          {persona && <>, who invests like {persona}</>}
-          {post.demo ? ' \u00b7 a read-only example' : ` \u00b7 posted ${utcStamp(post.created_at)}`}
-          {' \u00b7 '}version {post.version}
-          {post.theme && <>{' \u00b7 '}{post.theme}</>}
-        </p>
-      </header>
+    <main className="page com-page com-opened">
+      <Link className="com-link" to="/discover">Back to Discover</Link>
 
-      {post.demo && (
-        <p className="notice pencil" style={{ maxWidth: 760 }}>
-          <b style={{ fontWeight: 600 }}>Demo.</b> A read-only example that shows how a post works. {post.creator} is an example name, not a person.
-          It has no followers and cannot be followed or remixed. Its replay below uses real past prices.
-        </p>
-      )}
-
-      {post.thesis && (
-        <figure>
-          <blockquote className="com-view" style={{ margin: 0 }}>{post.thesis}</blockquote>
-          <figcaption className="tiny quiet" style={{ marginTop: 8 }}>The view behind it, in {own ? 'your' : `${post.creator}\u2019s`} words.</figcaption>
-        </figure>
-      )}
-
-      <p className="plan">{ruleText(post.plan)}</p>
-
-      {replay && points.length > 1 && (
-        <div className="com-chart">
-          <Curve
-            points={points} dots={dots} axis="day" bleed inset={8} drawIn
-            endLabel={last ? `${usd(last.price)} at the end` : undefined}
-            label={`${post.plan.symbol} price, ${windowText(replay)}, with ${plural(dots.length, 'replayed trade')}`}
-          />
+      {/* The card, opened: its signature, then the sentence, who made it, how the replay ended, and what the reader can do. */}
+      <section className="com-hero" aria-labelledby="post-title">
+        <div className="com-hero-text">
+          <h1 id="post-title">
+            {post.title}
+            {post.demo && <span className="com-demo">Demo</span>}
+          </h1>
+          <p className="plan m-rise" style={{ animationDelay: '120ms' }}>{ruleText(post.plan)}</p>
+          <div className="com-maker m-rise" style={{ animationDelay: '230ms' }}>
+            <Face profile={profile} name={post.creator} size={44} />
+            <p className="num">
+              <span>
+                by <b>{post.creator}</b>
+                {own && ' (you)'}
+                {profile && <>{' \u00b7 '}{profile.personality}</>}
+                {persona && <>, who invests like {persona}</>}
+              </span>
+              {profile?.bio && <span className="com-bio">{'\u201C'}{profile.bio}{'\u201D'}</span>}
+              <span className="com-byline">
+                posted {utcStamp(post.created_at)}
+                {' \u00b7 '}version {post.version}
+                {post.theme && <>{' \u00b7 '}{post.theme}</>}
+              </span>
+            </p>
+          </div>
+          {current && <ResultLine post={post} replay={current} />}
+          {!replay && detail.isPending && <p className="busy" role="status">Replaying this rule on the last 30 days</p>}
+          {canAct && (open === null || open === 'unpublish' || (open === 'follow' && sub)) && (
+            <div className="actions m-rise" style={{ animationDelay: '450ms' }}>
+              {!sub && <button className="btn ink" onClick={() => setOpen('follow')}>{stopped ? 'Follow again with test money' : 'Follow with test money'}</button>}
+              <button className={sub ? 'btn' : 'btn line'} onClick={() => setOpen('remix')}>Remix</button>
+            </div>
+          )}
         </div>
-      )}
-      {!replay && detail.isPending && <p className="busy" role="status">Replaying this rule on the last 30 days</p>}
-      {!replay && detail.isError && (
-        <div>
-          <p className="notice error" role="alert" style={{ maxWidth: 640 }}>The replay could not be run, so there is no curve to show. {reason(detail.error)}</p>
-          <button className="btn line" style={{ marginTop: 12 }} onClick={() => detail.refetch()}>Try again</button>
+        <div className="com-hero-side">
+          <div className="com-hero-sign">
+            <Signature
+              spec={spec} matter="ink" write={seen !== null || detail.isError ? 1 : undefined} ms={1500}
+              label={`Signature of ${post.title}: a drawing made from the rule and its replay, not a chart`}
+            />
+            <p className="tiny quiet">The signature of this strategy: one stroke made from its rule and its replay. A drawing, not a chart.</p>
+          </div>
+          {post.thesis && (
+            <figure>
+              <blockquote className="com-view" style={{ margin: 0 }}>{post.thesis}</blockquote>
+              <figcaption className="tiny quiet" style={{ marginTop: 6 }}>The view behind it, in {own ? 'your' : `${post.creator}\u2019s`} words.</figcaption>
+            </figure>
+          )}
+          {talksAbout(post.id).map((talk) => (
+            <p key={talk.id} className="sq-said">
+              <span className="sq-label">{DEMO_LABEL}</span>
+              <Link to={`/discover?talk=${talk.id}`}>{'\u201C'}{talk.title}{'\u201D'}</Link>
+              <span className="tiny quiet num">
+                {talk.author} said this in the square {ago(talk.minutesAgo)} {'\u00b7'} {plural(replyCount(talk.id, mine), 'reply', 'replies')}. Read them, or add one.
+              </span>
+            </p>
+          ))}
+          {post.demo && (
+            <p className="notice pencil com-demo-note">
+              <b style={{ fontWeight: 600 }}>Demo.</b> {post.creator} is a fictional creator, not a person. You can follow or remix this post with test money
+              like any other; a follow of a demo credits no registered person. Its replay uses real past prices.
+            </p>
+          )}
         </div>
-      )}
-
-      {current && <ResultLine post={post} replay={current} />}
+      </section>
 
       {own && (
         <section className="receipt com-receipt com-own" aria-labelledby="own-heading">
@@ -671,12 +714,6 @@ function PostView({ id }: { id: string }) {
             />
           )}
           {!sub && stopped && <StoppedReceipt stopped={stopped} half={half} />}
-          {(open === null || open === 'unpublish' || (open === 'follow' && sub)) && (
-            <div className="actions">
-              {!sub && <button className="btn ink" onClick={() => setOpen('follow')}>{stopped ? 'Follow again with test money' : 'Follow with test money'}</button>}
-              <button className={sub ? 'btn' : 'btn line'} onClick={() => setOpen('remix')}>Remix</button>
-            </div>
-          )}
           {open === 'follow' && !sub && (
             <FollowPanel
               post={post}
@@ -685,6 +722,26 @@ function PostView({ id }: { id: string }) {
           )}
           {open === 'remix' && <RemixPanel post={post} onCancel={() => setOpen(null)} />}
         </>
+      )}
+
+      {replay && points.length > 1 && (
+        <figure className="com-chart">
+          <figcaption className="small quiet">
+            <Mark kind="replay">What the signature was drawn from</Mark>{' '}
+            {post.plan.symbol}{'\u2019'}s real price over the replayed days, with each replayed trade marked. This is the chart to read values from.
+          </figcaption>
+          <Curve
+            points={points} dots={dots} axis="day" bleed inset={8} drawIn
+            endLabel={last ? `${usd(last.price)} at the end` : undefined}
+            label={`${post.plan.symbol} price, ${windowText(replay)}, with ${plural(dots.length, 'replayed trade')}`}
+          />
+        </figure>
+      )}
+      {!replay && detail.isError && (
+        <div>
+          <p className="notice error" role="alert" style={{ maxWidth: 640 }}>The replay could not be run, so there is no curve to show. {reason(detail.error)}</p>
+          <button className="btn line" style={{ marginTop: 12 }} onClick={() => detail.refetch()}>Try again</button>
+        </div>
       )}
 
       <section className="panel" aria-labelledby="sources-heading">
@@ -744,38 +801,46 @@ function PostView({ id }: { id: string }) {
         </section>
       )}
 
-      {!post.demo && (
-        <section className="panel" aria-labelledby="fee-heading">
-          <h2 id="fee-heading">Fee and followers</h2>
-          <dl className="sheet com-sheet" style={{ maxWidth: 820 }}>
-            <dt>Simulated management fee</dt>
-            <dd className="num">
-              {feeText(post.fee_pct)} a year of the test money following, counted by the second for {own ? 'you' : post.creator}.
-              Illustrative: nothing is charged and no wallet is touched.
-            </dd>
-            <dt>Profit share</dt>
-            <dd>None. No profit sharing is collected.</dd>
-            {followers && (
-              <>
-                <dt>Followers</dt>
-                <dd className="num">{followers}</dd>
-              </>
-            )}
-            {post.remix_count !== undefined && (
-              <>
-                <dt>Remixes</dt>
-                <dd className="num">{remixes ?? 'None yet'}</dd>
-              </>
-            )}
-            {sub && !own && (
-              <>
-                <dt>Your follow</dt>
-                <dd className="num">{usd(sub.amount)} of test money since {utcStamp(sub.started_at)}</dd>
-              </>
-            )}
-          </dl>
-        </section>
-      )}
+      <section className="panel" aria-labelledby="fee-heading">
+        <h2 id="fee-heading">Fee and followers</h2>
+        <dl className="sheet com-sheet" style={{ maxWidth: 820 }}>
+          <dt>Simulated management fee</dt>
+          <dd className="num">
+            {feeText(post.fee_pct)} a year of the test money following, counted by the second for {own ? 'you' : post.creator}
+            {post.demo ? ', a fictional creator: a follow of a demo credits no registered person' : ''}.
+            Illustrative: nothing is charged and no wallet is touched.
+          </dd>
+          <dt>Profit share</dt>
+          <dd>None. No profit sharing is collected.</dd>
+          {example && (
+            <>
+              <dt>Audience example</dt>
+              <dd className="num">
+                <b style={{ fontWeight: 600 }}>{example.label}</b> {example.text}{example.asOf ? `, as of ${utcStamp(example.asOf)}` : ''}.
+                {' '}None of this is a registered user, a replay result or a trade, and it is never added to the counts below.
+              </dd>
+            </>
+          )}
+          {followers && (
+            <>
+              <dt>{post.demo ? 'Registered followers' : 'Followers'}</dt>
+              <dd className="num">{followers}{post.demo && followers !== 'No followers yet' ? '. Registered users, each with simulated capital' : ''}</dd>
+            </>
+          )}
+          {(post.demo ? post.registered_activity : post.remix_count !== undefined) && (
+            <>
+              <dt>{post.demo ? 'Registered remixes' : 'Remixes'}</dt>
+              <dd className="num">{remixes ?? 'None yet'}</dd>
+            </>
+          )}
+          {sub && !own && (
+            <>
+              <dt>Your follow</dt>
+              <dd className="num">{usd(sub.amount)} of test money since {utcStamp(sub.started_at)}</dd>
+            </>
+          )}
+        </dl>
+      </section>
     </main>
   )
 }

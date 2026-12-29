@@ -2,8 +2,9 @@ import { describe, expect, it } from 'vitest'
 import { ApiError } from '@/api/client'
 import type { Backtest, Plan } from '@/api/types'
 import {
-  accountWords, activeFor, attemptIds, browse, browseDefaults, budgetWords, copyPlan, dipText, feeText, finePct, fineUsd, followersText, isReplayed, matchesText,
-  outcomeOf, refusal, remixesText, resultWords, stillOpen, suggestTitle, tally, themesOf, tradesText, windowText,
+  accountWords, activeFor, attemptIds, browse, browseDefaults, budgetWords, copyPlan, deal, dipText, draftSpec, entryKind, exampleAudience, feeText, finePct,
+  fineUsd, followersText, isReplayed, matchesText, openingOf, outcomeOf, refusal, registered, remixesText, resultWords, seenIn, signatureSpec, stillOpen,
+  suggestTitle, tally, themesOf, tradesText, windowText,
   type Figures, type Post, type Summary,
 } from './community'
 
@@ -30,7 +31,7 @@ const older = (over: Partial<Summary> = {}): Summary => ({
 
 const post = (id: string, over: Partial<Post> = {}): Post => ({
   id, creator: 'alex', title: `Post ${id}`, version: 1, fee_pct: '1', plan: plan(), demo: false, created_at: 1000, theme: 'Crypto',
-  activity_label: 'Registered users with simulated capital', simulated_activity: false,
+  activity_label: 'Registered users \u00b7 simulated allocations', simulated_activity: false,
   registered_activity: { follower_count: 0, following_amount: '0.00', remix_count: 0 },
   ...over,
 })
@@ -110,6 +111,11 @@ describe('browse', () => {
 
   it('keeps the server\u2019s order for the newest', () => {
     expect(ids({})).toEqual(['loss', 'none', 'idle', 'old', 'win'])
+  })
+
+  it('puts the seeded samples first and drops nobody, each group in the server\u2019s order', () => {
+    expect(ids({ order: 'cast' })).toEqual(['none', 'loss', 'idle', 'old', 'win'])
+    expect(ids({ order: 'cast', scope: 'people' })).toEqual(['loss', 'idle', 'old', 'win'])
   })
 
   it('orders by the result on the money each rule uses, never dropping a loser or a post without that figure', () => {
@@ -215,5 +221,135 @@ describe('words', () => {
     expect(said(404, 'Post not found')).toBe('This post is no longer public. You are not following this post.')
     expect(said(422, 'amount: String should match pattern')).toBe('You are not following this post. amount: String should match pattern')
     expect(refusal(new Error('offline'), 'Nothing was copied.')).toBe('Something went wrong. Nothing was copied. Try again.')
+  })
+})
+
+/** A seeded example as the server sends it: a fictional audience on top, registered people apart. */
+const demo = (id: string, over: Partial<Post> = {}): Post => post(id, {
+  demo: true, creator: 'EmberGauge', simulated_activity: true,
+  activity_label: 'Fictional creator. Followers, allocations, remixes and fee earnings are simulated.',
+  follower_count: 147, following_amount: '49980.00', remix_count: 34, creator_earnings: '111.78', activity_as_of: 1798502400,
+  registered_activity: { follower_count: 1, following_amount: '100.00', remix_count: 0 },
+  creator_profile: { username: 'EmberGauge', personality: 'Contrarian', bio: 'A bio.', avatar: { initials: 'EG', color: '#7A3020', background: '#F9DFCF', motif: 'pulse' } },
+  ...over,
+})
+
+describe('audience', () => {
+  it('counts only registered people as followers of an example', () => {
+    expect(registered(demo('demo-0'))).toEqual({ follower_count: 1, following_amount: '100.00', remix_count: 0 })
+    expect(followersText(demo('demo-0'))).toBe('1 follower with $100.00 of test money')
+    expect(remixesText(demo('demo-0'))).toBeNull()
+    expect(followersText(demo('demo-1', { registered_activity: { follower_count: 0, following_amount: '0.00', remix_count: 2 } }))).toBe('No followers yet')
+    expect(remixesText(demo('demo-1', { registered_activity: { follower_count: 0, following_amount: '0.00', remix_count: 2 } }))).toBe('2 remixes')
+  })
+
+  it('keeps an example\u2019s fictional audience under the server\u2019s own label, and gives a person\u2019s post none', () => {
+    expect(exampleAudience(demo('demo-0'))).toEqual({
+      label: 'Fictional creator. Followers, allocations, remixes and fee earnings are simulated.',
+      text: '147 followers with $49,980.00, 34 remixes, $111.78 in fees',
+      asOf: 1798502400,
+    })
+    expect(exampleAudience(post('a', { follower_count: 3, following_amount: '300.00', remix_count: 1 }))).toBeNull()
+  })
+
+  it('reads a person\u2019s post from its registered totals', () => {
+    const p = post('a', { follower_count: 2, following_amount: '250.00', remix_count: 1, registered_activity: { follower_count: 2, following_amount: '250.00', remix_count: 1 } })
+    expect(followersText(p)).toBe('2 followers with $250.00 of test money')
+    expect(remixesText(p)).toBe('1 remix')
+  })
+})
+
+describe('signatures', () => {
+  const curve = Array.from({ length: 2880 }, (_, i) => ({ time: 1000 + i * 900, price: 100 + (i % 7), equity: 10000 }))
+  const trades = [{ time: 1000 + 648_000 }, { time: 1000 + 2_592_000 + 50 }] as never
+  const replay = { curve, trades, start: 1000, end: 1000 + 2_592_000 } as never
+
+  it('maps every entry the server knows onto an opening the drawing has', () => {
+    expect(openingOf({ op: 'drop', value: 3 })).toBe('drop')
+    expect(openingOf({ op: 'bounce', value: 3 })).toBe('drop')
+    expect(openingOf({ op: 'breakout', period: 14 })).toBe('above_sma')
+    expect(openingOf({ op: 'rsi_recovery', value: 30 })).toBe('rsi_above')
+    expect(openingOf({ op: 'friday' })).toBe('volume')
+    expect(openingOf({ op: 'all', children: [{ op: 'rsi_below', value: 30 }, { op: 'volume', value: 2 }] })).toBe('rsi_below')
+    expect(openingOf({ op: 'any', children: [] })).toBe('now')
+  })
+
+  it('says how a rule begins', () => {
+    expect(entryKind({ op: 'now' })).toBe('now')
+    expect(entryKind({ op: 'rsi_below', value: 30 })).toBe('fall')
+    expect(entryKind({ op: 'bounce', value: 3 })).toBe('fall')
+    expect(entryKind({ op: 'above_sma', period: 14 })).toBe('strength')
+    expect(entryKind({ op: 'rsi_recovery', value: 30 })).toBe('strength')
+    expect(entryKind({ op: 'volume', value: 2 })).toBe('signal')
+  })
+
+  it('picks observed prices without averaging them, and places each trade in the period', () => {
+    const seen = seenIn(replay)
+    expect(seen.prices).toHaveLength(240)
+    expect(seen.prices[0]).toBe(100)
+    expect(seen.prices[1]).toBe(100 + (12 % 7))
+    expect(seen.acted).toEqual([0.25, 1])
+  })
+
+  it('draws from the summary alone until the full replay is read, and from the observed prices after', () => {
+    const p = post('a', { replay: summary({ entry_count: 1, benchmark_return_pct: -0.04 }) })
+    const rough = signatureSpec(p)
+    expect(rough).toMatchObject({ id: 'a', side: 'buy', entry: 'drop', holdMinutes: 5, acted: [0.5] })
+    expect(rough.outcome).toBeCloseTo(-0.0043679813)
+    expect(rough.prices).toHaveLength(12)
+    expect(rough.prices![0]).toBeGreaterThan(rough.prices![11]!)
+
+    const seen = seenIn(replay)
+    const full = signatureSpec(p, seen)
+    expect(full.prices).toBe(seen.prices)
+    expect(full.acted).toBe(seen.acted)
+    expect(full.outcome).toBe(rough.outcome)
+    expect({ id: full.id, entry: full.entry, holdMinutes: full.holdMinutes }).toEqual({ id: rough.id, entry: rough.entry, holdMinutes: rough.holdMinutes })
+  })
+
+  it('starts the first loop of a rule that acts at once at the beginning, and ends a rule that never traded without an outcome', () => {
+    const p = post('b', { plan: plan({ entry: { op: 'now' }, installments: 4 }), replay: summary({ entry_count: 4 }) })
+    expect(signatureSpec(p).acted).toEqual([0, 0.25, 0.5, 0.75])
+    const idle = post('c', { replay: summary({ trade_count: 0, entry_count: 0, profit_loss: '0.00', allocation_return_pct: 0, total_return_pct: 0 }) })
+    expect(signatureSpec(idle)).toMatchObject({ acted: [], outcome: null })
+  })
+
+  it('gives a post without a replay, and a private draft, the rule alone', () => {
+    expect(signatureSpec(post('d'))).toEqual({ id: 'd', side: 'buy', entry: 'drop', holdMinutes: 5 })
+    expect(draftSpec({ strategy_id: 's1', plan: plan({ side: 'sell', entry: { op: 'friday' } }) })).toEqual({ id: 's1', side: 'sell', entry: 'volume', holdMinutes: 5 })
+  })
+})
+
+describe('dealing the wall', () => {
+  const posts = [
+    post('a', { theme: 'Crypto', replay: summary() }),
+    demo('demo-1', { theme: 'Utilities', plan: plan({ entry: { op: 'now' }, exit_minutes: 43200 }), replay: summary({ profit_loss: '2.26', allocation_return_pct: 2.26, total_return_pct: 0.0226 }) }),
+    post('b', { theme: 'Crypto', plan: plan({ entry: { op: 'above_sma', period: 14 }, exit_minutes: 43200 }) }),
+    post('c', { theme: undefined, replay: summary({ trade_count: 0 }) }),
+  ]
+  const ids = (piles: ReturnType<typeof deal>) => piles.map((pile) => [pile.name, pile.posts.map((p) => p.id)])
+
+  it('leaves the wall whole when nothing is dealt', () => {
+    expect(ids(deal(posts, 'none'))).toEqual([['', ['a', 'demo-1', 'b', 'c']]])
+    expect(deal([], 'none')).toEqual([])
+  })
+
+  it('deals by how a rule begins, in a fixed order, keeping each post\u2019s place in its pile', () => {
+    expect(ids(deal(posts, 'entry'))).toEqual([['Acts at once', ['demo-1']], ['Waits for a fall', ['a', 'c']], ['Waits for strength', ['b']]])
+  })
+
+  it('deals by how the replay ended, with losses and posts without a replay kept', () => {
+    expect(ids(deal(posts, 'result'))).toEqual([
+      ['Gained in the replay', ['demo-1']], ['Lost in the replay', ['a']], ['Never traded in the replay', ['c']], ['No replay yet', ['b']],
+    ])
+  })
+
+  it('deals by hold, shortest first, and by theme', () => {
+    expect(ids(deal(posts, 'hold'))).toEqual([['Holds for 5 minutes', ['a', 'c']], ['Holds for 30 days', ['demo-1', 'b']]])
+    expect(ids(deal(posts, 'theme'))).toEqual([['No theme', ['c']], ['Crypto', ['a', 'b']], ['Utilities', ['demo-1']]])
+  })
+
+  it('never drops a post', () => {
+    for (const by of ['theme', 'entry', 'hold', 'result'] as const) expect(deal(posts, by).flatMap((pile) => pile.posts)).toHaveLength(posts.length)
   })
 })
