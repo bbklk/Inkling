@@ -1,4 +1,4 @@
-import { useMutation, useQuery, useQueryClient, type QueryClient } from '@tanstack/react-query'
+import { keepPreviousData, useMutation, useQuery, useQueryClient, type QueryClient } from '@tanstack/react-query'
 import { ApiError, get, post, put, setCsrf } from './client'
 import type {
   ActivityPage, Backtest, Credentials, Explanation, Health, Home, Idea, Plan, PortfolioView, Preview, Research,
@@ -23,8 +23,16 @@ const retry = (count: number, error: unknown) =>
 
 export const useHealth = () => useQuery({ queryKey: keys.health, queryFn: () => get<Health>('/api/health'), staleTime: 60_000, retry })
 
-export const usePreview = () =>
-  useQuery({ queryKey: keys.preview, queryFn: () => get<Preview>('/api/preview'), staleTime: 30_000, refetchInterval: 60_000, retry })
+/** Public prices for the welcome page. Without `days` the API returns the rolling last 24 hours. */
+export const usePreview = (symbol: 'ETH' | 'BTC' = 'ETH', days?: number) =>
+  useQuery({
+    queryKey: [...keys.preview, symbol, days ?? 0],
+    queryFn: () => get<Preview>(`/api/preview?symbol=${symbol}${days ? `&days=${days}` : ''}`),
+    staleTime: 30_000,
+    refetchInterval: days ? false : 60_000,
+    placeholderData: keepPreviousData,
+    retry,
+  })
 
 /** Doubles as the session check: 200 means signed in, 401 means guest. */
 export function useHome(enabled = true) {

@@ -4,16 +4,22 @@ import { usePreview } from '@/api/queries'
 import { Curve } from '@/components/Curve'
 import { Legend, Mark } from '@/components/Mark'
 import { ChoiceToken, NumberToken } from '@/components/Token'
-import { plural, pct, usd, utcClock, utcStamp } from '@/lib/format'
+import { plural, pct, usd, utcClock, utcDay, utcStamp } from '@/lib/format'
 import { runningDrop, type Point } from '@/lib/rule'
 import { useSession } from '@/state/session'
 
-const WINDOWS = [
-  { value: '24', label: '24 hours' },
-  { value: '12', label: '12 hours' },
-  { value: '6', label: '6 hours' },
+const SPANS = [
+  { value: '24h', label: '24 hours', days: undefined },
+  { value: '7d', label: '7 days', days: 7 },
+  { value: '30d', label: '30 days', days: 30 },
 ] as const
-type Hours = (typeof WINDOWS)[number]['value']
+type Span = (typeof SPANS)[number]['value']
+
+const ASSETS = [
+  { value: 'ETH', label: 'ETH' },
+  { value: 'BTC', label: 'BTC' },
+] as const
+type Asset = (typeof ASSETS)[number]['value']
 
 const clamp = (v: number, lo: number, hi: number) => Math.min(hi, Math.max(lo, v))
 
@@ -22,11 +28,13 @@ function readUrl() {
   const q = new URLSearchParams(location.search)
   const drop = Number(q.get('drop'))
   const amount = Number(q.get('amount'))
-  const hours = q.get('hours')
+  const span = q.get('span')
+  const symbol = q.get('symbol')
   return {
-    drop: Number.isFinite(drop) && drop > 0 ? clamp(Math.round(drop * 10) / 10, 0.3, 5) : 1,
+    drop: Number.isFinite(drop) && drop > 0 ? clamp(Math.round(drop * 10) / 10, 0.3, 10) : 3,
     amount: Number.isFinite(amount) && amount > 0 ? clamp(Math.round(amount / 5) * 5, 15, 100) : 100,
-    hours: (WINDOWS.some((w) => w.value === hours) ? hours : '24') as Hours,
+    span: (SPANS.some((w) => w.value === span) ? span : '30d') as Span,
+    symbol: (ASSETS.some((a) => a.value === symbol) ? symbol : 'ETH') as Asset,
   }
 }
 
@@ -38,26 +46,28 @@ const examples = [
 
 export function Welcome() {
   const member = useSession((s) => s.phase === 'member')
-  const preview = usePreview()
   const [rule, setRule] = useState(readUrl)
   const [example, setExample] = useState(0)
+  const range = SPANS.find((w) => w.value === rule.span)!
+  const preview = usePreview(rule.symbol, range.days)
 
   useEffect(() => {
-    const q = new URLSearchParams({ drop: rule.drop.toFixed(1), amount: String(rule.amount), hours: rule.hours })
+    const q = new URLSearchParams({ drop: rule.drop.toFixed(1), amount: String(rule.amount), span: rule.span, symbol: rule.symbol })
     history.replaceState(history.state, '', `${location.pathname}?${q}${location.hash}`)
   }, [rule])
 
-  const points = useMemo<Point[]>(() => {
-    const bars = preview.data?.bars ?? []
-    const keep = Math.max(2, Math.round((Number(rule.hours) * 3600) / 900))
-    return bars.slice(-keep).map((b) => ({ time: b.time, price: b.close }))
-  }, [preview.data, rule.hours])
+  const points = useMemo<Point[]>(() => (preview.data?.bars ?? []).map((b) => ({ time: b.time, price: b.close })), [preview.data])
 
   const run = useMemo(() => runningDrop(points, rule.drop, rule.amount), [points, rule.drop, rule.amount])
-  const symbol = preview.data?.symbol ?? 'ETH'
+  // While another asset or range loads, the picture still shows the previous one: name what is drawn.
+  const symbol = preview.data?.symbol ?? rule.symbol
+  const live = !preview.data?.days || preview.data.days <= 1
+  const shown = preview.data ? (live ? '24 hours' : `${preview.data.days} days`) : range.label
   const last = points[points.length - 1]
-  const span = WINDOWS.find((w) => w.value === rule.hours)!.label
+  const span = shown
   const n = run.hits.length
+  const when = (time: number) => (live ? utcClock(time).replace(' UTC', '') : utcDay(time))
+  const closing = live ? 'now' : 'at the end'
 
   return (
     <div className="welcome">
@@ -84,24 +94,25 @@ export function Welcome() {
             onLive={(amount) => setRule((r) => ({ ...r, amount }))}
             onCommit={(amount) => setRule((r) => ({ ...r, amount }))}
           />{' '}
-          of {symbol} when it drops{' '}
+          of <ChoiceToken value={rule.symbol} options={ASSETS} label="Which asset" onChange={(symbol) => setRule((r) => ({ ...r, symbol }))} />{' '}
+          when it drops{' '}
           <NumberToken
-            value={rule.drop} min={0.3} max={5} step={0.1} perPx={0.012}
+            value={rule.drop} min={0.3} max={10} step={0.1} perPx={0.02}
             format={(v) => `${v.toFixed(1)}%`} label="Drop from the recent high, in percent"
             onLive={(drop) => setRule((r) => ({ ...r, drop }))}
             onCommit={(drop) => setRule((r) => ({ ...r, drop }))}
           />{' '}
           from its high, over the last{' '}
-          <ChoiceToken value={rule.hours} options={WINDOWS} label="How far back to look" onChange={(hours) => setRule((r) => ({ ...r, hours }))} />.
+          <ChoiceToken value={rule.span} options={SPANS} label="How far back to look" onChange={(span) => setRule((r) => ({ ...r, span }))} />.
         </p>
-        <p className="hint">Drag a highlighted number sideways, or tap it to type.</p>
+        <p className="hint">Drag a highlighted number sideways, or tap it to type. Tap a highlighted word to change it.</p>
       </div>
 
       <div className="plot">
-        {preview.isPending && <p className="busy" role="status" style={{ padding: '40px var(--gutter)' }}>Loading real {symbol} prices</p>}
+        {preview.isPending && <p className="busy" role="status" style={{ padding: '40px var(--gutter)' }}>Loading real {rule.symbol} prices</p>}
         {preview.isError && (
           <div style={{ padding: '24px var(--gutter)' }}>
-            <p className="notice error" role="alert">Prices could not be loaded, so there is nothing to replay yet.</p>
+            <p className="notice error" role="alert">{rule.symbol} prices for the last {range.label} could not be loaded, so there is nothing to replay yet.</p>
             <button className="btn line small" style={{ marginTop: 12 }} onClick={() => preview.refetch()}>Try again</button>
           </div>
         )}
@@ -109,9 +120,9 @@ export function Welcome() {
           <Curve
             points={points}
             stepLine={run.line}
-            dots={run.hits.map((h) => ({ time: h.time, price: h.price, kind: 'replay' as const, title: `Would have bought at ${usd(h.price)}, ${utcClock(h.time)}` }))}
-            endLabel={last ? `${usd(last.price)} now` : undefined}
-            axis="clock"
+            dots={run.hits.map((h) => ({ time: h.time, price: h.price, kind: 'replay' as const, title: `Would have bought at ${usd(h.price)}, ${utcStamp(h.time)}` }))}
+            endLabel={last ? `${usd(last.price)} ${closing}` : undefined}
+            axis={live ? 'clock' : 'day'}
             bleed
             drawIn
             label={`${symbol} price over the last ${span}, with ${plural(n, 'replayed buy')}`}
@@ -126,9 +137,9 @@ export function Welcome() {
               {n > 0 ? (
                 <>
                   It would have bought <b>{plural(n, 'time')}</b>, at {usd(run.average)} on average
-                  {n <= 4 && <> ({run.hits.map((h) => utcClock(h.time).replace(' UTC', '')).join(', ')} UTC)</>}.
-                  That {usd(run.spent, 0)} would be worth <b>{usd(run.value)}</b> now, <b className={run.returnPct < 0 ? 'neg' : undefined}>{pct(run.returnPct)}</b>.
-                  Its worst moment was <span className={run.worstPct < 0 ? 'neg' : undefined}>{pct(run.worstPct)}</span>.
+                  {n <= 4 && <> ({run.hits.map((h) => when(h.time)).join(', ')}{live ? ' UTC' : ''})</>}.
+                  That {usd(run.spent, 0)} would be worth <b>{usd(run.value)}</b> {closing}, <b className={run.returnPct <= -0.005 ? 'neg' : undefined}>{pct(run.returnPct)}</b>.
+                  Its worst moment was <span className={run.worstPct <= -0.005 ? 'neg' : undefined}>{pct(run.worstPct)}</span>.
                   Buying it all at the start instead: {pct(run.holdPct)}.
                 </>
               ) : (
@@ -142,7 +153,8 @@ export function Welcome() {
           {preview.data && (
             <p className="tiny quiet" style={{ marginTop: 8 }}>
               <Mark kind="replay">Replay, not a trade.</Mark>{' '}
-              Real {symbol} prices from {preview.data.source}, {preview.data.interval} bars, as of {utcStamp(preview.data.as_of)}
+              Real {symbol} prices from {preview.data.source}, {preview.data.interval} bars,{' '}
+              {live ? <>as of {utcStamp(preview.data.as_of)}</> : <>{preview.data.days} complete UTC days ending {utcStamp(preview.data.end)}</>}
               {preview.data.stale ? '. These prices are out of date and shown as a dated example' : ''}. Test money only.
             </p>
           )}
@@ -181,7 +193,7 @@ export function Welcome() {
             <p className="serif" style={{ fontSize: 'var(--t-26)', lineHeight: 1.3, color: 'var(--ink)' }}>
               When {symbol} drops{' '}
               <NumberToken
-                value={rule.drop} min={0.3} max={5} step={0.1} perPx={0.012}
+                value={rule.drop} min={0.3} max={10} step={0.1} perPx={0.02}
                 format={(v) => `${v.toFixed(1)}%`} label="Drop in percent, second control"
                 onLive={(drop) => setRule((r) => ({ ...r, drop }))}
                 onCommit={(drop) => setRule((r) => ({ ...r, drop }))}
