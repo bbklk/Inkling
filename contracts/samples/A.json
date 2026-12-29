@@ -1,0 +1,12 @@
+{
+  "request": {
+    "text": "I think Anthropic is overvalued.",
+    "request_id": "example-0"
+  },
+  "intent": "Company Opinion",
+  "options": [
+    "Valuation watch",
+    "AI sector decline",
+    "Short-term decline"
+  ]
+}

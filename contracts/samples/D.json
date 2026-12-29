@@ -1,0 +1,11 @@
+{
+  "request": {
+    "text": "If ETH drops 3% today, buy $100 of it.",
+    "request_id": "example-3"
+  },
+  "intent": "Conditional Order",
+  "options": [
+    "UTC open",
+    "Instruction price"
+  ]
+}

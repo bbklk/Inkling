@@ -1,0 +1,13 @@
+{
+  "request": {
+    "text": "Biotech is going to be massive.",
+    "request_id": "example-1"
+  },
+  "intent": "Sector Thesis",
+  "options": [
+    "Broad ETF",
+    "Focused growth",
+    "Momentum",
+    "Gradual entry"
+  ]
+}

@@ -1,0 +1,11 @@
+{
+  "request": {
+    "text": "I\u2019m nervous about the market this month.",
+    "request_id": "example-2"
+  },
+  "intent": "Emotional",
+  "options": [
+    "My portfolio",
+    "Hypothetical portfolio"
+  ]
+}
