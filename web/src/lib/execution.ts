@@ -10,7 +10,7 @@ import type { Pt } from './line'
 import type { SignatureSpec } from './signature'
 import type { MarkKind } from '@/components/Mark'
 import { conditionText, describeDiff, exitText } from './plan'
-import { usd, utcClockSeconds, utcDay, utcStamp } from './format'
+import { dollars, usd, utcClockSeconds, utcDay, utcStamp } from './format'
 import { modeMark, modeName } from './status'
 
 /** One recorded event from either feed: the account's activity, or one strategy's own trail in an explanation. */
@@ -1058,7 +1058,7 @@ export function answer(q: Question, x: ExplanationResponse, strategy: Pick<Strat
   else {
     const rule = conditionText(plan.entry, plan.basis)
     out.push(
-      `Because your rule was to ${plan.side === 'sell' ? 'sell' : 'buy'} ${usd(plan.amount, 0)} of ${symbol} ${rule}`
+      `Because your rule was to ${plan.side === 'sell' ? 'sell' : 'buy'} ${dollars(plan.amount)} of ${symbol} ${rule}`
       + (trigger?.price !== undefined ? `, and when the price was checked at ${utcClockSeconds(trigger.time)}, ${symbol} was at ${usd(trigger.price)}, which met it.` : ', and the condition was met.'),
     )
     out.push(`${cap(did)} ${fillLine(first)}, ${withWhat}. The fee was ${money(first.fee)}.`)

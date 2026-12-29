@@ -6,7 +6,7 @@
  */
 import type { Comparison, CompareResponse, CouncilView, Improvement, PlanPatch, StressScenario, SuggestedPatch } from '@/api/lab'
 import type { Condition, Plan } from '@/api/types'
-import { duration, pct, usd } from './format'
+import { dollars, duration, pct, usd } from './format'
 import type { Pt } from './line'
 import { basisText, conditionText, describeDiff, exitText, planText } from './plan'
 
@@ -15,11 +15,7 @@ export const REPLAY_DAYS = 30
 
 const cents = (n: number) => Math.round(n * 100) / 100
 
-/** "$50" for whole dollars, "$33.33" otherwise. */
-export const dollars = (value: number | string) => {
-  const n = Number(value)
-  return Number.isInteger(n) ? usd(n, 0) : usd(n)
-}
+export { dollars }
 
 /** A result in points with its sign; a figure under a tenth of a point keeps a third decimal so it does not read as zero. */
 export const percent = (value: number) => pct(value, Math.abs(value) < 0.1 && value !== 0 ? 3 : 2)

@@ -1,5 +1,5 @@
 import type { Condition, Mode, Plan } from '@/api/types'
-import { duration, usd } from './format'
+import { dollars, duration, usd } from './format'
 
 export type Op = Condition['op']
 
@@ -79,7 +79,7 @@ const verb = (plan: Plan) => (plan.side === 'buy' ? 'Buy' : 'Sell')
 
 export function planText(plan: Plan): string {
   if (plan.mode === 'Watch') return `Watch ${plan.symbol} and tell me ${conditionText(plan.entry, plan.basis)}.`
-  return `${verb(plan)} ${usd(plan.amount, 0)} of ${plan.symbol} ${conditionText(plan.entry, plan.basis)}.`
+  return `${verb(plan)} ${dollars(plan.amount)} of ${plan.symbol} ${conditionText(plan.entry, plan.basis)}.`
 }
 
 export const EXITS = [5, 15, 60, 240, 1440, 10080, 43200]
@@ -103,7 +103,7 @@ export function describeDiff(key: string, before: unknown, after: unknown, basis
   const show = (v: unknown): string => {
     if (v === null || v === undefined) return 'none'
     if (key === 'entry') return conditionText(v as Condition, basis)
-    if (key === 'amount') return usd(v as string, 0)
+    if (key === 'amount') return dollars(v as string)
     if (key === 'exit_minutes') return duration(v as number)
     if (key === 'stop_pct' || key === 'take_pct') return `${v as number}%`
     if (key === 'basis') return basisText[v as Plan['basis']]

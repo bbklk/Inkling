@@ -18,6 +18,15 @@ export function usd(value: number | string | null | undefined, digits = 2): stri
   return (n < 0 ? MINUS : '') + '$' + decimals(digits).format(Math.abs(n))
 }
 
+/**
+ * An amount of money a rule names: "$50" for whole dollars, "$12.50" otherwise.
+ * A rule's amount is never rounded to the dollar: halving $25 gives $12.50, not $13.
+ */
+export function dollars(value: number | string | null | undefined): string {
+  const n = typeof value === 'string' ? Number(value) : value
+  return n !== null && n !== undefined && Number.isInteger(n) ? usd(n, 0) : usd(n)
+}
+
 /** Percentage points in, "+1.25%" out. The API already speaks in points: 3 means 3%. */
 export function pct(value: number | null | undefined, digits = 2, signed = true): string {
   if (value === null || value === undefined || !Number.isFinite(value)) return '\u2014'

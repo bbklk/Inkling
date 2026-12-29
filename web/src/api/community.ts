@@ -13,7 +13,7 @@ import type * as C from '@contract'
 import { ApiError, get, post as send } from '@/api/client'
 import { keys } from '@/api/queries'
 import type { Backtest, Plan, Strategy } from '@/api/types'
-import { duration, newId, pct, plural, usd, utcDay } from '@/lib/format'
+import { dollars, duration, newId, pct, plural, usd, utcDay } from '@/lib/format'
 import type { SignatureSpec } from '@/lib/signature'
 
 // ── Shapes ──────────────────────────────────────────────────────────────────
@@ -289,7 +289,7 @@ export const accountWords = (f: Figures) =>
   f.initial_capital != null ? `the ${usd(f.initial_capital, 0)} test account` : 'the replay\u2019s starting test account'
 
 /** The money a rule uses, named in words. A watch-only rule uses none. */
-export const budgetWords = (plan: Pick<Plan, 'amount'>) => `the ${usd(plan.amount, 0)} this rule uses`
+export const budgetWords = (plan: Pick<Plan, 'amount'>) => `the ${dollars(plan.amount)} this rule uses`
 
 /** The dollar result without its sign, exact when cents would hide it. Null for a post that carries no dollars. */
 function resultMoney(f: Figures): string | null {
@@ -318,7 +318,7 @@ export function resultWords(f: Figures, plan: Pick<Plan, 'amount'>): ResultWords
       : { lead, rest: `: ${finePct(f.total_return_pct)} of ${accountWords(f)}`, negative }
   }
   const lead = outcome === 'gained' ? `Gained ${money}` : negative ? `Lost ${money}` : 'Broke even'
-  const share = f.allocation_return_pct != null ? ` (${finePct(f.allocation_return_pct)} of that ${usd(plan.amount, 0)})` : ''
+  const share = f.allocation_return_pct != null ? ` (${finePct(f.allocation_return_pct)} of that ${dollars(plan.amount)})` : ''
   return { lead, rest: ` on ${budget}${share}`, negative }
 }
 
@@ -514,8 +514,8 @@ export function suggestTitle(plan: Plan): string {
     switch (plan.entry.op) {
       case 'now': return plan.mode === 'Watch' ? `Watching ${s}` : plan.side === 'sell' ? `Selling ${s} now` : `Buying ${s} now`
       case 'drop': return `${lead}${s} on a ${v}% dip`
-      case 'below': return `${lead}${s} under ${usd(v, 0)}`
-      case 'above': return `${lead}${s} over ${usd(v, 0)}`
+      case 'below': return `${lead}${s} under ${dollars(v)}`
+      case 'above': return `${lead}${s} over ${dollars(v)}`
       case 'rsi_below': return `${lead}${s} when RSI is under ${v}`
       case 'rsi_recovery': return `${lead}${s} as RSI climbs back over ${v}`
       case 'bounce': return `${lead}${s} on a ${v}% bounce`

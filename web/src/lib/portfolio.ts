@@ -4,7 +4,7 @@
 
 import type { Account, Fill, Mode, Order, Plan, Portfolio, Position } from '@contract'
 import { agreement, checkingText, isChecking, mergeFills, signatureSpec } from '@/lib/execution'
-import { usd, utcClock, utcDay } from '@/lib/format'
+import { dollars, utcClock, utcDay } from '@/lib/format'
 import { exitText } from '@/lib/plan'
 import type { SignatureSpec } from '@/lib/signature'
 import { statusView } from '@/lib/status'
@@ -69,7 +69,7 @@ export const directionName = (position: Pick<Position, 'side'>): string => (posi
 /** What an order asks for, in the words the page has always used: "Buy $20 of ETH", "Closing order: Sell 0.0130 ETH". */
 export function orderLine(order: Pick<Order, 'side' | 'symbol' | 'amount' | 'quantity' | 'reduce_only'>): string {
   const verb = order.side === 'buy' ? 'Buy' : 'Sell'
-  const what = order.reduce_only && order.quantity ? `${order.quantity} ${order.symbol}` : `${usd(order.amount, 0)} of ${order.symbol}`
+  const what = order.reduce_only && order.quantity ? `${order.quantity} ${order.symbol}` : `${dollars(order.amount)} of ${order.symbol}`
   return `${order.reduce_only ? 'Closing order: ' : ''}${verb} ${what}`
 }
 

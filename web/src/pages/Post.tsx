@@ -18,7 +18,7 @@ import { Signature } from '@/components/Signature'
 import { ago, talksAbout } from '@/demo/community'
 import { useMine } from '@/demo/mine'
 import { NumberToken } from '@/components/Token'
-import { plural, usd, utcClock, utcDay, utcStamp } from '@/lib/format'
+import { dollars, plural, usd, utcClock, utcDay, utcStamp } from '@/lib/format'
 import { amountLimits, exitText, planText } from '@/lib/plan'
 import { statusView } from '@/lib/status'
 import '@/styles/community.css'
@@ -462,7 +462,7 @@ function FigureRows({ post, f, drawdownTime }: { post: Post; f: Figures; drawdow
       <dt>On the whole test account</dt>
       <dd className="num">
         {finePct(f.total_return_pct)} of {accountWords(f)}.
-        {f.benchmark_return_pct != null && ` Buying ${usd(post.plan.amount, 0)} of ${symbol} at the first open and holding it, before costs: ${finePct(f.benchmark_return_pct)} of the same account.`}
+        {f.benchmark_return_pct != null && ` Buying ${dollars(post.plan.amount)} of ${symbol} at the first open and holding it, before costs: ${finePct(f.benchmark_return_pct)} of the same account.`}
         {traded && f.max_drawdown_pct > 0 && ` Deepest dip: ${dipText(f)}${drawdownTime ? `, on ${utcStamp(drawdownTime)}` : ''}.`}
       </dd>
       {traded && f.fees != null && f.slippage != null && (

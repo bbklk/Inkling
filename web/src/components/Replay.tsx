@@ -8,7 +8,7 @@ import type { Live } from '@/components/PlanSentence'
 import { DayByDay, finePct, fineUsd, Result, signedUsd, SingleRun, times } from '@/components/studio/Figures'
 import { Stage, type Riding, type StageHit, type StageMark, type StageRule } from '@/components/studio/Stage'
 import { TimeMachine, type MachineHandle, type Reading } from '@/components/studio/TimeMachine'
-import { plural, usd, utcDay, utcStamp } from '@/lib/format'
+import { dollars, plural, usd, utcDay, utcStamp } from '@/lib/format'
 import { segment } from '@/lib/line'
 import { dropOf, knobs } from '@/lib/plan'
 import {
@@ -469,7 +469,7 @@ const given = <T,>(v: T | null | undefined): v is T => v !== null && v !== undef
  */
 const Strip = memo(function Strip({ backtest, plan, stale }: { backtest: Backtest; plan: Plan; stale: boolean }) {
   const watch = plan.mode === 'Watch'
-  const budget = usd(backtest.allocation_usd ?? plan.amount, 0)
+  const budget = dollars(backtest.allocation_usd ?? plan.amount)
   const account = usd(backtest.initial_capital, 0)
   const fills = backtest.fill_count
   const trips = backtest.round_trip_count

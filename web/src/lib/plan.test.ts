@@ -9,6 +9,13 @@ const plan: Plan = {
 }
 
 describe('plan wording', () => {
+  it('never rounds an amount to the dollar', () => {
+    // Halving $25 gives $12.50; the sentence and the written difference say so.
+    expect(planText({ ...plan, amount: '12.5' })).toBe('Buy $12.50 of ETH if it drops 3% from today\u2019s UTC open.')
+    expect(describeDiff('amount', '25', '12.5', 'utc_open')).toEqual({ label: 'Size', before: '$25', after: '$12.50' })
+    expect(planText({ ...plan, amount: '1000' })).toBe('Buy $1,000 of ETH if it drops 3% from today\u2019s UTC open.')
+  })
+
   it('reads a conditional order as one sentence', () => {
     expect(planText(plan)).toBe('Buy $100 of ETH if it drops 3% from today\u2019s UTC open.')
     expect(exitText(plan)).toBe('Sell after 5 minutes')

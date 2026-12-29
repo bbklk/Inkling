@@ -2,7 +2,7 @@ import { createElement, Fragment, useMemo, type CSSProperties, type KeyboardEven
 import { Link } from 'react-router-dom'
 import type { Condition, Mode, Plan } from '@/api/types'
 import { ChoiceToken, NumberToken } from '@/components/Token'
-import { duration, usd, utcStamp } from '@/lib/format'
+import { dollars, duration, usd, utcStamp } from '@/lib/format'
 import { addable, amountLimits, basisText, conditionText, EXITS, knobs, opNames } from '@/lib/plan'
 import { addCondition, canAdd, isGroup, replaceAt, sentenceChange, testnetBar, tidy, TESTNET_MAX_HOLD, type Path, type Presence } from '@/lib/replay'
 
@@ -49,9 +49,8 @@ const modeWords: Record<Mode, { lead: string; display: string; tail: string }> =
 }
 
 const unitFormat = (unit: '%' | '$' | '×' | '') => (v: number) =>
-  unit === '%' ? `${v}%` : unit === '$' ? usd(v, 0) : unit === '×' ? `${v}×` : String(v)
+  unit === '%' ? `${v}%` : unit === '$' ? dollars(v) : unit === '×' ? `${v}×` : String(v)
 
-const dollars = (v: number) => `$${v.toLocaleString('en-US')}`
 const percent = (v: number) => `${v}%`
 
 const valueLabels: Partial<Record<Condition['op'], string>> = {

@@ -1,7 +1,7 @@
 import { memo, type ReactNode } from 'react'
 import type { Backtest, Plan } from '@/api/types'
 import { Mark } from '@/components/Mark'
-import { duration, pct, plural, usd, utcClock, utcDay, utcStamp } from '@/lib/format'
+import { dollars, duration, pct, plural, usd, utcClock, utcDay, utcStamp } from '@/lib/format'
 import { assumptionsAbout, countGaps, coveredDays, runCounts, summarise, tradeVerb } from '@/lib/replay'
 
 const MINUS = '\u2212'
@@ -163,7 +163,7 @@ export const Result = memo(function Result({ backtest, plan, stale, asked, label
   const fees = assumptionsAbout(backtest.assumptions, /fee|slippage/i)
   const fills = assumptionsAbout(backtest.assumptions, /next-open|completed bars/i)
   const reference = backtest.replay_reference
-  const budget = usd(plan.amount, 0)
+  const budget = dollars(plan.amount)
   const account = usd(backtest.initial_capital, 0)
   const split = present(backtest.fees) && present(backtest.slippage)
   const held = backtest.actual_hold_minutes ?? backtest.elapsed_hold_minutes
