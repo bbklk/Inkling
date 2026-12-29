@@ -68,21 +68,29 @@ export function Figure({ ground, at, from, height = 56, look = 'reader', stance 
     if (skip !== firstSkip.current) { firstSkip.current = skip; walker.settle() }
   }, [walker, skip])
 
+  // Only what changed is written, so a person standing still costs the page nothing to paint.
+  const drawn = useRef({ behind: '', body: '', front: '', hair: '', sheet: '', head: '' })
   useFrame((dt) => {
     walker.step(dt)
     const paths = figurePaths(pose(walker.state(), groundRef.current, appearance), appearance)
-    behind.current?.setAttribute('d', paths.behind)
-    body.current?.setAttribute('d', paths.body)
-    front.current?.setAttribute('d', paths.front)
+    const was = drawn.current
+    if (!behind.current) return
+    if (paths.behind !== was.behind) behind.current.setAttribute('d', (was.behind = paths.behind))
+    if (paths.body !== was.body) body.current?.setAttribute('d', (was.body = paths.body))
+    if (paths.front !== was.front) front.current?.setAttribute('d', (was.front = paths.front))
+    if (paths.hair !== was.hair) hair.current?.setAttribute('d', (was.hair = paths.hair))
+    if (paths.sheet !== was.sheet) sheet.current?.setAttribute('d', (was.sheet = paths.sheet))
+    const at = `${paths.head.cx.toFixed(1)} ${paths.head.cy.toFixed(1)} ${paths.head.r.toFixed(1)}`
     const circle = head.current
-    if (circle) {
+    if (circle && at !== was.head) {
+      was.head = at
       circle.setAttribute('cx', paths.head.cx.toFixed(1))
       circle.setAttribute('cy', paths.head.cy.toFixed(1))
       circle.setAttribute('r', paths.head.r.toFixed(1))
     }
-    hair.current?.setAttribute('d', paths.hair)
-    sheet.current?.setAttribute('d', paths.sheet)
   }, on)
+  // A new set of elements (the switch was turned off and on) has to be drawn from nothing.
+  useEffect(() => { drawn.current = { behind: '', body: '', front: '', hair: '', sheet: '', head: '' } }, [on])
 
   if (!on) return null
   return (
@@ -94,5 +102,33 @@ export function Figure({ ground, at, from, height = 56, look = 'reader', stance 
       <path ref={hair} className="figure-hair" />
       <path ref={sheet} className="figure-fill figure-sheet" />
     </g>
+  )
+}
+
+export interface FigureMarkProps extends Pick<FigureProps, 'look' | 'stance' | 'gaze' | 'agreed'> {
+  /** Standing height in pixels. In a working area 32 to 64; a little larger for a featured person. */
+  height?: number
+  /** 1 facing right, -1 facing left. */
+  facing?: 1 | -1
+  className?: string
+}
+
+/**
+ * One person standing on their own, outside any chart: beside a post, in a reveal, on a card.
+ * It takes the room of its own small picture and nothing else, and renders nothing at all while
+ * the "figures" preview is off, so whatever it stands beside must read complete without it.
+ */
+export function FigureMark({ look = 'reader', height = 56, facing = 1, stance = 'stand', gaze = 1, agreed, className }: FigureMarkProps) {
+  const on = useFlags((s) => s.figures)
+  const walker = useRef<Walker | null>(null)
+  const width = Math.round(height * 0.72)
+  const tall = Math.round(height * 1.06)
+  const ground = useMemo<Ground>(() => { const y = tall - 2; return (s) => [s, y] }, [tall])
+  useEffect(() => { walker.current?.face(facing) }, [facing, on])
+  if (!on) return null
+  return (
+    <svg className={className ? `figure-mark ${className}` : 'figure-mark'} width={width} height={tall} viewBox={`0 0 ${width} ${tall}`} aria-hidden="true" focusable="false">
+      <Figure ground={ground} at={width / 2} height={height} look={look} stance={stance} gaze={gaze} agreed={agreed} walker={walker} />
+    </svg>
   )
 }

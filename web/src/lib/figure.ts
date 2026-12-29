@@ -306,7 +306,7 @@ export function figurePaths(p: Pose, look: Look = LOOKS.reader): FigurePaths {
   const arm = (a: Arm) => poly(t(a.shoulder), t(a.elbow), t(a.hand))
 
   // Clothes, from the back of the neck down the back to the hem and up the front.
-  const depth = 0.052 * H * look.build
+  const depth = 0.06 * H * look.build
   const hemDrop = { coat: 0.17, jacket: 0.035, long: 0.3, cardigan: 0.1 }[look.outfit] * H
   const flare = { coat: 1.45, jacket: 1.05, long: 1.75, cardigan: 1.25 }[look.outfit]
   const spine = (k: number): Pt => mix(p.shoulder, p.hip, k)

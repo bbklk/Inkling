@@ -70,3 +70,4 @@
 .figure .figure-fill { fill: var(--paper); }
 .figure .figure-hair { fill: var(--ink); stroke-width: 0.9; }
 .figure .figure-sheet { stroke-width: 1.1; }
+.figure-mark { display: block; overflow: visible; pointer-events: none; flex: none; }
