@@ -110,3 +110,30 @@ def test_closed_gate(monkeypatch):
         ]
         == "CONFIG_PENDING"
     )
+
+
+def test_worker(monkeypatch):
+    from inkling import worker
+    from decimal import Decimal
+
+    a = signup("Alex")
+    path, body = prepare(a, monkeypatch)
+    a.post(path + "/activate", json=body).raise_for_status()
+    monkeypatch.setattr(
+        worker,
+        "feed",
+        lambda *_: (
+            Decimal("100"),
+            [Bar(time=1, open=100, high=100, low=100, close=100, volume=1)],
+            Decimal("100"),
+            1,
+        ),
+    )
+    worker.tick()
+    worker.tick()
+    result = a.post(path + "/explain", json=body).json()
+    assert len(result["fills"]) == 1 and result["status"] == "MONITORING"
+    a.post(path + "/close", json=body).raise_for_status()
+    worker.tick()
+    assert a.get("/api/portfolio").json()["positions"] == []
+    assert a.post(path + "/explain", json=body).json()["status"] == "CLOSED"
