@@ -470,7 +470,7 @@ function Present({ username }: { username: string }) {
         aria-controls="cmp-menu"
         onClick={toggleMenu}
       >
-        <DotPortrait investor={quote ? quote.investor : investor} reader={username} size={quote ? 56 : 40} />
+        <DotPortrait investor={quote ? quote.investor : investor} reader={username} size={quote ? 56 : 36} />
       </button>
       {/* The portrait is never left to be guessed: its name sits under it. */}
       <PortraitCaption investor={quote ? quote.investor : investor} short={!quote} className={quote ? 'cmp-name open' : 'cmp-name'} />

@@ -29,14 +29,14 @@
 
 /* ── The corner control ──────────────────────────────────────────────────── */
 /* At rest the control sits inside the page gutter, clear of the left-aligned text. */
-.cmp { position: fixed; left: 6px; bottom: 14px; z-index: 30; }
+.cmp { position: fixed; left: 4px; bottom: 14px; z-index: 30; }
 .cmp[data-open] { left: 16px; bottom: 16px; }
 /* With something to press under the left corner, the saying opens in the right one. */
 .cmp[data-open][data-side='right'] { left: auto; right: 16px; }
 .cmp-portrait { color: var(--ink); }
 .cmp-face {
   position: relative; z-index: 2; display: grid; place-items: center;
-  width: 44px; height: 44px; padding: 0;
+  width: 40px; height: 40px; padding: 0;
   border: 1px solid var(--rule); border-radius: 50%; background: var(--paper);
 }
 .cmp-face:hover, .cmp-face[aria-expanded='true'] { border-color: var(--ink); }
@@ -46,7 +46,7 @@
 .cmp-caption { display: block; }
 .cmp-caption b { display: block; font-weight: 600; color: var(--ink); }
 .cmp-caption span { display: block; color: var(--graphite); }
-.cmp-name { width: 56px; margin: 3px 0 0 -6px; font-size: 11px; line-height: 1.2; text-align: center; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.cmp-name { width: 48px; margin: 3px 0 0 -4px; font-size: 10.5px; line-height: 1.2; text-align: center; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .cmp-name.open { position: absolute; z-index: 2; left: 14px; top: 79px; width: 100px; margin: 0; font-size: 12px; line-height: 1.25; text-align: left; white-space: normal; text-wrap: balance; }
 .cmp-name.open span { margin-top: 1px; }
 
