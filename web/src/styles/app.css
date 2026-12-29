@@ -301,7 +301,8 @@ a.row:hover .title { text-decoration: underline; text-decoration-thickness: 1.5p
 }
 
 /* One line under the top bar when something real happens to a strategy the reader is not looking at. */
-.live-notice { display: flex; align-items: flex-start; gap: 12px; margin: 14px var(--gutter) 0; padding: 12px 14px; max-width: 860px; border: 1.5px solid var(--ink); border-radius: 10px; background: var(--paper); font-size: var(--t-15); line-height: 1.45; }
+/* Floats under the top bar so that news never moves the page the reader is working on. */
+.live-notice { position: fixed; z-index: 40; top: 68px; right: var(--gutter); width: min(560px, calc(100vw - 2 * var(--gutter))); display: flex; align-items: flex-start; gap: 12px; padding: 12px 14px; box-shadow: 4px 4px 0 var(--lemon); border: 1.5px solid var(--ink); border-radius: 10px; background: var(--paper); font-size: var(--t-15); line-height: 1.45; }
 .live-notice > span { flex: none; display: inline-flex; margin-top: 2px; }
 .live-notice p { flex: 1 1 auto; margin: 0; }
 .live-notice q { font-family: var(--serif); font-size: 1.12em; quotes: "\201C" "\201D"; }

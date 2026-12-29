@@ -3,6 +3,11 @@ import { useQueryClient } from '@tanstack/react-query'
 import type { Activity } from './types'
 import { useSession } from '@/state/session'
 
+/** Set on each event as it arrives: true when it came as news on an open stream, false when it was part of the backlog. */
+export const ARRIVED_LIVE = '_arrived_live'
+/** The backlog is sent at once on connecting; anything later than this after the socket opened is news. */
+const BACKLOG_MS = 1500
+
 /** How long events are gathered before the lists they affect are read again. Short enough to feel immediate. */
 const REFRESH_MS = 150
 
@@ -37,11 +42,15 @@ export function useEventStream() {
       setStream(attempt ? 'retrying' : 'connecting')
       const scheme = location.protocol === 'https:' ? 'wss' : 'ws'
       socket = new WebSocket(`${scheme}://${location.host}/events?after=${useSession.getState().cursor}`)
-      socket.onopen = () => { attempt = 0; setStream('live') }
+      let openedAt = 0
+      socket.onopen = () => { attempt = 0; openedAt = performance.now(); setStream('live') }
       socket.onmessage = (message) => {
         let event: Activity
         try { event = JSON.parse(String(message.data)) as Activity } catch { return }
         if (typeof event?.cursor !== 'number') return
+        // What the server sends in the first moment after connecting is the backlog since the last
+        // cursor, not news. Told apart by arrival, never by comparing this clock with the server's.
+        event[ARRIVED_LIVE] = openedAt > 0 && performance.now() - openedAt > BACKLOG_MS
         pushEvent(event)
         if (event.strategy_id) stale.add(event.strategy_id)
         // A burst of events (a replayed backlog, a busy strategy) refreshes the lists once, not once per event.

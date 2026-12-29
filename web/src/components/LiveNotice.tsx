@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from 'react'
 import { Link, useLocation } from 'react-router-dom'
 import { useQueryClient } from '@tanstack/react-query'
+import { ARRIVED_LIVE } from '@/api/events'
 import { keys } from '@/api/queries'
 import type { Activity, Home, StrategyBundle } from '@/api/types'
 import { Glyph } from '@/components/Mark'
@@ -8,24 +9,51 @@ import { planText } from '@/lib/plan'
 import { usd, utcClock } from '@/lib/format'
 import { useSession } from '@/state/session'
 
-/** Events that change the reader's test money or end a rule, worth a line wherever they are in the app. */
-const TOLD: Record<string, (testnet: boolean) => string> = {
-  FILLED: (testnet) => (testnet ? 'filled on the testnet' : 'filled with test money'),
-  PARTIALLY_FILLED: (testnet) => (testnet ? 'partly filled on the testnet' : 'partly filled with test money'),
-  CLOSED: () => 'closed its position',
-  REJECTED: () => 'was refused, and nothing was bought',
-  EXPIRED: () => 'expired without trading',
+const FILLS = new Set(['FILLED', 'PARTIALLY_FILLED'])
+const TOLD = new Set([...FILLS, 'CLOSED', 'REJECTED', 'EXPIRED'])
+
+/** A close that follows its own fill within this time is the same piece of news as the fill. */
+const SAME_NEWS_MS = 8000
+
+/** Pages that already show the event where it belongs, stamped in place. */
+const SHOWN_IN_PLACE = ['/portfolio', '/activity']
+
+interface Told {
+  event: Activity
+  id: string
+  /** The fill ended the position: a CLOSED arrived with it. */
+  closing: boolean
+  at: number
 }
 
-/** An event older than this arrived as catch-up after a reconnect, not as news. */
-const FRESH_SECONDS = 30
+type Money = 'testnet' | 'simulated' | 'unknown'
 
-interface Told { event: Activity; id: string }
+/** What happened, in words. `money` is where the order ran; unknown says neither. */
+export function tell(event: Activity, money: Money, closing: boolean, symbolOfPlan?: string): string {
+  const where = money === 'testnet' ? ' on the testnet' : money === 'simulated' ? ' with test money' : ''
+  if (FILLS.has(event.type)) {
+    const { side, quantity, price, symbol } = event
+    const partly = event.type === 'PARTIALLY_FILLED' ? 'partly ' : ''
+    const end = closing ? ', closing its position' : ''
+    if (side && quantity && price) {
+      return `${partly}${side === 'buy' ? 'bought' : 'sold'} ${quantity} ${symbol ?? symbolOfPlan ?? ''} at ${usd(price)}${where}${end}`.replace(/\s+/g, ' ')
+    }
+    return `${partly}filled${where}${end}`
+  }
+  if (event.type === 'CLOSED') {
+    // A watch-only rule holds nothing: its condition was met and the reader was told, nothing was traded.
+    if (event.action === 'alert') return 'met its condition. It only watches, so nothing was traded'
+    return 'closed its position'
+  }
+  if (event.type === 'REJECTED') return 'was refused, and nothing was traded'
+  return 'expired without trading'
+}
 
 /**
- * One quiet line under the top bar when something real happens to a strategy the reader is not
- * looking at: an order filled, a position closed, a rule expired. It names the rule in its own
- * sentence, says whether the money was simulated or on the testnet, and links to the receipt.
+ * One line, floating under the top bar, when something real happens to a strategy the reader is
+ * not looking at: an order filled, a position closed, a watched condition was met, a rule expired.
+ * It names the rule in its own sentence, says where the order ran when that is known, and links
+ * to the receipt. It never moves the page and stays away from pages that show the event in place.
  */
 export function LiveNotice() {
   const events = useSession((s) => s.events)
@@ -38,38 +66,47 @@ export function LiveNotice() {
     const fresh = events.filter((e) => e.cursor > seen.current)
     if (!fresh.length) return
     seen.current = fresh[fresh.length - 1]!.cursor
-    const now = Date.now() / 1000
-    const news = fresh.filter((e) => e.type in TOLD && e.strategy_id && now - e.time < FRESH_SECONDS).pop()
-    if (news?.strategy_id) setTold({ event: news, id: news.strategy_id })
+    const news = fresh.filter((e) => TOLD.has(e.type) && e.strategy_id && e[ARRIVED_LIVE] === true)
+    if (!news.length) return
+    setTold((before) => {
+      let next = before
+      for (const event of news) {
+        const id = event.strategy_id!
+        const sameNews = next && next.id === id && FILLS.has(next.event.type) && performance.now() - next.at < SAME_NEWS_MS
+        // The close that comes with a fill is told as part of the fill, which says more.
+        if (event.type === 'CLOSED' && event.action !== 'alert' && sameNews) next = { ...next!, closing: true }
+        else next = { event, id, closing: false, at: performance.now() }
+      }
+      return next
+    })
   }, [events])
 
-  // On the strategy's own page the running panel already shows it.
-  useEffect(() => {
-    if (told && pathname.startsWith(`/strategy/${told.id}`)) setTold(null)
-  }, [pathname, told])
+  const hidden = !told || pathname.startsWith(`/strategy/${told.id}`) || SHOWN_IN_PLACE.some((p) => pathname === p)
 
-  if (!told || pathname.startsWith(`/strategy/${told.id}`)) return null
+  // Once the reader is on a page that shows it in place, it has been told.
+  useEffect(() => {
+    if (told && hidden) setTold(null)
+  }, [told, hidden])
+
+  if (!told || hidden) return null
 
   const plan =
     client.getQueryData<StrategyBundle>(keys.strategy(told.id))?.strategy.plan ??
     client.getQueryData<Home>(keys.home)?.strategies.find((s) => s.strategy_id === told.id)?.plan
-  const testnet = plan?.mode === 'Testnet'
-  const filled = told.event.type === 'FILLED' || told.event.type === 'PARTIALLY_FILLED'
-  // Newer fill events say what was done; older ones only that something filled.
-  const { side, quantity, price, symbol } = told.event
-  const exact = filled && side && quantity && price
-    ? `${told.event.type === 'PARTIALLY_FILLED' ? 'partly ' : ''}${side === 'buy' ? 'bought' : 'sold'} ${quantity} ${symbol ?? plan?.symbol ?? ''} at ${usd(price)} ${testnet ? 'on the testnet' : 'with test money'}`.replace(/\s+/g, ' ')
-    : null
-  const what = exact ?? TOLD[told.event.type]!(testnet)
+  const mode = typeof told.event.mode === 'string' ? told.event.mode : plan?.mode
+  const money: Money = mode === 'Testnet' ? 'testnet' : mode === 'Simulation' ? 'simulated' : 'unknown'
+  const filled = FILLS.has(told.event.type)
+  const what = tell(told.event, money, told.closing, plan?.symbol)
+  const glyph = filled ? (money === 'testnet' ? 'testnet' : 'simulated') : told.event.type === 'REJECTED' ? 'problem' : told.event.action === 'alert' ? 'watch' : 'stopped'
 
   return (
     <aside className="live-notice m-rise" role="status" aria-label="Just now">
       <span className={filled ? 'm-stamp' : undefined}>
-        <Glyph kind={filled ? (testnet ? 'testnet' : 'simulated') : told.event.type === 'REJECTED' ? 'problem' : 'stopped'} size={18} />
+        <Glyph kind={glyph} size={18} />
       </span>
       <p>
         <span className="num quiet">{utcClock(told.event.time)}</span>{' '}
-        {plan ? <>Your rule <q>{planText(plan).replace(/\.$/, "")}</q> {what}.</> : <>One of your strategies {what}.</>}{' '}
+        {plan ? <>Your rule <q>{planText(plan).replace(/\.$/, '')}</q> {what}.</> : <>One of your strategies {what}.</>}{' '}
         <Link to={`/strategy/${told.id}`} onClick={() => setTold(null)}>{filled ? 'See the receipt' : 'See what happened'}</Link>
       </p>
       <button type="button" className="live-notice-close" aria-label="Dismiss" onClick={() => setTold(null)}>
