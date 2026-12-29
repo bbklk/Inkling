@@ -110,9 +110,9 @@ export function understoodSlots(idea: Idea): Slot[] {
 }
 
 /**
- * The strategies written for one idea. The API does not link them, so they are matched on
- * the original words and on time: a strategy belongs to the latest idea with those words
- * that was written before it.
+ * The strategies written for one idea. Strategies carry their `idea_id`; ones written before
+ * the API added it are matched on the original words and on time (a strategy belongs to the
+ * latest idea with those words that was written before it).
  */
 export function strategiesFor(idea: Idea, ideas: Idea[], strategies: Strategy[]): Strategy[] {
   const born = idea.created_at ?? 0
@@ -121,6 +121,8 @@ export function strategiesFor(idea: Idea, ideas: Idea[], strategies: Strategy[])
     Infinity,
   )
   return strategies.filter((s) => {
+    const linked = (s as { idea_id?: string | null }).idea_id
+    if (linked) return linked === idea.idea_id
     const at = s.created_at ?? born
     return s.original_idea === idea.text && at >= born && at < next
   })

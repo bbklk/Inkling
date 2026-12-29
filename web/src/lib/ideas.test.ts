@@ -70,6 +70,15 @@ describe('strategiesFor', () => {
     expect(strategiesFor(second, [first, second], list).map((s) => s.strategy_id)).toEqual(['late'])
   })
 
+  it('prefers the idea id the API puts on a strategy, even after an edit moved its time', () => {
+    const first = idea()
+    const second = idea({ idea_id: 'i9', created_at: 3000 })
+    const edited = { ...strategy({ strategy_id: 'edited', created_at: 3500 }), idea_id: first.idea_id }
+    const other = { ...strategy({ strategy_id: 'other', created_at: 3600 }), idea_id: 'i9' }
+    expect(strategiesFor(first, [first, second], [edited, other]).map((s) => s.strategy_id)).toEqual(['edited'])
+    expect(strategiesFor(second, [first, second], [edited, other]).map((s) => s.strategy_id)).toEqual(['other'])
+  })
+
   it('lists ideas without strategies, newest first', () => {
     const done = idea()
     const older = idea({ idea_id: 'i3', text: 'Biotech is going to be massive.', created_at: 1500 })

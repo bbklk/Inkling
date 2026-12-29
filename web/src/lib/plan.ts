@@ -103,6 +103,8 @@ export function describeDiff(key: string, before: unknown, after: unknown, basis
     if (key === 'exit_minutes') return duration(v as number)
     if (key === 'stop_pct' || key === 'take_pct') return `${v as number}%`
     if (key === 'basis') return basisText[v as Plan['basis']]
+    if (key === 'mode') return ({ Testnet: 'the Hyperliquid testnet', Simulation: 'a simulation with test money', Watch: 'watch only, no order' } as Record<Mode, string>)[v as Mode] ?? String(v)
+    if (key === 'side') return v === 'sell' ? 'Sell' : 'Buy'
     if (key === 'expires_at' || key === 'reference_time') return new Date((v as number) * 1000).toISOString().replace('T', ' ').slice(0, 16) + ' UTC'
     return String(v)
   }

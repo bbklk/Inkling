@@ -17,6 +17,8 @@ import {
 } from '@/lib/replay'
 import { statusView } from '@/lib/status'
 import '@/styles/studio.css'
+import { Analysis } from '@/components/Analysis'
+import { Publish } from '@/components/Publish'
 
 type Phase = 'idle' | 'saving' | 'replaying'
 type How = 'edit' | 'words' | 'restore' | 'undo' | 'redo'
@@ -466,6 +468,14 @@ function Workbench({ id }: { id: string }) {
           locked={!isDraft}
         />
 
+        <div className="studio-think">
+          <Analysis analysis={strategy.analysis ?? official?.analysis} />
+          <p className="studio-challenge">
+            <Link className="btn line" to={`/strategy/${strategy.strategy_id}/lab`}>Challenge this strategy</Link>
+            <span className="small quiet">See what else you could have done, what would have to happen for it to hurt, and how three investors would question it.</span>
+          </p>
+        </div>
+
         {isDraft && (
           <div className="studio-review">
             <Review
@@ -489,6 +499,10 @@ function Workbench({ id }: { id: string }) {
           onRedo={() => redoTo !== null && stepTo(redoTo, 'redo')}
           onRestore={(v) => bringBack(v, 'restore')}
         />
+
+        <div className="studio-publish">
+          <Publish strategy={strategy} versions={versions} backtest={official} />
+        </div>
       </div>
     </main>
   )
