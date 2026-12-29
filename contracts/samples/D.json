@@ -8,6 +8,8 @@
     "request_id": "example-3",
     "understood": {
       "intent": "Conditional Order",
+      "expression": null,
+      "theme": null,
       "symbol": "ETH",
       "amount": "100",
       "drop_pct": 3.0,

@@ -470,6 +470,54 @@
         }
       }
     },
+    "/api/ideas/{id}/comparison": {
+      "post": {
+        "summary": "Compare Idea",
+        "description": "Compare without authorizing, saving a replay, or changing plan state.",
+        "operationId": "compare_idea_api_ideas__id__comparison_post",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "title": "Id"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/Comparison"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/api/ideas/{id}/strategies": {
       "post": {
         "summary": "Generate",
@@ -1416,6 +1464,29 @@
           "new_password"
         ],
         "title": "Change"
+      },
+      "Comparison": {
+        "properties": {
+          "request_id": {
+            "type": "string",
+            "maxLength": 100,
+            "minLength": 1,
+            "title": "Request Id"
+          },
+          "strategy_ids": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array",
+            "maxItems": 8,
+            "title": "Strategy Ids"
+          }
+        },
+        "type": "object",
+        "required": [
+          "request_id"
+        ],
+        "title": "Comparison"
       },
       "Credentials": {
         "properties": {

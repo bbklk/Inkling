@@ -54,3 +54,14 @@ For local API development, set DATABASE_URL to a dedicated PostgreSQL database u
 ## Reading a replay
 
 The chart starts with $10,000. The passive benchmark invests the same dollar budget. A daily trigger count is a separate diagnostic from a single hypothetical authorization. Signals inspect completed bars and fill at the following open. A five-minute hold rounds up to one 15-minute crypto bar. Fees and slippage are estimates. Funding, dividends, borrow costs and intrabar ordering are omitted. A short, selected window cannot establish an investment edge. No strategy is optimized on its displayed replay.
+
+## Start with an opinion
+
+| Try this idea | Choose an interpretation | What to check |
+|---|---|---|
+| I think Anthropic is overvalued. | AI sector decline | Compare a simulated QQQ short with indirect company exposures and an alert. None measures private valuation directly. |
+| Biotech is going to be massive. | Gradual entry | Compare four weekly XBI entries with a single allocation, a company and a breakout. Try **Make it safer** and **Edit & replay** to inspect the change. |
+| I’m nervous about the market this month. | Hypothetical portfolio | Compare losses at full and half exposure. Choose My portfolio for a separate stress estimate on open simulation positions. |
+| 以太坊接飞刀 | RSI recovery | Compare a rebound, RSI crossing 30 and a trend with volume. Decide whether to watch or simulate. |
+
+The same workflow supports market themes such as interest rates, utility demand from data centers, semiconductor demand, gold and Bitcoin adoption. The parser recognizes a limited vocabulary in English and Chinese. A signal is a testable interpretation of a phrase. For example, volume can flag unusual activity but cannot identify a news event. Unverified event timing and unspecified holdings lead to watch proposals. Check each assumption before confirming.

@@ -32,6 +32,10 @@ class Answer(RequestId):
     answer: str = Field(min_length=1, max_length=200)
 
 
+class Comparison(RequestId):
+    strategy_ids: list[str] = Field(default_factory=list, max_length=8)
+
+
 class Revision(RequestId):
     strategy_id: str
     version: int = Field(ge=1)
@@ -158,10 +162,12 @@ def answer(id: str, body: Answer, user: User, db: DB):
 def options(idea, profile):
     try:
         return rank(suggestions(idea), idea, profile)
-    except (ValidationError, ValueError):
+    except ValidationError:
         raise HTTPException(
             422, "Check the symbol, amount, conditions and venue"
         ) from None
+    except ValueError as exc:
+        raise HTTPException(422, str(exc)) from None
 
 
 @router.post("/ideas/{id}/research")
@@ -210,7 +216,109 @@ def research(id: str, body: RequestId, user: User, db: DB):
     )
 
 
-def save(db, user, text, title, why, plan, id=None, version=1, idea=None):
+def exposure(idea, positions, options):
+    if idea["intent"] not in ("Emotional", "Portfolio Management"):
+        return None
+    held = [x for x in positions if x["open"] and x["mode"] == "Simulation"]
+    selected = idea["answers"].get("focus", "").lower()
+    hypothetical = bool(re.search("hypothetical|假设|假如", selected))
+    if held and not hypothetical:
+        amount = sum(
+            D(r["quantity"])
+            * D(r.get("mark") or r["price"])
+            * (1 if r["side"] == "buy" else -1)
+            for r in held
+        )
+        basis = "Net exposure across open simulation positions at last marks or entry prices. Each asset falls equally. The SPY comparison below is hypothetical."
+    else:
+        amount = max(D(item["plan"]["amount"]) for item in options)
+        basis = (
+            "Hypothetical SPY allocation."
+            if hypothetical
+            else "No open simulation holdings. Using a hypothetical SPY allocation."
+        )
+    return dict(
+        basis=basis,
+        positions=0 if hypothetical else len(held),
+        amount=f"{amount:.2f}",
+        scenarios=[
+            dict(
+                drop_pct=d,
+                loss=f"{amount * d / 100:.2f}",
+                half_loss=f"{amount * d / 200:.2f}",
+            )
+            for d in (5, 10, 20, 30)
+        ],
+    )
+
+
+@router.post("/ideas/{id}/comparison")
+def compare_idea(id: str, body: Comparison, user: User, db: DB):
+    """Compare without authorizing, saving a replay, or changing plan state."""
+    idea = get(db, "ideas", user, id)
+    profile = preferences(db, user)
+    if body.strategy_ids:
+        candidates = []
+        for sid in body.strategy_ids:
+            strategy = get(db, "strategies", user, sid)
+            if strategy.get("idea_id") != id:
+                raise HTTPException(409, "Refresh proposals for this idea")
+            candidates.append(
+                dict(
+                    title=strategy["thesis"],
+                    plan=strategy["plan"],
+                    rationale=strategy["assumptions"][0],
+                    strategy_id=sid,
+                    version=strategy["version"],
+                )
+            )
+    else:
+        candidates = options(idea, profile)
+    end = now() // DAY * DAY
+    reports = []
+    for item in candidates:
+        plan = Plan.model_validate(item["plan"])
+        row = dict(
+            title=item["title"],
+            rationale=item["rationale"],
+            symbol=plan.symbol,
+            mode=plan.mode,
+            amount=plan.amount,
+            side=plan.side,
+            entry=plan.entry.model_dump(),
+            strategy_id=item.get("strategy_id"),
+            version=item.get("version"),
+            error=None,
+        )
+        try:
+            report = replay(plan, 30, end)
+            for field in (
+                "trigger_days",
+                "trade_count",
+                "total_return_pct",
+                "max_drawdown_pct",
+                "sample_size",
+                "source",
+                "data_version",
+                "profit_loss",
+                "trading_costs",
+            ):
+                row[field] = report[field]
+        except HTTPException as exc:
+            row["error"] = exc.detail
+        reports.append(row)
+    return dict(
+        request_id=body.request_id,
+        days=30,
+        start=end - 30 * DAY,
+        end=end,
+        rows=reports,
+        exposure=exposure(idea, rows(db, "positions", user), candidates),
+        analysis=assessment(profile, idea=idea),
+    )
+
+
+def save(db, user, text, title, why, plan, id=None, version=1, idea=None, idea_id=None):
     id = id or uid()
     if plan.basis == "instruction" and plan.reference is None:
         if (
@@ -238,6 +346,8 @@ def save(db, user, text, title, why, plan, id=None, version=1, idea=None):
         ],
         created_at=now(),
     ).model_dump()
+    if idea is not None or idea_id:
+        spec["idea_id"] = idea["idea_id"] if idea is not None else idea_id
     put(db, "strategy_versions", user, f"{id}:{version}", spec, create=True)
     s = put(db, "strategies", user, id, dict(**spec, status="READY"))
     record(db, user, "READY", strategy_id=id, version=version)
@@ -302,7 +412,10 @@ def edit(id: str, body: Edit, user: User, db: DB):
         p = get(db, "strategy_versions", user, f"{id}:{body.restore_version}")["plan"]
     t = body.instruction.lower()
     if re.search("safer|安全|稳健", t):
-        p.update(amount=str(max(15, int(D(p["amount"]) / 2))), stop_pct=3)
+        p.update(
+            amount=f"{max(15 if p['mode'] == 'Testnet' else 1, D(p['amount']) / 2):.2f}",
+            stop_pct=3,
+        )
     if re.search("double|加倍", t):
         p["amount"] = str(2 * D(p["amount"]))
     if re.search("opposite|反向", t):
@@ -328,6 +441,11 @@ def edit(id: str, body: Edit, user: User, db: DB):
         plan = Plan.model_validate(p)
     except ValidationError:
         raise HTTPException(422, "Invalid plan or venue limits") from None
+    if plan.model_dump() == orig:
+        raise HTTPException(
+            422,
+            "No change recognized. Try double, safer, opposite, Friday or a stop loss.",
+        )
     updated = save(
         db,
         user,
@@ -337,6 +455,7 @@ def edit(id: str, body: Edit, user: User, db: DB):
         plan,
         id,
         s["version"] + 1,
+        idea_id=s.get("idea_id"),
     )
     return dict(
         **present(updated, body.request_id),

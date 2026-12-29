@@ -8,6 +8,8 @@
     "request_id": "example-2",
     "understood": {
       "intent": "Emotional",
+      "expression": null,
+      "theme": null,
       "symbol": null,
       "amount": null,
       "drop_pct": null,
@@ -32,7 +34,7 @@
   "proposals": [
     {
       "title": "Keep exposure",
-      "rationale": "Illustrative broad market exposure.",
+      "rationale": "Hypothetical exposure to the US broad market through SPY. This comparison leaves existing holdings unchanged.",
       "plan": {
         "symbol": "SPY",
         "side": "buy",
@@ -57,11 +59,11 @@
     },
     {
       "title": "Hold half in cash",
-      "rationale": "Illustrative smaller position limits loss and upside.",
+      "rationale": "Simulate half the SPY allocation and hold the rest in cash. This limits both loss and upside.",
       "plan": {
         "symbol": "SPY",
         "side": "buy",
-        "amount": "50",
+        "amount": "50.00",
         "mode": "Simulation",
         "entry": {
           "op": "now",
@@ -82,7 +84,7 @@
     },
     {
       "title": "Protect the downside",
-      "rationale": "Stops can gap through the threshold.",
+      "rationale": "Exit the hypothetical SPY trade after a 3% loss signal. Gaps can increase the loss.",
       "plan": {
         "symbol": "SPY",
         "side": "buy",
@@ -107,7 +109,7 @@
     },
     {
       "title": "Watch for weakness",
-      "rationale": "Alert on a 3% intraday drop.",
+      "rationale": "Monitor SPY for a 3% drop from the session open. A daily bar can only confirm the move after the close.",
       "plan": {
         "symbol": "SPY",
         "side": "buy",

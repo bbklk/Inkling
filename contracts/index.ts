@@ -143,3 +143,39 @@ export interface Backtest extends VersionRequest {
 export interface Headline {title:string;source:string;url:string;published_at:UTC;topic:string}
 export interface Post {id:string;creator:string;title:string;thesis?:string;version:number;fee_pct:string;plan:Plan;demo:boolean;created_at:UTC}
 export interface Subscription {post_id:string;strategy_id:string;amount:Money;fee_pct:string;started_at:UTC;mode:'Simulation';activation_required:true}
+
+export interface ComparisonRow {
+  title: string
+  rationale: string
+  strategy_id: string | null
+  version: number | null
+  symbol: string
+  mode: Mode
+  amount: Money
+  side: 'buy' | 'sell'
+  entry: Condition
+  error: string | null
+  trigger_days?: number
+  trade_count?: number
+  total_return_pct?: number
+  max_drawdown_pct?: number
+  sample_size?: number
+  source?: string
+  data_version?: string
+  profit_loss?: Money
+  trading_costs?: Money
+}
+export interface IdeaComparison {
+  request_id: string
+  start: UTC
+  end: UTC
+  days: number
+  rows: ComparisonRow[]
+  analysis: Analysis | null
+  exposure: {
+    basis: string
+    positions: number
+    amount: Money
+    scenarios: {drop_pct: number; loss: Money; half_loss: Money}[]
+  } | null
+}

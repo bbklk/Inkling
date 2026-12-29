@@ -28,3 +28,11 @@ Idea creation, clarification, research, proposals, strategy details, edits, repl
 After changing lenses, use `POST /api/ideas/{id}/research` with `{request_id}` or the existing strategy explanation endpoint to review the same idea. Explicit user choices take precedence over candidate ranking. No profile update triggers a trade.
 
 A switch from Simulation or Watch to Testnet requires a patch that explicitly supplies `symbol`, `side`, `amount` and `entry` alongside the mode, followed by a new replay and confirmation. An unqualified change of mode returns HTTP 422.
+
+## From opinions to alternatives
+
+For each new idea present the `question` and send one answer at a time. A user can preview alternatives before finishing clarification. Treat unanswered fields as proposals. Explicit focus outranks profile preferences.
+
+Use `POST /api/ideas/{id}/comparison` with `{request_id, strategy_ids}` after generating proposals. Pass their IDs in display order. The service checks ownership and parent idea, reads each current version, and compares the same 30 completed UTC days. Match both ID and version before displaying rows. Omitting IDs compares provisional candidates without persisting a strategy. Neither form satisfies the replay requirement for activation.
+
+For each row, check `error` before showing statistics. Percent returns and drawdown use a $10,000 account. A trigger day counts a day meeting the rule. The number of trades counts individual simulated fills, including exits. Watch rows report signal days only. For portfolio concerns display the `exposure.basis` with the scenarios. Signed losses assume the same percentage drop for each holding before costs or protective exits. The separate SPY comparisons are hypothetical.

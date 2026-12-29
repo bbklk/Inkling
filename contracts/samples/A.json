@@ -8,6 +8,8 @@
     "request_id": "example-0",
     "understood": {
       "intent": "Company Opinion",
+      "expression": null,
+      "theme": null,
       "symbol": null,
       "amount": null,
       "drop_pct": null,
@@ -33,15 +35,15 @@
   "proposals": [
     {
       "title": "Valuation watch",
-      "rationale": "No verified direct instrument here. Watch related public companies for context.",
+      "rationale": "Watch AMZN for a 3% decline from its session open. No direct valuation signal is available here.",
       "plan": {
         "symbol": "AMZN",
         "side": "buy",
         "amount": "100",
         "mode": "Watch",
         "entry": {
-          "op": "now",
-          "value": 0,
+          "op": "drop",
+          "value": 3.0,
           "period": 14,
           "children": []
         },
@@ -58,7 +60,7 @@
     },
     {
       "title": "AMZN proxy",
-      "rationale": "Indirect AI exposure. Other businesses and market factors can dominate the result.",
+      "rationale": "A cloud partner may react to changes in AI demand. Retail and unrelated cloud revenue dilute the connection. This proxy cannot isolate Anthropic's valuation.",
       "plan": {
         "symbol": "AMZN",
         "side": "sell",
@@ -83,7 +85,7 @@
     },
     {
       "title": "GOOGL proxy",
-      "rationale": "Indirect AI exposure. Other businesses and market factors can dominate the result.",
+      "rationale": "A competing AI platform could benefit from a rival's setback. A short position could move against this view. This proxy cannot isolate Anthropic's valuation.",
       "plan": {
         "symbol": "GOOGL",
         "side": "sell",
@@ -108,7 +110,7 @@
     },
     {
       "title": "QQQ proxy",
-      "rationale": "Indirect AI exposure. Other businesses and market factors can dominate the result.",
+      "rationale": "A diversified index tests a broader technology selloff. Its many other holdings can dominate returns. This proxy cannot isolate Anthropic's valuation.",
       "plan": {
         "symbol": "QQQ",
         "side": "sell",

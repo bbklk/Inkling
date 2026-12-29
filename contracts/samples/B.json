@@ -8,6 +8,8 @@
     "request_id": "example-1",
     "understood": {
       "intent": "Sector Thesis",
+      "expression": null,
+      "theme": null,
       "symbol": null,
       "amount": null,
       "drop_pct": null,

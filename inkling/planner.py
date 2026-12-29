@@ -8,6 +8,7 @@ from typing import Literal
 
 from pydantic import BaseModel
 
+from . import expressions, themes
 from .personas import assessment, guidance
 from .rules import Asset, Condition, Plan
 
@@ -161,17 +162,21 @@ def analyze(text, profile):
         return re.search(pattern, t)
 
     ticker, side, amount, drop = _terms(t)
+    phrase = expressions.match(t)
+    theme = themes.match(t)
     intent = model.intent if model else "Market Opinion"
     if has("anthropic"):
         intent = "Company Opinion"
-    elif has("biotech|生物科|生物医"):
+    elif has("biotech|bio-tech|生物科|生物医|生技|生物制药"):
         intent = "Sector Thesis"
-    elif has("nervous|anxious|worried|担心|焦虑|紧张"):
-        intent = "Emotional"
-    elif has(
-        "knife|blood|panic|wave|train|sleep well|greedy|抄底|接飞刀|恐慌|血流|浪潮|睡得着"
-    ):
+    elif phrase:
         intent = "Metaphor"
+    elif has(
+        "nervous|anxious|worried|scared|uneasy|afraid|market jitters|担心|焦虑|紧张|不安|怕大盘|怕跌|心慌"
+    ):
+        intent = "Emotional"
+    elif theme:
+        intent = "Macro Thesis" if theme.startswith("rate_") else "Market Opinion"
     elif has("rsi|sma|moving average|均线|成交量"):
         intent = "Quantitative Strategy"
     elif has("portfolio|组合|仓位"):
@@ -184,6 +189,8 @@ def analyze(text, profile):
         intent = "Direct Order"
     return dict(
         intent=intent,
+        expression=phrase if intent == "Metaphor" else None,
+        theme=theme if intent in ("Macro Thesis", "Market Opinion") else None,
         symbol=ticker,
         amount=amount,
         drop_pct=drop,
@@ -260,7 +267,14 @@ def question(u, a):
 
     if u.get("side") == "watch" or any(_watch_only(value) for value in a.values()):
         return None
-    if intent == "Company Opinion":
+    if u.get("theme"):
+        choices = themes.choices(u["theme"])
+        q = ask(
+            "focus",
+            "Which way of testing the thesis makes sense to you?",
+            *(title for title, _, _ in choices),
+        )
+    elif intent == "Company Opinion":
         q = ask(
             "focus",
             "What does overvalued mean to you?",
@@ -284,14 +298,27 @@ def question(u, a):
             "My portfolio",
             "Hypothetical portfolio",
         )
-    elif intent == "Metaphor":
+    elif u.get("expression"):
+        symbol = a.get("symbol") or u["symbol"]
+        variants = expressions.choices(u["expression"], symbol)
         q = ask(
             "focus",
-            "Which signal fits your idea?",
-            "Bounce 3%",
-            "RSI recovery",
-            "Trend and volume",
+            "Which measurable signal best captures your idea?",
+            *(title for title, _, _ in variants),
         )
+        if not q and not symbol:
+            return ask(
+                "symbol",
+                "Where should we test this signal?",
+                "SPY",
+                "QQQ",
+                "ETH",
+                "BTC",
+            )
+        if not q and all(plan.get("mode") == "Watch" for _, _, plan in variants):
+            return None
+        if not q and not u["side"]:
+            q = ask("side", "What should the signal mean?", "Buy", "Sell", "Watch")
     elif not (a.get("symbol") or u["symbol"]):
         q = ask("symbol", "Which asset should we study?", "ETH", "BTC", "SPY", "QQQ")
     elif not u["side"]:
@@ -317,6 +344,18 @@ def question(u, a):
             "UTC open",
             "Instruction price",
         )
+    if (
+        not u["amount"]
+        and not a.get("amount")
+        and intent in ("Emotional", "Portfolio Management")
+    ):
+        return ask(
+            "amount",
+            "How much exposure should the hypothetical SPY comparison use?",
+            "$500",
+            "$1000",
+            "$5000",
+        )
     if not u["amount"] and not a.get("amount"):
         return ask("amount", "How much simulated capital?", "$20", "$50", "$100")
     if not a.get("mode"):
@@ -326,9 +365,20 @@ def question(u, a):
             *(
                 ["Testnet", "Simulation", "Watch"]
                 if (a.get("symbol") or u["symbol"] or "").upper() == "ETH"
+                and not u.get("theme")
                 and (a.get("side") or u["side"])
                 else ["Simulation", "Watch"]
             ),
+        )
+    if (a.get("symbol") or u["symbol"] or "").upper() not in ("ETH", "BTC") or u.get(
+        "theme"
+    ):
+        return ask(
+            "exit",
+            "Which holding limit fits this comparison?",
+            "7 days",
+            "30 days",
+            "30 days with a 3% stop",
         )
     return ask(
         "exit", "When should we exit?", "After 5 minutes", "At a 3% stop or time limit"
@@ -370,6 +420,7 @@ def suggestions(idea):
             raise ValueError("Confirm a pullback threshold before Testnet")
         if drop and a.get("basis") not in ("UTC open", "Instruction price"):
             raise ValueError("Confirm the reference price before Testnet")
+    explicit_symbol = symbol
     symbol = symbol or "SPY"
     basic = dict(
         symbol=symbol.upper(),
@@ -377,7 +428,10 @@ def suggestions(idea):
         amount=amount or "100",
         mode=mode,
         exit_minutes=5
-        if mode == "Testnet" or (symbol in ("ETH", "BTC") and a.get("exit"))
+        if mode == "Testnet"
+        or (symbol in ("ETH", "BTC") and a.get("exit") and not u.get("theme"))
+        else 10080
+        if a.get("exit") == "7 days"
         else 43200,
         stop_pct=3 if "stop" in a.get("exit", "") else None,
     )
@@ -389,22 +443,32 @@ def suggestions(idea):
         plan = Plan.model_validate(basic | params)
         choices.append(dict(title=title, rationale=why, plan=plan.model_dump()))
 
-    if "anthropic" in t:
+    if u.get("theme"):
+        for title, why, overrides in themes.choices(u["theme"]):
+            if side in ("buy", "sell"):
+                overrides["side"] = side
+            add(title, why, **overrides)
+    elif "anthropic" in t:
         add(
             "Valuation watch",
-            "No verified direct instrument here. Watch related public companies for context.",
+            "Watch AMZN for a 3% decline from its session open. No direct valuation signal is available here.",
+            entry=Condition(op="drop", value=3),
             symbol="AMZN",
             mode="Watch",
         )
-        for asset in ["AMZN", "GOOGL", "QQQ"]:
+        for asset, reason in {
+            "AMZN": "A cloud partner may react to changes in AI demand. Retail and unrelated cloud revenue dilute the connection.",
+            "GOOGL": "A competing AI platform could benefit from a rival's setback. A short position could move against this view.",
+            "QQQ": "A diversified index tests a broader technology selloff. Its many other holdings can dominate returns.",
+        }.items():
             add(
                 asset + " proxy",
-                "Indirect AI exposure. Other businesses and market factors can dominate the result.",
+                reason + " This proxy cannot isolate Anthropic's valuation.",
                 symbol=asset,
-                side="sell",
+                side=side if side in ("buy", "sell") else "sell",
                 mode="Simulation",
             )
-    elif re.search("biotech|生物科|生物医", t):
+    elif re.search("biotech|bio-tech|生物科|生物医|生技|生物制药", t):
         add(
             "Broad ETF",
             "Diversified biotechnology exposure with sector risk.",
@@ -428,48 +492,37 @@ def suggestions(idea):
             installments=4,
         )
     elif u["intent"] in ["Emotional", "Portfolio Management"]:
-        add("Keep exposure", "Illustrative broad market exposure.", symbol="SPY")
+        add(
+            "Keep exposure",
+            "Hypothetical exposure to the US broad market through SPY. This comparison leaves existing holdings unchanged.",
+            symbol="SPY",
+        )
         add(
             "Hold half in cash",
-            "Illustrative smaller position limits loss and upside.",
+            "Simulate half the SPY allocation and hold the rest in cash. This limits both loss and upside.",
             symbol="SPY",
-            amount=str(max(1, int(float(basic["amount"]) / 2))),
+            amount=f"{max(1, float(basic['amount']) / 2):.2f}",
         )
         add(
             "Protect the downside",
-            "Stops can gap through the threshold.",
+            "Exit the hypothetical SPY trade after a 3% loss signal. Gaps can increase the loss.",
             symbol="SPY",
             stop_pct=3,
         )
         add(
             "Watch for weakness",
-            "Alert on a 3% intraday drop.",
+            "Monitor SPY for a 3% drop from the session open. A daily bar can only confirm the move after the close.",
             symbol="SPY",
             entry=Condition(op="drop", value=3),
             mode="Watch",
         )
-    elif u["intent"] == "Metaphor":
-        add(
-            "Bounce 3%",
-            "Recover 3% from the trailing low.",
-            entry=Condition(op="bounce", value=3, period=96),
-        )
-        add(
-            "RSI recovery",
-            "Simple RSI crosses up through 30.",
-            entry=Condition(op="rsi_recovery", value=30),
-        )
-        add(
-            "Trend and volume",
-            "Above SMA20 with elevated volume.",
-            entry=Condition(
-                op="all",
-                children=[
-                    Condition(op="above_sma", period=20),
-                    Condition(op="volume", period=20, value=1.5),
-                ],
-            ),
-        )
+    elif u.get("expression") or (u["intent"] == "Metaphor" and expressions.match(t)):
+        for title, why, overrides in expressions.choices(
+            u.get("expression") or expressions.match(t), explicit_symbol
+        ):
+            if not side:
+                overrides["mode"] = "Watch"
+            add(title, why, **overrides)
     elif u["intent"] == "Quantitative Strategy":
         terms = []
         if "rsi" in t:
@@ -490,15 +543,10 @@ def suggestions(idea):
                 entry=Condition(op="all", children=terms),
             )
     if not choices:
-        for pat, ticker in [
-            ("gold|黄金", "GLD"),
-            ("利率|interest rate", "TLT"),
-            ("power|电力", "XLU"),
-            ("chip|半导体", "SMH"),
-            ("ai ", "QQQ"),
-        ]:
-            if re.search(pat, t) and not (a.get("symbol") or u["symbol"]):
-                basic["symbol"] = ticker
+        if not explicit_symbol:
+            raise ValueError("Choose an asset to test this idea")
+        if not side:
+            basic["mode"] = "Watch"
         pct = drop or (5 if waiting else None)
         entry = Condition(op="drop", value=pct) if pct else Condition(op="now")
         if (
@@ -532,6 +580,20 @@ def suggestions(idea):
             and choice["plan"]["exit_minutes"] < 1440
         ):
             choice["plan"]["exit_minutes"] = 43200
-    return sorted(
-        choices, key=lambda x: x["title"].casefold() != a.get("focus", "").casefold()
-    )
+    focus = a.get("focus", "").strip().casefold()
+    if "anthropic" in t:
+        if re.search("sector|整个|行业|板块", focus):
+            focus = "qqq proxy"
+        elif re.search("short-term|short term|短期", focus):
+            focus = "amzn proxy"
+    elif u["intent"] == "Sector Thesis":
+        for pattern, title in [
+            ("分批|定投|weekly", "gradual entry"),
+            ("突破|动量|trend", "momentum"),
+            ("集中|个股|single", "focused growth"),
+            ("分散|行业基金|diversif", "broad etf"),
+        ]:
+            if re.search(pattern, focus):
+                focus = title
+                break
+    return sorted(choices, key=lambda x: x["title"].casefold() != focus)
