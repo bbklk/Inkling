@@ -41,7 +41,13 @@ export function Figure({ ground, at, from, height = 56, look = 'reader', stance 
   const on = useFlags((s) => s.figures)
   const still = useReducedMotion()
   const appearance = typeof look === 'string' ? LOOKS[look] : look
-  const walker = useMemo(() => new Walker({ height, look: appearance, at: from ?? at }), [height, appearance]) // eslint-disable-line react-hooks/exhaustive-deps
+  // A change of clothes or of size keeps the person where they are: they walk on from there.
+  const prior = useRef<Walker | null>(null)
+  const walker = useMemo(() => {
+    const next = new Walker({ height, look: appearance, at: prior.current?.s ?? from ?? at })
+    prior.current = next
+    return next
+  }, [height, appearance]) // eslint-disable-line react-hooks/exhaustive-deps
   const groundRef = useRef(ground)
   groundRef.current = ground
   const arrive = useRef(onArrive)

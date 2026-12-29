@@ -1,10 +1,13 @@
-import { useEffect, useMemo, useRef, useState } from 'react'
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { Link } from 'react-router-dom'
+import { Figure } from '@/components/Figure'
 import { LinePath, useFrame, useLine, usePluck } from '@/components/Line'
 import { useBox } from '@/components/PersonaCurve'
+import { lookOfInvestor } from '@/lib/figure'
+import { useFlags } from '@/lib/flags'
 import { Spring, withLoops, type Pt } from '@/lib/line'
 import { useReducedMotion } from '@/lib/motion'
-import { BEND_NAMES, FIELDS, STRETCH_POINTS, emblemOf, linePoints, type Answers, type Field, type Said } from '@/lib/persona'
+import { BEND_NAMES, FIELDS, STRETCH_POINTS, emblemOf, investorKey, linePoints, type Answers, type Field, type Said } from '@/lib/persona'
 
 /** A box in the window, in CSS pixels. */
 export interface Box { x: number; y: number; w: number; h: number }
@@ -17,6 +20,9 @@ const N = FIELDS.length * STRETCH_POINTS + 1
 const BEND_S = 0.6
 const SOFT = 0.45
 const INK_MS = 700
+/** The person on the line: how tall, and how far they keep from the ends of it. */
+const PERSON = 36
+const PERSON_INSET = 20
 
 /** The points of a line, given in the unit square, placed in a box. */
 export function place(unit: readonly (readonly [number, number])[], box: Box): Pt[] {
@@ -130,6 +136,26 @@ export function LineBand({ username, answers, step, thinking, inking, onInked }:
 
   usePluck(svg, [line], ready && !still && !inking)
 
+  // With the figures preview on, a small person stands on the line where the next answer will
+  // land and walks on with each one; once the reader has finished they wait at the far end.
+  const figures = useFlags((s) => s.figures)
+  const span = Math.max(1, w - 2 * PAD_X)
+  const ground = useCallback((s: number): Pt => {
+    // They stand on the line itself, not on the loops it ties while the server is waited for.
+    const tied = line.gesture
+    line.gesture = null
+    const p = line.at(clamp01(s / span))
+    line.gesture = tied
+    return p
+  }, [line, span])
+  const waiting = thinking || inking
+  // Having walked to the end for these answers they stay there; a changed answer brings them back.
+  const endedFor = useRef<Answers | null>(null)
+  if (waiting) endedFor.current = answers
+  const atEnd = waiting || endedFor.current === answers
+  const standAt = atEnd ? span - PERSON_INSET : Math.max(PERSON_INSET, (index / FIELDS.length) * span)
+  const look = lookOfInvestor(investorKey(answers.investor))
+
   useEffect(() => {
     line.gesture = thinking && !inking
       ? (points, time) => withLoops(points, { at: ((time * 0.42) % 1.3) - 0.15, count: 3, radius: Math.min(13, h * 0.13), spread: 0.13, density: 2 })
@@ -141,10 +167,13 @@ export function LineBand({ username, answers, step, thinking, inking, onInked }:
 
   // Ink holds: once the reader has finished, the pencil underneath stops moving and ink is drawn over it.
   const [inkD, setInkD] = useState('')
+  // The line leaves for the card once the ink has run, and the person does not stay behind on nothing.
+  const [lifted, setLifted] = useState(false)
   const done = useRef(false)
   const finish = () => {
     if (done.current) return
     done.current = true
+    setLifted(true)
     const r = plot.current?.getBoundingClientRect()
     onInked(r ? { x: r.left + PAD_X, y: r.top + PAD_Y, w: r.width - 2 * PAD_X, h: r.height - 2 * PAD_Y } : { x: 0, y: 0, w: 0, h: 0 })
   }
@@ -175,6 +204,7 @@ export function LineBand({ username, answers, step, thinking, inking, onInked }:
           <LinePath line={line} ink="rule" />
           {inking && inkD && <path className="onb-band-ink" d={inkD} pathLength={1} style={{ animationDuration: `${INK_MS}ms` }} onAnimationEnd={finish} />}
           <circle ref={tip} className="onb-band-tip" r={4.5} data-hidden={inking || undefined} />
+          {figures && !lifted && <Figure ground={ground} at={standAt} height={PERSON} look={look} stance={thinking ? 'wait' : inking ? 'read' : 'stand'} gaze={1} leap={9} alive />}
         </svg>
       )}
     </div>

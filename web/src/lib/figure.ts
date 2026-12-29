@@ -45,6 +45,14 @@ export const LOOKS = {
 
 export type LookName = keyof typeof LOOKS
 
+/** The look that goes with each investor's method, by the short key the pages use for the investor. */
+const LOOK_OF_INVESTOR: Record<string, LookName> = {
+  buffett: 'owner', munger: 'skeptic', dalio: 'architect', soros: 'contrarian', lynch: 'explorer', simons: 'hunter', wood: 'futurist',
+}
+
+/** How the person is dressed for a chosen investor; with none chosen, or one of the reader's own, as the reader. */
+export const lookOfInvestor = (key: string | null | undefined): LookName => (key && LOOK_OF_INVESTOR[key]) || 'reader'
+
 /** Proportions as parts of the whole height, for an adult of about seven and a half heads. */
 const P = {
   head: 0.062, // radius

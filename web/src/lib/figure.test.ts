@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { LOOKS, Walker, figurePaths, footfall, groundFrom, pose, reach, type FigureState, type Ground } from './figure'
+import { lookOfInvestor, LOOKS, Walker, figurePaths, footfall, groundFrom, pose, reach, type FigureState, type Ground } from './figure'
 import type { Pt } from './line'
 
 const walking: FigureState = { s: 0, height: 60, gait: 1, facing: 1, phase: 0, time: 0, look: 0, read: 0, wait: 0, agree: 0, gaze: 1 }
@@ -232,5 +232,18 @@ describe('groundFrom', () => {
     expect(ground(100)).toEqual([80, 40])
     expect(ground(160)[0]).toBeCloseTo(140, 5)
     expect(ground(-5)[0]).toBeCloseTo(-3, 5)
+  })
+})
+
+describe('lookOfInvestor', () => {
+  it('dresses the person for each listed investor and as the reader otherwise', () => {
+    const keys = ['buffett', 'munger', 'dalio', 'soros', 'lynch', 'simons', 'wood']
+    const looks = keys.map(lookOfInvestor)
+    expect(new Set(looks).size).toBe(keys.length)
+    for (const look of looks) expect(Object.hasOwn(LOOKS, look)).toBe(true)
+    expect(looks).not.toContain('reader')
+    expect(lookOfInvestor('simons')).toBe('hunter')
+    expect(lookOfInvestor(null)).toBe('reader')
+    expect(lookOfInvestor('custom')).toBe('reader')
   })
 })
