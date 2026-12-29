@@ -718,6 +718,21 @@ export function revealInPlace(el: HTMLElement): void {
       const spare = live ? live.getBoundingClientRect().top - pinned : Infinity
       const by = least <= spare ? Math.min(least + 16, spare) : least
       box.scrollTop += Math.max(0, Math.min(by, top - pinned))
+      // What stands above the receipt can still change height once the fill is told (the state's words, the
+      // line's captions). When it has, the live line is uncovered again as far as the receipt leaves room,
+      // unless the reader has moved the place themselves in the meantime.
+      let left = box.scrollTop
+      const uncover = () => {
+        if (!el.isConnected || Math.abs(box.scrollTop - left) > 1) return
+        const line = box.querySelector<HTMLElement>('.exec-live')
+        const head = box.querySelector<HTMLElement>('.exec-state')
+        if (!line || !head || getComputedStyle(head).position !== 'sticky') return
+        const covered = head.getBoundingClientRect().bottom - line.getBoundingClientRect().top
+        const rest = el.getBoundingClientRect().bottom - new DOMMatrixReadOnly(getComputedStyle(el).transform).m42
+        const room = box.getBoundingClientRect().bottom - 4 - rest
+        if (covered > 0 && room > 0) { box.scrollTop -= Math.min(covered, room); left = box.scrollTop }
+      }
+      for (const ms of [320, 900]) setTimeout(uncover, ms)
     } else if (top < pinned) box.scrollTop -= pinned - top + 12
     return
   }
