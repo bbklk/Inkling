@@ -1,10 +1,10 @@
 """First schema. Immutable strategy snapshots and per-owner JSON documents."""
 
 from sqlalchemy import (
+    JSON,
     Column,
     ForeignKey,
     Integer,
-    JSON,
     MetaData,
     String,
     Table,

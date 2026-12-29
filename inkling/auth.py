@@ -4,6 +4,7 @@ import os
 import secrets
 import unicodedata
 from typing import Annotated
+
 from argon2 import PasswordHasher
 from argon2.exceptions import VerifyMismatchError
 from fastapi import APIRouter, Depends, HTTPException, Request, Response, WebSocket
@@ -11,9 +12,10 @@ from pydantic import BaseModel, Field, SecretStr
 from sqlalchemy import select
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
-from .db import transaction, uid, engine, get, put, record, rows, activity
-from .schema1 import users, sessions
+
+from .db import activity, engine, get, put, record, rows, transaction, uid
 from .market import now
+from .schema1 import sessions, users
 
 router = APIRouter()
 DB = Annotated[Session, Depends(transaction, scope="function")]

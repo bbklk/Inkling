@@ -1,17 +1,19 @@
-from decimal import Decimal as D
 import re
+from decimal import Decimal as D
+
 from fastapi import APIRouter, HTTPException
 from pydantic import BaseModel, Field, ValidationError
 from sqlalchemy import select
+
 from . import venue
 from .auth import DB, User
 from .db import get, put, record, rows, uid
-from .schema1 import users
-from .history import replay, MarketDataProvider, DAY, CRYPTO
-from .market import now, info
-from .planner import analyze, question, suggestions, SKILLS
+from .history import CRYPTO, DAY, MarketDataProvider, replay
+from .market import info, now
+from .planner import SKILLS, analyze, question, suggestions
 from .research import brief
 from .rules import Plan, Spec
+from .schema1 import users
 
 router = APIRouter(prefix="/api")
 
@@ -328,6 +330,11 @@ def activate(id: str, body: Activation, user: User, db: DB):
     ) > now():
         raise HTTPException(409, "Cooldown active")
     if p.mode == "Testnet":
+        if p.entry.op == "now" and now() - s["created_at"] > 900:
+            raise HTTPException(
+                409,
+                "Immediate order proposal expired. Refresh the version and review it again.",
+            )
         check = venue.status(p.side, p.amount)
         if not check["ready"]:
             raise HTTPException(409, dict(execution_readiness=check))

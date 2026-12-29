@@ -1,18 +1,21 @@
 """Serial consumer. Commit the client ID before transmission. Never resubmit unknown orders."""
 
-from decimal import Decimal as D, ROUND_DOWN
-from functools import lru_cache
 import logging
 import os
 import time
+from decimal import ROUND_DOWN
+from decimal import Decimal as D
+from functools import lru_cache
+
 from sqlalchemy import select, text
 from sqlalchemy.orm import Session
+
 from . import venue
 from .db import engine, get, put, record, uid
-from .schema1 import tables
-from .history import MarketDataProvider, CRYPTO, DAY
+from .history import CRYPTO, DAY, MarketDataProvider
 from .market import candles, info, now
 from .rules import Plan, matches
+from .schema1 import tables
 
 
 @lru_cache(maxsize=32)
@@ -195,6 +198,14 @@ def process(db, s):
         transition(db, s, "EXPIRED")
         return
     halted = os.getenv("PAUSE_NEW") == "1" or os.getenv("EMERGENCY_CLOSE") == "1"
+    if (
+        not holding
+        and p.mode == "Testnet"
+        and p.entry.op == "now"
+        and now() - s["confirmation"]["confirmed_at"] > 60
+    ):
+        transition(db, s, "EXPIRED", reason="Immediate order window elapsed")
+        return
     if halted and not holding:
         return
     px, bars, opening, stamp = feed(p.symbol, now() // 5)
@@ -204,6 +215,11 @@ def process(db, s):
     s["last_check"] = dict(
         time=now(), price=str(px), market_time=stamp, reference=str(base)
     )
+    if p.entry.op == "drop":
+        target = base * (1 - D(str(p.entry.value)) / 100)
+        s["last_check"].update(
+            target=str(target), distance_pct=round(float((px / target - 1) * 100), 5)
+        )
     close = False
     reason = p.entry.op
     if holding:

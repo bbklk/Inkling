@@ -2,8 +2,9 @@
 
 from decimal import Decimal
 from typing import Literal
-from pydantic import BaseModel, Field, model_validator
+
 import numpy as np
+from pydantic import BaseModel, Field, model_validator
 
 Asset = Literal[
     "ETH",

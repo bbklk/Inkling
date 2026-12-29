@@ -1,2 +1,48 @@
 # Inkling
-Inkling: from feeling to trading 
+
+Explore a market idea, edit a rule, replay the last 30 completed UTC days and decide whether to run it. The browser, API and worker share a single versioned plan. All funds are simulated or Hyperliquid **testnet** funds.
+
+## Start from a fresh clone
+
+Install Docker with Compose v2 and allow outbound HTTPS for public market data. In a new shell run
+
+```sh
+git clone https://github.com/bbklk/Inkling.git
+cd Inkling
+export DB_PASSWORD="$(openssl rand -hex 24)"
+export RELEASE="$(git rev-parse HEAD)"
+docker compose up --build --wait
+curl -fsS http://localhost:18481/api/health
+```
+
+Open **http://localhost:18481** in a modern browser. Use localhost for the secure development cookie. Keep DB_PASSWORD stable for the life of the database volume. Save it in a private environment file outside this checkout for subsequent starts. To stop, run `docker compose down`. This preserves the database. Use a different Compose project and port for an isolated installation. The gateway listens on loopback. For remote access, terminate TLS at a trusted proxy, preserve Host, allow WebSocket upgrades and set PUBLIC_ORIGIN to the exact HTTPS origin without a trailing slash.
+
+1. Register as Alex with a new password. Try “Buy $20 of ETH now” or “If ETH drops 3% today, buy $100 of it.”
+2. Choose the reference price if prompted, **Simulation** and a timed exit. Inspect the proposal and save an amount change.
+3. Replay 30 days. Check the assumptions, mode, trigger and exit. Confirm the displayed version. The worker runs independently of the browser.
+4. Refresh after several seconds. Ask why, inspect the order and close an open position. Log out and sign back in to restore your notebook. Use another browser profile for Sam.
+
+The bundled browser focuses on this path. The broader research, profile and community endpoints are documented in [contracts](contracts/README.md). Send same-origin JSON with a session cookie and X-CSRF-Token. The preview has a dated fallback. Missing history blocks replay.
+
+## Configuration and boundaries
+
+- Rules work without a model. Set MODEL_API_KEY, MODEL_BASE_URL and MODEL_ID on the API for an OpenAI-compatible Chat Completions endpoint with structured output. The model only proposes an interpretation. The response marks whether the model or rules produced it.
+- Public crypto data comes from [Hyperliquid Testnet](https://hyperliquid.gitbook.io/hyperliquid-docs/for-developers/api/info-endpoint). Equity replays use daily public OHLCV from Yahoo Finance or an optional read-only Qlib directory set via QLIB_ROOT. Public feed metadata links to publishers through Google News or the Federal Reserve. Data rights and availability vary by provider.
+- Only an isolated testnet worker can sign. Leave INKLING_SIGNER unset for ordinary use. For an authorized demo set it to demo, with HL_ACCOUNT_ADDRESS, HL_API_WALLET_ADDRESS and HL_API_PRIVATE_KEY for a dedicated delegated testnet wallet. Never supply a master key. Keep credentials out of Git. The account must be unified, ETH leverage must already be 1× and the account must be free of conflicting positions and orders. Only ETH is enabled for testnet execution. The worker uses the [official SDK](https://github.com/hyperliquid-dex/hyperliquid-python-sdk) and bounded IOC orders.
+- Set PAUSE_NEW=1 and recreate the worker to stop entries while maintaining exits. EMERGENCY_CLOSE=1 also requests exits for tracked positions. Investigate unknown orders by client ID before making changes. Never run parallel signers against one wallet.
+- Simulated fills use the latest available mid or dated equity close with estimated costs. A simulation account starts with $10,000. The shared testnet ledger tracks each user's trade cash flows, not wallet balances. Following is simulated. Fee estimates never transfer funds.
+
+## Development
+
+Python 3.11 and uv are sufficient for tests. The test suite uses a disposable SQLite database and fixture quotes.
+
+```sh
+uv sync --frozen --python 3.11
+uv run --frozen pytest -q
+```
+
+For local API development, set DATABASE_URL to a dedicated PostgreSQL database using the postgresql+psycopg scheme and REDIS_URL to a dedicated Redis instance. Run `uv run alembic upgrade head`, `uv run uvicorn inkling.api:app` and in a second terminal `uv run python -m inkling.worker`. The gateway serves the browser and proxies /api and /events.
+
+## Reading a replay
+
+The chart starts with $10,000. The passive benchmark invests the same dollar budget. A daily trigger count is a separate diagnostic from a single hypothetical authorization. Signals inspect completed bars and fill at the following open. A five-minute hold rounds up to one 15-minute crypto bar. Fees and slippage are estimates. Funding, dividends, borrow costs and intrabar ordering are omitted. A short, selected window cannot establish an investment edge. No strategy is optimized on its displayed replay.

@@ -1,10 +1,13 @@
 import os
 import uuid
+
 from fastapi import HTTPException
 from sqlalchemy import create_engine, select
 from sqlalchemy.orm import Session
-from .schema1 import events, metadata as metadata, tables
+
 from .market import now
+from .schema1 import events, tables
+from .schema1 import metadata as metadata
 
 engine = create_engine(
     os.getenv("DATABASE_URL", "sqlite:///inkling.db"), pool_pre_ping=True

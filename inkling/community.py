@@ -1,16 +1,19 @@
-from decimal import Decimal as D, ROUND_HALF_UP
+from decimal import ROUND_HALF_UP
+from decimal import Decimal as D
 from functools import lru_cache
+
 from fastapi import APIRouter, HTTPException
 from pydantic import Field
 from sqlalchemy import select
-from .auth import User, DB
-from .db import uid, put, get, rows, record
-from .schema1 import users, tables
-from .market import now
+
+from .auth import DB, User
+from .db import get, put, record, rows, uid
 from .history import DAY, replay
-from .rules import Plan
-from .strategies import Revision, RequestId, current, lock_user, save
+from .market import now
 from .research import brief
+from .rules import Plan
+from .schema1 import tables, users
+from .strategies import RequestId, Revision, current, lock_user, save
 
 router = APIRouter(prefix="/api")
 

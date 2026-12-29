@@ -1,10 +1,13 @@
 """Only the demo worker has credentials. No alternative trading host."""
 
-from decimal import Decimal as D, ROUND_DOWN
 import json
 import os
+from decimal import ROUND_DOWN
+from decimal import Decimal as D
+
 import redis
-from .market import TESTNET, now, info
+
+from .market import TESTNET, info, now
 
 
 def readiness(code="CONFIG_PENDING", leverage=None):

@@ -1,10 +1,12 @@
 """Only fetch public feed metadata. Neither private notes nor ideas leave the server for search."""
 
+import xml.etree.ElementTree as ET
 from concurrent.futures import ThreadPoolExecutor
 from email.utils import parsedate_to_datetime
 from functools import lru_cache
-import xml.etree.ElementTree as ET
+
 import httpx
+
 from .market import now
 
 

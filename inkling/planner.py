@@ -4,9 +4,10 @@ import json
 import os
 import re
 from typing import Literal
+
 from pydantic import BaseModel
+
 from .rules import Asset, Condition, Plan
-from .market import now
 
 SKILLS = {
     "Warren Buffett": (
@@ -88,9 +89,21 @@ class Interpretation(BaseModel, extra="forbid"):
     drop_pct: float | None
 
 
+def model_budget():
+    if not os.getenv("REDIS_URL"):
+        return True
+    from .market import now
+    from .venue import cache
+
+    key = "inkling:inference:" + str(now() // 86400)
+    with cache().pipeline() as pipeline:
+        count, _ = pipeline.incr(key).expire(key, 2 * 86400).execute()
+    return count <= int(os.getenv("MODEL_DAILY_LIMIT", "250"))
+
+
 def interpret(text, profile):
     key = os.getenv("MODEL_API_KEY") or os.getenv("OPENAI_API_KEY")
-    if not key:
+    if not key or not model_budget():
         return None
     from agno.agent import Agent
     from agno.models.openai import OpenAIChat
@@ -101,6 +114,7 @@ def interpret(text, profile):
         base_url=os.getenv("MODEL_BASE_URL"),
         timeout=12,
         max_retries=0,
+        max_completion_tokens=800,
         store=False,
     )
     agent = Agent(
@@ -132,7 +146,7 @@ def analyze(text, profile):
     ticker = next(
         (a for a in Asset.__args__ if re.search(r"\b" + a + r"\b", text.upper())), None
     )
-    if has("以太|ethereum|eth"):
+    if has(r"以太|ethereum|(?<![a-z])eth(?![a-z])"):
         ticker = "ETH"
     if has("比特币|bitcoin"):
         ticker = "BTC"
@@ -165,7 +179,13 @@ def analyze(text, profile):
     return dict(
         intent=intent,
         symbol=ticker or (model.symbol if model else None),
-        amount=amt[1] if amt else None,
+        amount=amt[1]
+        if amt
+        else (
+            str(model.amount_usd)
+            if model and model.amount_usd and model.amount_usd > 0
+            else None
+        ),
         drop_pct=float(pct[1]) if pct and has("drop|falls|跌|回落|pullback") else None,
         side=side or (model.direction if model else None),
         today=bool(has("today|今天|今日")),
@@ -265,7 +285,9 @@ def suggestions(idea):
         side="sell" if side.lower() == "sell" else "buy",
         amount=re.sub(r"[^0-9.]", "", amount),
         mode="Watch" if side.lower() == "watch" else mode,
-        exit_minutes=5 if mode == "Testnet" or a.get("exit") else 43200,
+        exit_minutes=5
+        if mode == "Testnet" or (symbol in ("ETH", "BTC") and a.get("exit"))
+        else 43200,
         stop_pct=3 if "stop" in a.get("exit", "") else None,
     )
     choices = []
@@ -406,4 +428,12 @@ def suggestions(idea):
             if u["today"]
             else None,
         )
-    return sorted(choices, key=lambda x: x["title"] != a.get("focus"))
+    for choice in choices:
+        if (
+            choice["plan"]["symbol"] not in ("ETH", "BTC")
+            and choice["plan"]["exit_minutes"] < 1440
+        ):
+            choice["plan"]["exit_minutes"] = 43200
+    return sorted(
+        choices, key=lambda x: x["title"].casefold() != a.get("focus", "").casefold()
+    )

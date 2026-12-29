@@ -1,18 +1,20 @@
 """Completed UTC days, prior bars for warmup, next-open execution."""
 
-from datetime import datetime, UTC
+import hashlib
+import os
+from datetime import UTC, datetime
+from decimal import ROUND_DOWN, Decimal
 from functools import lru_cache
 from pathlib import Path
 from zoneinfo import ZoneInfo
-from decimal import Decimal, ROUND_DOWN
-import hashlib
-import os
+
+import httpx
 import numpy as np
 import polars as pl
-import httpx
 from fastapi import HTTPException
+
 from .market import Bar, candles, now
-from .rules import Plan, matches, enough
+from .rules import Plan, enough, matches
 
 DAY = 86400
 CRYPTO = {"ETH", "BTC"}

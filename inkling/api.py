@@ -1,8 +1,13 @@
 import os
 
-from fastapi import FastAPI
+from fastapi import FastAPI, Request
+from fastapi.exceptions import RequestValidationError
+from fastapi.responses import JSONResponse
 
+from .auth import origin_ok, router
+from .community import router as community
 from .market import Preview, now, preview
+from .strategies import router as strategies
 
 app = FastAPI(title="Inkling", version="0.4.0")
 
@@ -22,12 +27,6 @@ def get_preview() -> Preview:
     return preview(now() // 10)
 
 
-from fastapi import Request
-from fastapi.responses import JSONResponse
-from fastapi.exceptions import RequestValidationError
-from .auth import router, origin_ok
-
-
 @app.exception_handler(RequestValidationError)
 async def validation_error(req, exc):
     return JSONResponse(
@@ -45,9 +44,7 @@ async def guard(req: Request, call_next):
 
 
 app.include_router(router)
-from .strategies import router as strategies
 
 app.include_router(strategies)
-from .community import router as community
 
 app.include_router(community)
