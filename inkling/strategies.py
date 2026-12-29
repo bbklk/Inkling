@@ -6,7 +6,7 @@ from fastapi import APIRouter, HTTPException
 from pydantic import BaseModel, ConfigDict, Field, ValidationError
 from sqlalchemy import select
 
-from . import challenge, edits, intent_guard, portfolio_context, venue
+from . import challenge, drafts, edits, intent_guard, portfolio_context, venue
 from .account_contracts import ReplayInterpretation
 from .auth import DB, User
 from .db import get, put, record, rows, uid
@@ -16,7 +16,7 @@ from .personas import SKILLS, assessment, rank
 from .planner import analyze, guided_review, question, suggestions
 from .research import brief
 from .rules import Asset, Plan, Spec
-from .schema1 import events, tables, users
+from .schema1 import tables, users
 from .strategy_contracts import schemas
 
 router = APIRouter(prefix="/api")
@@ -31,7 +31,11 @@ class Input(RequestId):
     text: str = Field(min_length=1, max_length=1500)
 
 
-class Answer(RequestId):
+class IdeaWrite(RequestId):
+    expected_revision: int | None = Field(default=None, ge=0)
+
+
+class Answer(IdeaWrite):
     field: str
     answer: str = Field(min_length=1, max_length=200)
 
@@ -129,30 +133,56 @@ def investors() -> list[InvestorOverview]:
 
 @router.post("/ideas", responses={200: {"model": schemas["/ideas"]}})
 def ideas(body: Input, user: User, db: DB):
-    profile = get(db, "investor_profiles", user, "profile", {})
-    u = analyze(body.text, profile)
-    idea = dict(
-        idea_id=uid(),
-        request_id=body.request_id,
-        text=body.text,
-        created_at=now(),
-        intent=u["intent"],
-        understood=u,
-        answers={"mode": u["mode"]} if u.get("mode") else {},
-        question=question(u, {}),
-    )
-    if u["symbol"] in CRYPTO:
-        try:
-            idea["quote"] = info("allMids")[u["symbol"]]
-        except Exception:
-            idea["quote"] = None
-    idea["analysis"] = guided_review(profile, idea=idea)
-    return put(db, "ideas", user, idea["idea_id"], idea, create=True)
+    key = "create:" + body.request_id
+    payload = body.model_dump()
+    lock_user(db, user)
+    profile = preferences(db, user)
+    created = now()
+    cached, token = drafts.claim(db, user, key, payload, created)
+    if cached is not None:
+        return cached
+    try:
+        u = analyze(body.text, profile)
+        answers = {"mode": u["mode"]} if u.get("mode") else {}
+        idea = dict(
+            idea_id=uid(),
+            request_id=body.request_id,
+            text=body.text,
+            created_at=created,
+            intent=u["intent"],
+            understood=u,
+            answers=answers,
+            question=question(u, answers),
+            idea_revision=0,
+            steps=[],
+        )
+        if u["symbol"] in CRYPTO:
+            try:
+                raw = info("allMids")[u["symbol"]]
+                price = D(str(raw))
+                if not price.is_finite() or price <= 0:
+                    raise ValueError("Invalid mid")
+                idea.update(
+                    quote=str(raw),
+                    quote_time=now(),
+                    quote_symbol=u["symbol"],
+                    quote_source="Hyperliquid Testnet allMids",
+                )
+            except Exception:
+                idea["quote"] = None
+        idea["analysis"] = guided_review(profile, idea=idea)
+        drafts.complete(db, user, key, payload, token, idea)
+        return put(db, "ideas", user, idea["idea_id"], idea, create=True)
+    except Exception:
+        db.rollback()
+        drafts.complete(db, user, key, payload, token)
+        raise
 
 
 @router.get("/ideas/{id}", responses={200: {"model": schemas["/ideas/{id}"]}})
 def open_idea(id: str, user: User, db: DB):
     idea = portfolio_context.refresh(db, user, get(db, "ideas", user, id))
+    drafts.restore(idea)
     table = tables["strategies"]
     plans = list(
         db.scalars(
@@ -210,7 +240,7 @@ def checked_answer(idea, field, value):
         match = re.fullmatch(
             r"(?:(?:[$]|usd)\s*)?([1-9]\d{0,3}(?:\.\d{1,2})?)\s*(?:美元|usd|刀)?",
             value,
-            re.I,
+            re.IGNORECASE,
         )
         if not match:
             raise HTTPException(422, "Specify one positive dollar amount up to 9999.99")
@@ -229,7 +259,11 @@ def checked_answer(idea, field, value):
     if (
         field == "basis"
         and value == "Instruction price"
-        and (not idea.get("quote") or symbol != u.get("symbol"))
+        and (
+            not idea.get("quote")
+            or not idea.get("quote_time")
+            or symbol != idea.get("quote_symbol")
+        )
     ):
         raise HTTPException(
             422,
@@ -267,7 +301,14 @@ def checked_answer(idea, field, value):
     "/ideas/{id}/answers", responses={200: {"model": schemas["/ideas/{id}/answers"]}}
 )
 def answer(id: str, body: Answer, user: User, db: DB):
+    payload = body.model_dump()
+    key = f"answer:{id}:{body.request_id}"
+    lock_user(db, user)
     idea = get(db, "ideas", user, id, lock=True)
+    previous = drafts.lookup(db, user, key, payload)
+    if previous:
+        return previous["result"]
+    drafts.expect(idea, body.expected_revision)
     if body.field not in (
         "focus",
         "basis",
@@ -283,26 +324,35 @@ def answer(id: str, body: Answer, user: User, db: DB):
         "timing",
     ):
         raise HTTPException(422, "Unknown field")
-    body.answer = checked_answer(idea, body.field, body.answer)
-    if body.field == "symbol":
-        prev = idea["answers"].get("symbol") or idea["understood"].get("symbol")
-        if (prev in CRYPTO) != (body.answer in CRYPTO):
-            idea["answers"].pop("exit", None)
-        if body.answer != idea["understood"].get("symbol"):
-            idea["answers"].pop("basis", None)
-    if body.field == "side" and body.answer != "Wait for a pullback":
-        idea["answers"].pop("entry", None)
-        if not idea["understood"].get("drop_pct"):
-            idea["answers"].pop("basis", None)
-    idea["answers"][body.field] = body.answer
+    value = checked_answer(idea, body.field, body.answer)
+    drafts.advance(idea, body.field, value, CRYPTO)
     idea.update(
         question=question(idea["understood"], idea["answers"]),
         request_id=body.request_id,
     )
     portfolio_context.refresh(db, user, idea)
-    put(db, "clarifications", user, id + ":" + body.field, body.model_dump())
-    idea["analysis"] = guided_review(preferences(db, user), idea=idea)
-    return put(db, "ideas", user, id, idea)
+    profile = preferences(db, user)
+    idea["analysis"] = assessment(profile, idea=idea)
+    put(db, "clarifications", user, id + ":" + body.field, payload | {"answer": value})
+    put(db, "ideas", user, id, idea)
+    drafts.remember(db, user, key, payload, idea)
+    db.commit()
+    # Optional model enrichment cannot delay another answer or overwrite a newer revision.
+    if idea["analysis"]:
+        try:
+            review = guided_review(profile, idea=idea)
+        except TimeoutError:
+            return idea
+        if review and review.get("source") == "Agno":
+            latest = get(db, "ideas", user, id, lock=True)
+            if (
+                latest["idea_revision"] == idea["idea_revision"]
+                and preferences(db, user) == profile
+            ):
+                idea["analysis"] = review
+                put(db, "ideas", user, id, idea)
+                drafts.remember(db, user, key, payload, idea)
+    return idea
 
 
 def options(idea, profile):
@@ -524,11 +574,12 @@ def save(
         if (
             not idea
             or not idea.get("quote")
-            or idea["understood"]["symbol"] != plan.symbol
+            or not idea.get("quote_time")
+            or idea.get("quote_symbol") != plan.symbol
         ):
             raise HTTPException(422, "Missing instruction snapshot. Submit a new idea.")
         plan.reference = idea["quote"]
-        plan.reference_time = idea["created_at"]
+        plan.reference_time = idea["quote_time"]
     spec = Spec(
         strategy_id=id,
         user_id=user,
@@ -546,8 +597,15 @@ def save(
         ],
         created_at=now(),
     ).model_dump()
+    if idea is not None:
+        spec["idea_revision"] = idea.get("idea_revision", 0)
     if provenance:
-        for field in ("source_post_id", "source_demo", "source_creator"):
+        for field in (
+            "source_post_id",
+            "source_demo",
+            "source_creator",
+            "idea_revision",
+        ):
             if field in provenance:
                 spec[field] = provenance[field]
     if plan.mode == "Testnet":
@@ -570,51 +628,57 @@ def present(s, request_id):
     "/ideas/{id}/strategies",
     responses={200: {"model": schemas["/ideas/{id}/strategies"]}},
 )
-def generate(id: str, body: RequestId, user: User, db: DB):
+def generate(id: str, body: IdeaWrite, user: User, db: DB):
+    lock_user(db, user)
     idea = get(db, "ideas", user, id, lock=True)
     profile = preferences(db, user)
     key = f"proposals:{id}:{body.request_id}"
     prior = get(db, "agent_messages", user, key, None)
-    inputs = dict(
-        answers=idea["answers"],
-        investor=profile.get("investor"),
-        philosophy=profile.get("philosophy")
-        if profile.get("investor") == "Custom"
-        else None,
-    )
-    if prior and prior["inputs"] == inputs:
-        result = [
-            present(get(db, "strategies", user, sid), body.request_id)
-            for sid in prior["ids"]
-        ]
+    payload = body.model_dump()
+    if prior and "payload" in prior:
+        if payload != prior["payload"]:
+            raise HTTPException(409, "Request ID already used with different input")
+        result = prior["result"]
+    else:
+        drafts.expect(idea, body.expected_revision)
+        if prior:
+            # Legacy generation receipts contain only IDs. Creation always wrote version 1.
+            result = [
+                get(db, "strategy_versions", user, f"{sid}:1") | {"status": "READY"}
+                for sid in prior["ids"]
+            ]
+        else:
+            result = [
+                save(
+                    db,
+                    user,
+                    idea["text"],
+                    o["title"],
+                    o["rationale"],
+                    Plan(**o["plan"]),
+                    idea=idea,
+                )
+                for o in options(idea, profile)
+            ]
         for item in result:
             item["analysis"] = assessment(profile, strategy=item)
-        return dict(request_id=body.request_id, strategies=result)
-    result = [
-        present(
-            save(
-                db,
-                user,
-                idea["text"],
-                o["title"],
-                o["rationale"],
-                Plan(**o["plan"]),
-                idea=idea,
+        put(
+            db,
+            "agent_messages",
+            user,
+            key,
+            dict(
+                payload=payload,
+                result=result,
+                idea_revision=idea["idea_revision"],
+                inputs=dict(answers=idea["answers"], investor=profile.get("investor")),
             ),
-            body.request_id,
         )
-        for o in options(idea, profile)
-    ]
-    put(
-        db,
-        "agent_messages",
-        user,
-        key,
-        dict(inputs=inputs, ids=[s["strategy_id"] for s in result]),
+    db.commit()
+    return dict(
+        request_id=body.request_id,
+        strategies=[present(item, body.request_id) for item in result],
     )
-    for item in result:
-        item["analysis"] = assessment(profile, strategy=item)
-    return dict(request_id=body.request_id, strategies=result)
 
 
 @router.get("/strategies/{id}", responses={200: {"model": schemas["/strategies/{id}"]}})
@@ -646,6 +710,41 @@ def details(id: str, user: User, db: DB):
     responses={200: {"model": schemas["/strategies/{id}/versions"]}},
 )
 def edit(id: str, body: Edit, user: User, db: DB):
+    key = f"edit:{id}:{body.request_id}"
+    payload = body.model_dump()
+    lock_user(db, user)
+    cached = drafts.lookup(db, user, key, payload)
+    if cached and "result" in cached:
+        replay = cached["result"].copy()
+        replay["execution_readiness"] = present(
+            get(db, "strategy_versions", user, f"{id}:{replay['version']}"),
+            body.request_id,
+        )["execution_readiness"]
+        return replay
+    current(db, user, id, body, lock=False)
+    _, token = drafts.claim(db, user, key, payload, now())
+    try:
+        result = apply_edit(id, body, user, db)
+        drafts.complete(db, user, key, payload, token, result)
+        return result
+    except Exception:
+        db.rollback()
+        drafts.complete(db, user, key, payload, token)
+        raise
+
+
+def check_origin_revision(db, user, s):
+    if (
+        s.get("idea_id")
+        and s.get("idea_revision") is not None
+        and not s.get("confirmation")
+    ):
+        idea = get(db, "ideas", user, s["idea_id"])
+        if idea.get("idea_revision", 0) != s["idea_revision"]:
+            raise HTTPException(409, "The idea changed. Generate a new proposal.")
+
+
+def apply_edit(id, body, user, db):
     # Never hold a strategy lock while waiting for model inference.
     s = current(db, user, id, body, lock=False)
     position = get(db, "positions", user, id, None)
@@ -653,6 +752,8 @@ def edit(id: str, body: Edit, user: User, db: DB):
         raise HTTPException(
             409, "Pause and close or cancel before replacing a running version"
         )
+    check_origin_revision(db, user, s)
+    db.commit()
     orig = s["plan"]
     p = orig.copy()
     if body.restore_version is not None and (
@@ -722,6 +823,10 @@ def edit(id: str, body: Edit, user: User, db: DB):
         raise HTTPException(
             422, "Daily history needs a holding period of at least one day"
         )
+    if orig["mode"] == "Watch" and plan.mode != "Watch" and s.get("idea_id"):
+        origin = get(db, "ideas", user, s["idea_id"])
+        if origin.get("understood", {}).get("mode") == "Watch":
+            raise HTTPException(422, "This idea explicitly requires Watch")
     if plan.mode == "Testnet" and intent_guard.simulation_only(s["original_idea"]):
         raise HTTPException(422, "This idea explicitly requires simulation")
     if plan.mode == "Testnet" and (
@@ -736,7 +841,9 @@ def edit(id: str, body: Edit, user: User, db: DB):
             422,
             "No change recognized. Try double, safer, opposite, Friday or a stop loss.",
         )
+    lock_user(db, user)
     latest = current(db, user, id, body)
+    check_origin_revision(db, user, latest)
     position = get(db, "positions", user, id, None)
     if (
         latest["status"] in BUSY
@@ -827,6 +934,7 @@ def activate(id: str, body: Activation, user: User, db: DB):
         return present(s, body.request_id)
     if s["status"] != "AWAITING_CONFIRMATION" or body.confirmed_version != body.version:
         raise HTTPException(409, "Replay and confirm this version")
+    check_origin_revision(db, user, s)
     audit = get(db, "backtest_runs", user, f"{id}:{body.version}:30", None)
     snapshot = get(db, "strategy_versions", user, f"{id}:{body.version}", None)
     if (
@@ -860,7 +968,7 @@ def activate(id: str, body: Activation, user: User, db: DB):
                 409,
                 "Immediate order proposal expired. Refresh the version and review it again.",
             )
-        check = venue.status(p.side, p.amount)
+        check = venue.status(p.side, p.amount, db)
         if not check["ready"]:
             raise HTTPException(409, dict(execution_readiness=check))
         if any(
@@ -913,101 +1021,18 @@ def activate(id: str, body: Activation, user: User, db: DB):
     responses={200: {"model": schemas["/strategies/{id}/explain"]}},
 )
 def explain(id: str, body: ExplainRequest, user: User, db: DB):
+    from .why import explain_version
+
     s = current(db, user, id, body, lock=False)
-    trail = [
-        dict(time=r.time, cursor=r.cursor, **r.body)
-        for r in db.execute(
-            select(events)
-            .where(
-                events.c.user_id == user,
-                events.c.body["strategy_id"].as_string() == id,
-                events.c.body["version"].as_integer() == body.version,
-            )
-            .order_by(events.c.cursor)
-        )
-    ]
-    t = tables["fills"]
-    fills = list(
-        db.scalars(
-            select(t.c.body)
-            .where(
-                t.c.user_id == user,
-                t.c.body["strategy_id"].as_string() == id,
-                t.c.body["version"].as_integer() == body.version,
-            )
-            .order_by(t.c.time, t.c.id)
-        )
-    )
-    # A simulated entry and exit can occur in the same Unix second.
-    sequence = {
-        e["cloid"]: e["cursor"]
-        for e in trail
-        if e.get("cloid") and e["type"] in {"FILLED", "PARTIALLY_FILLED"}
-    }
-    fills.sort(key=lambda fill: (fill["time"], sequence.get(fill.get("cloid"), 0)))
-    evidence = next(
-        (event["reason"] for event in reversed(trail) if event.get("reason")), None
-    )
-    q = (body.question or "").casefold()
-    wants_buy = bool(re.search(r"\b(?:buy|bought)\b|买", q))
-    wants_sell = bool(re.search(r"\b(?:sell|sold)\b|卖", q))
-    requested = ("buy" if wants_buy else "sell") if wants_buy != wants_sell else None
-    relevant = [f for f in fills if not requested or f["side"] == requested]
-    if relevant:
-        last = relevant[-1]
-        reason = next(
-            (
-                e["reason"]
-                for e in reversed(trail)
-                if e["type"] in {"FILLED", "PARTIALLY_FILLED"}
-                and e.get("cloid")
-                and e["cloid"] == last.get("cloid")
-                and e.get("reason")
-            ),
-            None,
-        )
-        evidence = (
-            f"Latest {last['side']} fill was {last['quantity']} {s['plan']['symbol']} at ${last['price']}, fee ${last['fee']}."
-            + (f" Recorded reason was {reason}." if reason else "")
-        )
-    elif fills:
-        evidence = f"No {requested} fill is recorded for this version."
-    elif s["status"] in {"ORDER_SUBMITTED", "RECONCILING"}:
-        evidence = (
-            "The order is awaiting exchange reconciliation. No fill has been verified."
-        )
-    elif s["status"] == "ACTIVE" and (check := s.get("last_check")):
-        evidence = f"The last check saw ${check['price']}."
-        if check.get("target"):
-            evidence += f" The entry threshold was ${check['target']}."
-    elif s["status"] == "CLOSED" and s["plan"]["mode"] == "Watch":
-        evidence = "The alert fired. Watch mode cannot submit an order."
-    if not evidence:
-        evidence = {
-            "ACTIVE": "Waiting for the worker to evaluate the entry.",
-            "PAUSED": "Paused by the user.",
-            "CANCELLED": "Cancelled before entry.",
-            "EXPIRED": "The entry deadline passed.",
-            "AWAITING_CONFIRMATION": "Waiting for version confirmation.",
-            "READY": "Review and replay this version.",
-        }.get(s["status"], "No confirmed execution reason is available.")
+    details, replay = explain_version(db, user, s, body.question)
     return dict(
         **body.model_dump(exclude={"question"}),
-        status=s["status"],
-        reason=evidence,
-        entry=s["plan"]["entry"],
-        last_check=s.get("last_check"),
-        events=trail,
-        fills=fills,
+        **details,
         analysis=guided_review(
             preferences(db, user),
             strategy=s,
-            replay=get(db, "backtest_runs", user, f"{id}:{body.version}:30", None),
-            fills=fills,
-        ),
-        summary=(
-            f"Version {body.version} in {s['plan']['mode']} has "
-            f"{len(fills)} recorded {'fill' if len(fills) == 1 else 'fills'}. {evidence}"
+            replay=replay,
+            fills=details["fills"],
         ),
     )
 
@@ -1038,7 +1063,7 @@ def command(action):
                     and now() - s["confirmation"]["confirmed_at"] > 60
                 ):
                     raise HTTPException(409, "Create a fresh Testnet proposal")
-                readiness = venue.status(plan.side, plan.amount)
+                readiness = venue.status(plan.side, plan.amount, db)
                 if not readiness["ready"]:
                     raise HTTPException(409, dict(execution_readiness=readiness))
         s["status"] = state

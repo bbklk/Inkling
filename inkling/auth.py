@@ -14,7 +14,7 @@ from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
 from . import account_contracts as ac
-from . import portfolio_context
+from . import drafts, portfolio_context
 from .db import activity, engine, get, put, record, rows, transaction, uid
 from .market import now
 from .personas import SKILLS, assessment
@@ -220,6 +220,7 @@ def home(req: Request, user: User, db: DB):
         else None
     )
     for idea in ideas:
+        drafts.restore(idea)
         portfolio_context.refresh(db, user, idea, context=context)
         idea["analysis"] = assessment(profile, idea=idea)
     return dict(
@@ -307,7 +308,7 @@ async def stream(ws: WebSocket, after: int = 0):
                     "type"
                 ] == "websocket.disconnect":
                     return
-            except asyncio.TimeoutError:
+            except TimeoutError:
                 pass
     except HTTPException:
         await ws.close(code=1008)

@@ -60,8 +60,11 @@ def test_compare_same_idea_in_order_without_saving_a_replay(monkeypatch):
     monkeypatch.setattr(MarketDataProvider, "history", staticmethod(data))
 
     def idea():
+        from inkling.db import uid
+
         idea = alex.post(
-            "/api/ideas", json=dict(**REQUEST, text="Biotech is going to be massive")
+            "/api/ideas",
+            json=dict(request_id=uid(), text="Biotech is going to be massive"),
         ).json()
         return "/api/ideas/" + idea["idea_id"]
 

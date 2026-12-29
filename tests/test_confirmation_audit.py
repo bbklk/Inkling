@@ -126,7 +126,10 @@ def test_cannot_replace_exposed_position_or_mix_restore_and_edit(reviewed):
     client, user, path, body = reviewed
     edit = body | {"patch": {"amount": "30"}}
     assert (
-        client.post(path + "/versions", json=edit | {"restore_version": 1}).status_code
+        client.post(
+            path + "/versions",
+            json=edit | {"restore_version": 1, "request_id": "incorrect-restore"},
+        ).status_code
         == 422
     )
     with Session(db.engine) as s, s.begin():
@@ -146,7 +149,7 @@ def test_context_updates_clear_stale_constraints_and_refuse_unsupported_answers(
     def answer(field, value):
         return client.post(
             "/api/ideas/" + idea["idea_id"] + "/answers",
-            json={"field": field, "answer": value, "request_id": "clarify"},
+            json={"field": field, "answer": value, "request_id": field + "-" + value},
         )
 
     for field, value in [

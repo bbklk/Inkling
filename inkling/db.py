@@ -19,8 +19,9 @@ def uid():
 
 
 def transaction():
-    with Session(engine) as db, db.begin():
+    with Session(engine) as db:
         yield db
+        db.commit()
 
 
 def rows(db, table, user=None, limit=100):

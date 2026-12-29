@@ -51,7 +51,11 @@ def test_idea_rank_and_followups(monkeypatch):
     base = "/api/ideas/" + idea["idea_id"]
 
     def first():
-        return a.post(base + "/strategies", json=body).json()["strategies"][0]["thesis"]
+        from inkling.db import uid
+
+        return a.post(base + "/strategies", json={"request_id": uid()}).json()[
+            "strategies"
+        ][0]["thesis"]
 
     assert first() == "Momentum"
     choose("Warren Buffett")

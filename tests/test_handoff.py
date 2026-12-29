@@ -31,13 +31,16 @@ def alex(monkeypatch) -> TestClient:
 
 
 def idea(c, text=ORDER):
-    r = c.post("/api/ideas", json={**REQUEST, "text": text})
+    r = c.post("/api/ideas", json={"request_id": db.uid(), "text": text})
     assert r.status_code == 200, r.text
     return "/api/ideas/" + r.json()["idea_id"]
 
 
 def answer(c, path, field, value, expected=200):
-    r = c.post(path + "/answers", json={**REQUEST, "field": field, "answer": value})
+    r = c.post(
+        path + "/answers",
+        json={"request_id": db.uid(), "field": field, "answer": value},
+    )
     assert r.status_code == expected, r.text
     return r.json()
 
@@ -199,7 +202,10 @@ def test_a5_metaphor_asks_for_side_and_honors_it(alex):
 def test_a6_whitespace_rejected_without_saving(alex):
     for text in ["", "   ", "\t\n", "　 "]:
         assert (
-            alex.post("/api/ideas", json={**REQUEST, "text": text}).status_code == 422
+            alex.post(
+                "/api/ideas", json={"request_id": db.uid(), "text": text}
+            ).status_code
+            == 422
         )
     assert not alex.get("/api/me/home").json()["ideas"]
 
@@ -282,7 +288,12 @@ def test_unsupported_edits_and_testnet_upgrade_are_atomic(alex):
             }
         },
     ]:
-        assert alex.post(path + "/versions", json=body | params).status_code == 422
+        assert (
+            alex.post(
+                path + "/versions", json=body | params | {"request_id": db.uid()}
+            ).status_code
+            == 422
+        )
     assert len(alex.get(path).json()["versions"]) == 1
 
 
@@ -357,13 +368,15 @@ def test_testnet_edits_never_reverse_negation_or_substitute_a_stop(alex):
         "Do not trade on Friday",
     ]:
         response = alex.post(
-            path + "/versions", json={**body, "instruction": instruction}
+            path + "/versions",
+            json={**body, "instruction": instruction, "request_id": db.uid()},
         )
         assert response.status_code == 422, (instruction, response.json().get("diff"))
     assert len(alex.get(path).json()["versions"]) == 1
     for instruction, pct in [("Set stop loss to 8%", 8), ("止损设为 7%", 7)]:
         response = alex.post(
-            path + "/versions", json={**body, "instruction": instruction}
+            path + "/versions",
+            json={**body, "instruction": instruction, "request_id": db.uid()},
         )
         assert response.status_code == 200, response.text
         assert response.json()["plan"]["stop_pct"] == pct

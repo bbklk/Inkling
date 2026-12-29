@@ -106,6 +106,15 @@ class FillRecord(ExecutionRecord):
 
 
 class OrderRecord(ExecutionRecord):
+    reconciliation_started_at: int | None = None
+    last_checked_at: int | None = None
+    reconciliation_alerted_at: int | None = None
+    reconciliation_resolved_at: int | None = None
+    manual_review_requested_at: int | None = None
+    reconciliation_reason: str | None = None
+    reconciliation_source: str | None = None
+    reconciliation_checks: dict[str, str] | None = None
+
     cloid: str
     amount: str
     quantity: str | None
@@ -139,7 +148,23 @@ class PortfolioContext(BaseModel):
     summary: str
 
 
+class IdeaStep(BaseModel):
+    step_id: str
+    field: str
+    question: IdeaQuestion | None
+    answer: str
+    revision: int
+    valid: bool
+    invalidated_at_revision: int | None = None
+    reason: str | None = None
+
+
 class SavedIdea(BaseModel, extra="allow"):
+    idea_revision: int = 0
+    steps: list[IdeaStep] = Field(default_factory=list)
+    quote_time: int | None = None
+    quote_symbol: str | None = None
+    quote_source: str | None = None
     portfolio_context: PortfolioContext | None = None
     idea_id: str
     request_id: str
@@ -160,6 +185,7 @@ class CommunitySource(BaseModel):
 
 
 class SavedStrategy(CommunitySource, extra="allow"):
+    idea_revision: int | None = None
     """Stored strategies and remixes do not require a request envelope."""
 
     strategy_id: str

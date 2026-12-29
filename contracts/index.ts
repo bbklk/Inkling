@@ -64,10 +64,21 @@ export interface PortfolioContext {
   positions: number
   summary: string
 }
-export interface Idea {portfolio_context?: PortfolioContext | null; analysis?: Analysis | null; idea_id: string; request_id: string; text: string; intent: string; understood: Record<string,unknown> & {testnet_eligible?: boolean; mode?: Mode | null}; question: Question | null; answers?: Record<string,string>; quote?: Money|null; created_at?: UTC}
+export interface IdeaStep {
+  step_id: string
+  field: string
+  question: Question | null
+  answer: string
+  revision: number
+  valid: boolean
+  invalidated_at_revision?: number | null
+  reason?: string | null
+}
+export interface IdeaWrite extends RequestId {expected_revision?: number | null}
+export interface Idea {idea_revision?: number; steps?: IdeaStep[]; quote_time?: UTC | null; quote_symbol?: string | null; quote_source?: string | null; portfolio_context?: PortfolioContext | null; analysis?: Analysis | null; idea_id: string; request_id: string; text: string; intent: string; understood: Record<string,unknown> & {testnet_eligible?: boolean; mode?: Mode | null}; question: Question | null; answers?: Record<string,string>; quote?: Money|null; created_at?: UTC}
 export interface VersionRequest {request_id: string; strategy_id: string; version: number}
 export interface Activation extends VersionRequest {confirmed_version: number; idempotency_key: string}
-export interface Readiness {ready: boolean; reason_code: 'READY'|'CONFIG_PENDING'|'AUTH_INVALID'|'LEVERAGE_PENDING'|'INSUFFICIENT_MARGIN'|'VENUE_UNAVAILABLE'; leverage: number|null; checked_at: UTC}
+export interface Readiness {ready: boolean; max_order_amount?: Money | null; blocking_reason?: 'ENTRIES_PAUSED'|'WALLET_OCCUPIED'|'DAILY_LIMIT_REACHED' | null; reason_code: 'READY'|'CONFIG_PENDING'|'AUTH_INVALID'|'LEVERAGE_PENDING'|'INSUFFICIENT_MARGIN'|'VENUE_UNAVAILABLE'; leverage: number|null; checked_at: UTC}
 export interface ExecutionEventFields {
   symbol?: string
   side?: 'buy' | 'sell'
@@ -106,6 +117,15 @@ export interface Fill extends Execution {
   fee: Money
 }
 export interface Order extends Execution {
+  reconciliation_started_at?: UTC | null
+  last_checked_at?: UTC | null
+  reconciliation_alerted_at?: UTC | null
+  reconciliation_resolved_at?: UTC | null
+  manual_review_requested_at?: UTC | null
+  reconciliation_reason?: string | null
+  reconciliation_source?: string | null
+  reconciliation_checks?: Record<string,string> | null
+
   cloid: string
   amount: Money
   quantity: string | null
@@ -141,6 +161,7 @@ export interface LastCheck {
   distance_pct?: number
 }
 export interface Strategy extends VersionRequest {
+  idea_revision?: number | null
   source_post_id?: string | null
   source_creator?: string | null
   source_demo?: boolean | null
@@ -306,7 +327,7 @@ export interface WelcomeReplay extends ReplayMetrics {
 export type SavedStrategy = Omit<Strategy, 'request_id' | 'execution_readiness' | 'diff' | 'analysis'>
 export type StrategyVersion = Omit<SavedStrategy, 'status' | 'last_check' | 'cloid'>
 export interface IdeaDetailResponse extends Idea {strategies: SavedStrategy[]}
-export interface AnswerInput extends RequestId {field: string; answer: string}
+export interface AnswerInput extends IdeaWrite {field: string; answer: string}
 export interface IdeaComparisonInput extends RequestId {strategy_ids?: string[]}
 export interface ProposalsResponse extends RequestId {strategies: Strategy[]}
 export interface ResearchAsset {
@@ -351,7 +372,31 @@ export interface StrategyEvent extends ExecutionEventFields {
   reason?: string
   [field: string]: unknown
 }
+export interface WhyEvidence {
+  question_kind: 'recommendation' | 'pending' | 'execution' | 'history'
+  version: number
+  mode: Mode
+  symbol: string
+  recommendation: string
+  rule: string
+  execution: string
+  historical: {
+    start: UTC
+    end: UTC
+    source: string
+    trigger_days: number
+    fill_count: number
+    entry_count: number
+    exit_count: number
+    round_trip_count: number
+    note: string
+  } | null
+  event_cursor: number | null
+  fill_count: number
+  last_check_time: UTC | null
+}
 export interface ExplanationResponse extends VersionRequest {
+  evidence?: WhyEvidence | null
   status: string
   reason: string
   entry: Condition

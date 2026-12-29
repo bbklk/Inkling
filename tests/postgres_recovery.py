@@ -118,6 +118,120 @@ def phase(recover):
     venue.reconcile = denied
 
     if not recover:
+        from threading import Event
+        from sqlalchemy import select
+        from inkling.schema1 import tables
+
+        def other_tab():
+            other = client()
+            other.cookies.update(alex.cookies)
+            other.headers["X-CSRF-Token"] = alex.headers["X-CSRF-Token"]
+            return other
+
+        entered, release = Event(), Event()
+        original = strategies.analyze
+        calls = []
+
+        def slow(*args):
+            calls.append(1)
+            entered.set()
+            assert release.wait(10)
+            return original(*args)
+
+        strategies.analyze = slow
+        payload = dict(request_id="concurrent", text="Buy ETH")
+        with ThreadPoolExecutor(max_workers=8) as pool:
+            task = pool.submit(other_tab().post, "/api/ideas", json=payload)
+            assert entered.wait(5)
+            try:
+                concurrent = list(
+                    pool.map(
+                        lambda _: other_tab().post("/api/ideas", json=payload), range(7)
+                    )
+                )
+                assert all(
+                    x.status_code == 409 and x.headers.get("retry-after") == "2"
+                    for x in concurrent
+                )
+            finally:
+                release.set()
+            saved = task.result().json()
+        assert (
+            calls == [1]
+            and saved == alex.post("/api/ideas", json=payload).json()
+            and len(calls) == 1
+        )
+        strategies.analyze = original
+        draft = "/api/ideas/" + saved["idea_id"]
+        assert sam.get(draft).status_code == 404
+        assert (
+            alex.post("/api/ideas", json=payload | {"text": "Different"}).status_code
+            == 409
+        )
+        assert (
+            sam.post("/api/ideas", json=payload).json()["idea_id"] != saved["idea_id"]
+        )
+        with ThreadPoolExecutor(max_workers=2) as pool:
+            responses = list(
+                pool.map(
+                    lambda amount: other_tab().post(
+                        draft + "/answers",
+                        json=dict(
+                            request_id=amount,
+                            field="amount",
+                            answer=amount,
+                            expected_revision=0,
+                        ),
+                    ),
+                    ["20", "50"],
+                )
+            )
+        assert sorted(r.status_code for r in responses) == [200, 409]
+        alex.put("/api/me/profile", json={"investor": "Jim Simons"}).raise_for_status()
+        entered.clear()
+        release.clear()
+        orig_review = strategies.guided_review
+
+        def delayed(profile, idea):
+            if idea["idea_revision"] == 2:
+                entered.set()
+                assert release.wait(8)
+                return {"source": "Agno", "summary": "stale"}
+            raise TimeoutError
+
+        strategies.guided_review = delayed
+        with ThreadPoolExecutor() as pool:
+            update = dict(
+                request_id="slow", field="amount", answer="30", expected_revision=1
+            )
+            task = pool.submit(other_tab().post, draft + "/answers", json=update)
+            assert entered.wait(5)
+            try:
+                onward = other_tab().post(
+                    draft + "/answers",
+                    json=update
+                    | dict(request_id="fast", answer="40", expected_revision=2),
+                )
+                assert onward.status_code == 200 and not task.done()
+            finally:
+                release.set()
+            assert task.result().json()["analysis"]["source"] == "Rules"
+        strategies.guided_review = orig_review
+        with engine.connect() as conn:
+            row = conn.scalar(
+                select(tables["ideas"].c.body).where(
+                    tables["ideas"].c.key == saved["idea_id"]
+                )
+            )
+            assert (
+                row["idea_revision"] == 3
+                and row["analysis"]["source"] == "Rules"
+                and row["answers"]["amount"] == "40"
+            )
+        print(
+            "PASS 8 creates, one inference, two tabs with 200/409, lock-free delayed model and owner isolation"
+        )
+
         request = {"request_id": "fixture"}
         idea = alex.post(
             "/api/ideas", json=dict(**request, text="Buy $20 of ETH now")
@@ -171,6 +285,17 @@ def phase(recover):
             "PASS 8 concurrent confirmations, 1 durable submission, crash before acknowledgement"
         )
     else:
+        home = alex.get("/api/me/home").json()
+        saved = next(i for i in home["ideas"] if i["text"] == "Buy ETH")
+        assert saved["idea_revision"] == 3 and saved["answers"]["amount"] == "40"
+        assert len(saved["steps"]) == 3 and [s["valid"] for s in saved["steps"]] == [
+            False,
+            False,
+            True,
+        ]
+        print(
+            "PASS PostgreSQL restart restores the selected branch and invalidation history"
+        )
         portfolio = alex.get("/api/portfolio").json()
         assert len(portfolio["orders"]) == 1 and not portfolio["fills"]
         order = portfolio["orders"][0]

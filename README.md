@@ -79,3 +79,11 @@ The signed-in Discover API includes 20 fictional creators with labeled audience 
 For the API flow and the two sources of activity, see [community audience and creator income](contracts/README.md#community-audience-and-creator-income). The catalog start day is persisted by the first successful request after migration 002. Existing deployments should run `alembic upgrade head` before starting the new API. Docker Compose runs migrations on startup.
 
 Run `uv run --frozen pytest -q tests/test_community*.py tests/test_seeded_community_api.py tests/test_creator_lifecycle.py` to exercise every demo ID, registered-user billing, replay consistency, isolation and retries without sending an order.
+
+### Reconnect and reconcile
+
+A retry of the same idea, answer, proposal request or edit uses its original request ID and payload. New decisions need new IDs. See [the recovery contract](contracts/README.md#recovery-and-execution-evidence-additive-to-040). Running the isolated PostgreSQL exercise with `uv run python -m tests.postgres_recovery` requires Docker and the postgres:16-alpine image. It runs fake exchange calls only.
+
+For a Testnet order with no definitive receipt, keep new entries paused and inspect the portfolio and activity. Compare the original client order ID, venue history, open orders, fills and the signed wallet position. A missing order alone proves nothing. After 60 seconds the worker emits one alert and continues checking. An operator with access to the application database can request a read-only review using `docker compose exec api python -m inkling.worker --review-order <cloid>`. This records a review request. The existing worker checks the evidence. Never resubmit the order, clear a pending record manually or start a second signer.
+
+Optional model inference uses the configured model only. The default is GPT-6 Luna on Responses. Set MODEL_ID explicitly for another compatible provider. Invocation metrics include elapsed milliseconds, the outcome and token counts where reported. With Redis the daily call budget defaults to 250. Provider failures and budget exhaustion leave deterministic rules available. Model output cannot authorize an order.

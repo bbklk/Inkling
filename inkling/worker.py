@@ -1,5 +1,6 @@
 """Serial consumer. Commit the client ID before transmission. Never resubmit unknown orders."""
 
+import argparse
 import logging
 import os
 import time
@@ -209,15 +210,33 @@ def _open_positions():
     )
 
 
+# The sole signer samples the wallet before each startup and every heartbeat.
+# Venue entry prechecks independently require a flat wallet on every order.
+_unassigned_position = False
+
+
 def audit_positions(wallet_positions):
     """Compare settled positions using the existing readiness snapshot.
 
     Never assign an external position to a user. Emit only state changes,
     with no wallet quantities or other account information in user events.
     """
-    actual = [D(pos["szi"]) for pos in wallet_positions if pos["coin"] == "ETH"]
+    global _unassigned_position
+    actual = [
+        D(pos["szi"])
+        for pos in wallet_positions
+        if pos["coin"] == "ETH" and D(pos["szi"])
+    ]
     with Session(engine) as db, db.begin():
         tracked = db.execute(_open_positions()).all()
+        unassigned = bool(actual and len(tracked) != 1) or any(
+            x["coin"] != "ETH" and D(x["szi"]) for x in wallet_positions
+        )
+        if unassigned and not _unassigned_position:
+            logging.getLogger(__name__).error(
+                "Unassigned wallet exposure. Testnet entries paused pending wallet reconciliation."
+            )
+        _unassigned_position = unassigned
         for user, sid, pos in tracked:
             s = get(db, "strategies", user, sid, None, lock=True)
             if not s or s["status"] not in ("MONITORING", "CLOSING"):
@@ -241,46 +260,140 @@ def audit_positions(wallet_positions):
                 mode="Testnet",
             )
 
+        return "WALLET_OCCUPIED" if unassigned else venue.capacity_reason(db)
+
 
 def capacity(db, amount):
     # The wallet is shared. A stranded position or an uncertain submission
     # blocks entries even if the strategy row itself is no longer active.
     if db.get_bind().dialect.name == "postgresql":
         db.execute(text("SELECT pg_advisory_xact_lock(1873622)"))
-    if db.scalar(_open_positions().limit(1)):
-        return False
-    t = tables["orders"]
-    if db.scalar(
-        select(t.c.id)
-        .where(
-            t.c.body["mode"].as_string() == "Testnet",
-            t.c.body["status"].as_string().in_(("ORDER_SUBMITTED", "RECONCILING")),
+    return (
+        not venue.entries_paused()
+        and not _unassigned_position
+        and D(amount) <= 200
+        and venue.capacity_reason(db) is None
+    )
+
+
+def _recovery_event(db, user, order, kind, reason):
+    record(
+        db,
+        user,
+        kind,
+        strategy_id=order["strategy_id"],
+        version=order["version"],
+        mode=order["mode"],
+        symbol=order["symbol"],
+        side=order["side"],
+        cloid=order["cloid"],
+        reason=reason,
+        reduce_only=order["reduce_only"],
+    )
+
+
+def request_review(cloid):
+    """Queue an operator review on the existing signer. Never send or release."""
+    t = tables["orders"].c
+    with Session(engine) as db, db.begin():
+        candidates = db.execute(
+            select(t.user_id, t.body).where(t.key == cloid).limit(2)
+        ).all()
+        if len(candidates) != 1:
+            return False
+        user, original = candidates[0]
+        sid = original["strategy_id"]
+        s = get(db, "strategies", user, sid, None, lock=True)
+        order = get(db, "orders", user, cloid, None, lock=True)
+        if (
+            not s
+            or not order
+            or order["mode"] != "Testnet"
+            or order["status"] not in ("RECONCILING", "ORDER_SUBMITTED")
+            or s.get("cloid") != cloid
+            or order["cloid"] != cloid
+            or s["status"] not in ("RECONCILING", "ORDER_SUBMITTED")
+            or s["version"] != order["version"]
+            or s["user_id"] != user
+            or order["strategy_id"] != sid
+        ):
+            return False
+        order["manual_review_requested_at"] = now()
+        put(db, "orders", user, cloid, order)
+        _recovery_event(
+            db, user, order, "RECONCILIATION_REVIEW_REQUESTED", "OPERATOR_REQUEST"
         )
-        .limit(1)
-    ):
-        return False
-    recent = db.scalars(select(t.c.body).where(t.c.time >= now() // DAY * DAY))
-    opens = [
-        o
-        for o in recent
-        if o["mode"] == "Testnet"
-        and not o["reduce_only"]
-        and o["status"] not in ("REJECTED", "PRECHECK_FAILED")
-    ]
-    if len(opens) >= 3:
-        return False
-    t = tables["strategies"]
-    states = ["MONITORING", "CLOSING", "ORDER_SUBMITTED", "RECONCILING"]
-    if db.scalar(
-        select(t.c.id)
-        .where(
-            t.c.body["status"].as_string().in_(states),
-            t.c.body["plan"]["mode"].as_string() == "Testnet",
+        return True
+
+
+def _reconcile(db, s, order):
+    user = s["user_id"]
+    # Use the original committed time even if this is the first tick after a crash.
+    started = order.setdefault("reconciliation_started_at", order["time"])
+    result, fills = "RECONCILING", []
+    order["reconciliation_reason"] = "AWAITING_VENUE_REPORT"
+    order.pop("reconciliation_checks", None)
+    order.pop("reconciliation_source", None)
+    try:
+        _check_wallet(db, s)
+    except ValueError:
+        order["reconciliation_reason"] = "ACCOUNT_BINDING_MISMATCH"
+    else:
+        try:
+            result, fills = venue.reconcile(order)
+        except Exception as exc:
+            # Do not include raw transport errors or response bodies in activity.
+            logging.getLogger(__name__).warning(
+                "Reconciliation read failed (%s)", type(exc).__name__
+            )
+            order["reconciliation_reason"] = "VENUE_READ_FAILED"
+
+    checked = order["last_checked_at"] = now()
+    if fills and result in ("FILLED", "PARTIALLY_FILLED"):
+        order.update(
+            reconciliation_resolved_at=checked, reconciliation_reason="FILLS_VERIFIED"
         )
-        .limit(1)
-    ):
-        return False
-    return D(amount) <= 200
+        book(db, s, order, fills, result)
+        return
+    if not fills and result == "REJECTED":
+        order.update(
+            status=result,
+            reconciliation_resolved_at=checked,
+            reconciliation_reason="ZERO_FILL_CONFIRMED",
+        )
+        if order["reduce_only"]:
+            s["retry_after"] = checked + 20
+        transition(
+            db,
+            s,
+            "CLOSING" if order["reduce_only"] else result,
+            reason="Venue rejected the order",
+            cloid=order["cloid"],
+            side=order["side"],
+        )
+    else:
+        reason = order["reconciliation_reason"]
+        order["status"] = "RECONCILING"
+        if s["status"] != "RECONCILING":
+            transition(
+                db,
+                s,
+                "RECONCILING",
+                cloid=order["cloid"],
+                reason=reason,
+                side=order["side"],
+            )
+        if checked - started > venue.REVIEW_AFTER and not order.get(
+            "reconciliation_alerted_at"
+        ):
+            order["reconciliation_alerted_at"] = checked
+            _recovery_event(db, user, order, "RECONCILIATION_ALERT", reason)
+            logging.getLogger(__name__).error(
+                "Unresolved testnet order after %s seconds (%s). Entries remain blocked.",
+                checked - started,
+                reason,
+            )
+    put(db, "orders", user, order["cloid"], order)
 
 
 def process(db, s):
@@ -310,23 +423,7 @@ def process(db, s):
             != (("sell" if p.side == "buy" else "buy") if o["reduce_only"] else p.side)
         ):
             raise ValueError("Order mismatch")
-        _check_wallet(db, s)
-        result, fills = venue.reconcile(o)
-        if fills and result in ("FILLED", "PARTIALLY_FILLED"):
-            book(db, s, o, fills, result)
-        elif result == "REJECTED":
-            o["status"] = result
-            put(db, "orders", user, s["cloid"], o)
-            if o["reduce_only"]:
-                s["retry_after"] = now() + 20
-            transition(
-                db,
-                s,
-                "CLOSING" if o["reduce_only"] else result,
-                reason="Venue rejected the order",
-            )
-        elif s["status"] != "RECONCILING":
-            transition(db, s, "RECONCILING")
+        _reconcile(db, s, o)
         return
     pos = get(db, "positions", user, sid, None)
     holding = bool(pos and pos["open"])
@@ -339,7 +436,7 @@ def process(db, s):
     if not holding and p.expires_at and now() >= p.expires_at:
         transition(db, s, "EXPIRED")
         return
-    halted = os.getenv("PAUSE_NEW") == "1" or os.getenv("EMERGENCY_CLOSE") == "1"
+    halted = venue.entries_paused()
     if (
         not holding
         and p.mode == "Testnet"
@@ -488,6 +585,8 @@ def process(db, s):
             order["drop_target"] = s["last_check"]["target"]
     transition(db, s, "TRIGGERED", reason=reason, price=str(px))
     s["cloid"] = cloid
+    order["reconciliation_started_at"] = order["time"]
+    order["reconciliation_reason"] = "SUBMISSION_NOT_VERIFIED"
     put(db, "orders", user, cloid, order, create=True)
     transition(db, s, "ORDER_SUBMITTED", cloid=cloid, side=side, reduce_only=close)
     return order
@@ -538,9 +637,11 @@ def tick():
             if order:
                 try:
                     outcome = venue.send(order)
+                    reason = "AWAITING_VENUE_REPORT"
                 except Exception as exc:
                     logging.warning("Uncertain venue response: %s", type(exc).__name__)
                     outcome = "RECONCILING"
+                    reason = "SUBMISSION_UNCERTAIN"
                 with Session(engine) as db, db.begin():
                     s = get(db, "strategies", user, sid, lock=True)
                     if s["cloid"] != order["cloid"] or s["version"] != order["version"]:
@@ -548,16 +649,39 @@ def tick():
                     if s["status"] != "ORDER_SUBMITTED":
                         # A new worker may have already reconciled this CLOID.
                         continue
+                    saved = get(db, "orders", user, order["cloid"])
+                    if "manual_review_requested_at" in saved:
+                        order["manual_review_requested_at"] = saved[
+                            "manual_review_requested_at"
+                        ]
                     order["status"] = outcome
-                    put(db, "orders", user, order["cloid"], order)
                     if outcome in ("REJECTED", "PRECHECK_FAILED"):
+                        order.update(
+                            reconciliation_reason=outcome,
+                            reconciliation_resolved_at=now(),
+                        )
                         if order["reduce_only"]:
                             s["retry_after"] = now() + 20
-                            transition(db, s, "CLOSING", reason=outcome)
-                        else:
-                            transition(db, s, "REJECTED", reason=outcome)
+                        transition(
+                            db,
+                            s,
+                            "CLOSING" if order["reduce_only"] else "REJECTED",
+                            reason=outcome,
+                            cloid=order["cloid"],
+                            side=order["side"],
+                            reduce_only=order["reduce_only"],
+                        )
                     else:
-                        transition(db, s, outcome)
+                        order["reconciliation_reason"] = reason
+                        transition(
+                            db,
+                            s,
+                            outcome,
+                            reason=reason,
+                            cloid=order["cloid"],
+                            side=order["side"],
+                        )
+                    put(db, "orders", user, order["cloid"], order)
                     put(db, "strategies", user, sid, s)
         except Exception as exc:
             logging.warning("Order cycle deferred: %s", type(exc).__name__)
@@ -584,4 +708,18 @@ def main():
 
 
 if __name__ == "__main__":
-    main()
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument(
+        "--review-order",
+        metavar="CLOID",
+        help="Request a read-only recheck by the running worker, without starting a second signer",
+    )
+    args = parser.parse_args()
+    if args.review_order is not None:
+        if not request_review(args.review_order):
+            parser.error("No unique pending Testnet order found")
+        print(
+            "Reconciliation review requested. Verify order status and activity before taking any action."
+        )
+    else:
+        main()

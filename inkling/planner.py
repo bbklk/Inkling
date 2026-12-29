@@ -106,9 +106,38 @@ def note_rate_limit(seconds):
 
 
 def structured(schema, instructions, payload):
+    started = time.monotonic()
+    stats = {"outcome": "PROVIDER_ERROR"}
+    try:
+        return _structured(schema, instructions, payload, stats)
+    except ModelUnavailable as exc:
+        if str(exc) in {"RATE_LIMITED", "AUTH_INVALID", "UNKNOWN_PROTOCOL"}:
+            stats["outcome"] = str(exc)
+        raise
+    finally:
+        if stats["outcome"] != "DISABLED":
+            stats.update(
+                elapsed_ms=round((time.monotonic() - started) * 1000),
+                operation=schema.__name__,
+            )
+            # Only allowlisted numeric counters and fixed labels. No prompts or provider bodies.
+            logging.getLogger("uvicorn.error").info(
+                "Model metrics %s", json.dumps(stats)
+            )
+
+
+def _structured(schema, instructions, payload, stats):
     key = os.getenv("MODEL_API_KEY") or os.getenv("OPENAI_API_KEY")
-    if not key or cooling_down() or not model_budget():
+    if not key:
+        stats["outcome"] = "DISABLED"
         return None
+    if cooling_down():
+        stats["outcome"] = "COOLDOWN"
+        return None
+    if not model_budget():
+        stats["outcome"] = "DAILY_LIMIT"
+        return None
+    stats["daily_limit"] = int(os.getenv("MODEL_DAILY_LIMIT", "250"))
     from agno.agent import Agent
     from agno.models.openai import OpenAIChat, OpenAIResponses
 
@@ -134,7 +163,7 @@ def structured(schema, instructions, payload):
         follow_redirects=False, timeout=20, event_hooks={"response": [check_provider]}
     ) as client:
         common = dict(
-            id=os.getenv("MODEL_ID", "gpt-5.4-mini"),
+            id=os.getenv("MODEL_ID", "gpt-6-luna"),
             api_key=key,
             base_url=os.getenv("MODEL_BASE_URL"),
             timeout=20,
@@ -165,7 +194,14 @@ def structured(schema, instructions, payload):
             ) from None
         if failure:
             raise ModelUnavailable(failure[0])
-        return parse_response(result, schema)
+        metrics = getattr(result, "metrics", None)
+        for field in ("input_tokens", "output_tokens", "total_tokens"):
+            n = getattr(metrics, field, None)
+            if isinstance(n, int):
+                stats[field] = n
+        response = parse_response(result, schema)
+        stats["outcome"] = "OK"
+        return response
 
 
 def interpret(text, profile):

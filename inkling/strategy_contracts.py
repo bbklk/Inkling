@@ -17,6 +17,7 @@ from .account_contracts import (
     SavedStrategy,
 )
 from .rules import Asset, Condition, Mode, Plan, Spec
+from .why import WhyEvidence
 
 
 class AnalysisSource(BaseModel):
@@ -148,6 +149,10 @@ class RevisionResponse(BaseModel, extra="allow"):
 
 
 class ExecutionReadiness(BaseModel, extra="allow"):
+    max_order_amount: str | None = None
+    blocking_reason: (
+        Literal["ENTRIES_PAUSED", "WALLET_OCCUPIED", "DAILY_LIMIT_REACHED"] | None
+    ) = None
     ready: bool
     reason_code: str
     leverage: int | None
@@ -261,6 +266,7 @@ class StrategyEvent(BaseModel, extra="allow"):
 
 
 class ExplanationResponse(RevisionResponse):
+    evidence: WhyEvidence | None = None
     status: str
     reason: str
     entry: Condition

@@ -22,6 +22,19 @@ CRYPTO = {"ETH", "BTC"}
 EASTERN = ZoneInfo("America/New_York")
 
 
+def sampling_note(symbol):
+    quote = (
+        "the latest midpoint at each poll"
+        if symbol in CRYPTO
+        else "the last available daily close"
+    )
+    return (
+        "A historical drop checks the low of each completed bar. "
+        f"The running monitor samples {quote} and may miss a brief touch. "
+        "A historical trigger does not establish a runtime fill."
+    )
+
+
 def money(value, digits=2):
     rounded = value.quantize(Decimal(1).scaleb(-digits), rounding=ROUND_HALF_UP)
     return format(rounded if rounded else abs(rounded), "f")
@@ -453,7 +466,8 @@ def replay(plan: Plan, days=30, end=None, series=None):
         best_day=list(day_index)[int(changes.argmax())],
         drawdown_time=curve[int(drawdowns.argmax())]["time"],
         assumptions=[
-            "One hypothetical run. Daily trigger counts are independent of authorization.",
+            "One hypothetical run. Trigger days count distinct UTC days meeting the rule, even after the single run ends.",
+            sampling_note(plan.symbol),
             "Signals use completed bars. Next-open fills. Time limits round up to bar resolution.",
             f"{fee * 100:.3f}% fee plus 0.05% slippage per fill. Funding, dividends and borrow excluded.",
             "Open positions use the final close. The cost-free benchmark invests the planned budget at the first open and holds to the final close.",

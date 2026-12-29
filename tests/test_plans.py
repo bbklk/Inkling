@@ -106,7 +106,7 @@ def prepare(c, monkeypatch, mode="Simulation"):
     ).json()
     assert edit["diff"]["amount"] == ["20", "40"]
     assert c.post(path + "/backtest", json=body).status_code == 409
-    body.update(version=2)
+    body.update(version=2, request_id="v2-request")
     c.post(path + "/backtest", json=body).raise_for_status()
     return path, dict(**body, idempotency_key="12345678", confirmed_version=2)
 

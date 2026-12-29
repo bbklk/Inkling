@@ -659,7 +659,7 @@
           "content": {
             "application/json": {
               "schema": {
-                "$ref": "#/components/schemas/RequestId"
+                "$ref": "#/components/schemas/IdeaWrite"
               }
             }
           }
@@ -1963,6 +1963,18 @@
             "maxLength": 100,
             "minLength": 1,
             "title": "Request Id"
+          },
+          "expected_revision": {
+            "anyOf": [
+              {
+                "type": "integer",
+                "minimum": 0.0
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Expected Revision"
           },
           "field": {
             "type": "string",
@@ -4465,6 +4477,17 @@
             ],
             "title": "Source Demo"
           },
+          "idea_revision": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Idea Revision"
+          },
           "strategy_id": {
             "type": "string",
             "title": "Strategy Id"
@@ -4657,6 +4680,33 @@
       },
       "ExecutionReadiness": {
         "properties": {
+          "max_order_amount": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Max Order Amount"
+          },
+          "blocking_reason": {
+            "anyOf": [
+              {
+                "type": "string",
+                "enum": [
+                  "ENTRIES_PAUSED",
+                  "WALLET_OCCUPIED",
+                  "DAILY_LIMIT_REACHED"
+                ]
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Blocking Reason"
+          },
           "ready": {
             "type": "boolean",
             "title": "Ready"
@@ -4742,6 +4792,16 @@
           "version": {
             "type": "integer",
             "title": "Version"
+          },
+          "evidence": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/WhyEvidence"
+              },
+              {
+                "type": "null"
+              }
+            ]
           },
           "status": {
             "type": "string",
@@ -5138,6 +5198,51 @@
       },
       "IdeaDetailResponse": {
         "properties": {
+          "idea_revision": {
+            "type": "integer",
+            "title": "Idea Revision",
+            "default": 0
+          },
+          "steps": {
+            "items": {
+              "$ref": "#/components/schemas/IdeaStep"
+            },
+            "type": "array",
+            "title": "Steps"
+          },
+          "quote_time": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Quote Time"
+          },
+          "quote_symbol": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Quote Symbol"
+          },
+          "quote_source": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Quote Source"
+          },
           "portfolio_context": {
             "anyOf": [
               {
@@ -5272,6 +5377,51 @@
       },
       "IdeaResponse": {
         "properties": {
+          "idea_revision": {
+            "type": "integer",
+            "title": "Idea Revision",
+            "default": 0
+          },
+          "steps": {
+            "items": {
+              "$ref": "#/components/schemas/IdeaStep"
+            },
+            "type": "array",
+            "title": "Steps"
+          },
+          "quote_time": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Quote Time"
+          },
+          "quote_symbol": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Quote Symbol"
+          },
+          "quote_source": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Quote Source"
+          },
           "portfolio_context": {
             "anyOf": [
               {
@@ -5369,6 +5519,99 @@
           "question"
         ],
         "title": "IdeaResponse"
+      },
+      "IdeaStep": {
+        "properties": {
+          "step_id": {
+            "type": "string",
+            "title": "Step Id"
+          },
+          "field": {
+            "type": "string",
+            "title": "Field"
+          },
+          "question": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/IdeaQuestion"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "answer": {
+            "type": "string",
+            "title": "Answer"
+          },
+          "revision": {
+            "type": "integer",
+            "title": "Revision"
+          },
+          "valid": {
+            "type": "boolean",
+            "title": "Valid"
+          },
+          "invalidated_at_revision": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Invalidated At Revision"
+          },
+          "reason": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Reason"
+          }
+        },
+        "type": "object",
+        "required": [
+          "step_id",
+          "field",
+          "question",
+          "answer",
+          "revision",
+          "valid"
+        ],
+        "title": "IdeaStep"
+      },
+      "IdeaWrite": {
+        "properties": {
+          "request_id": {
+            "type": "string",
+            "maxLength": 100,
+            "minLength": 1,
+            "title": "Request Id"
+          },
+          "expected_revision": {
+            "anyOf": [
+              {
+                "type": "integer",
+                "minimum": 0.0
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Expected Revision"
+          }
+        },
+        "type": "object",
+        "required": [
+          "request_id"
+        ],
+        "title": "IdeaWrite"
       },
       "Improvement": {
         "properties": {
@@ -5706,6 +5949,97 @@
           "symbol": {
             "type": "string",
             "title": "Symbol"
+          },
+          "reconciliation_started_at": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Reconciliation Started At"
+          },
+          "last_checked_at": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Last Checked At"
+          },
+          "reconciliation_alerted_at": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Reconciliation Alerted At"
+          },
+          "reconciliation_resolved_at": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Reconciliation Resolved At"
+          },
+          "manual_review_requested_at": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Manual Review Requested At"
+          },
+          "reconciliation_reason": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Reconciliation Reason"
+          },
+          "reconciliation_source": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Reconciliation Source"
+          },
+          "reconciliation_checks": {
+            "anyOf": [
+              {
+                "additionalProperties": {
+                  "type": "string"
+                },
+                "type": "object"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Reconciliation Checks"
           },
           "cloid": {
             "type": "string",
@@ -7316,6 +7650,51 @@
       },
       "SavedIdea": {
         "properties": {
+          "idea_revision": {
+            "type": "integer",
+            "title": "Idea Revision",
+            "default": 0
+          },
+          "steps": {
+            "items": {
+              "$ref": "#/components/schemas/IdeaStep"
+            },
+            "type": "array",
+            "title": "Steps"
+          },
+          "quote_time": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Quote Time"
+          },
+          "quote_symbol": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Quote Symbol"
+          },
+          "quote_source": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Quote Source"
+          },
           "portfolio_context": {
             "anyOf": [
               {
@@ -7453,6 +7832,17 @@
             ],
             "title": "Source Demo"
           },
+          "idea_revision": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Idea Revision"
+          },
           "strategy_id": {
             "type": "string",
             "title": "Strategy Id"
@@ -7525,8 +7915,7 @@
           "data_sources",
           "status"
         ],
-        "title": "SavedStrategy",
-        "description": "Stored strategies and remixes do not require a request envelope."
+        "title": "SavedStrategy"
       },
       "SessionResponse": {
         "properties": {
@@ -8394,6 +8783,17 @@
               }
             ],
             "title": "Source Demo"
+          },
+          "idea_revision": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Idea Revision"
           },
           "strategy_id": {
             "type": "string",
@@ -9936,6 +10336,148 @@
         ],
         "title": "WelcomeReplay",
         "description": "Only public example fields, including an allowlist per nested object."
+      },
+      "WhyEvidence": {
+        "properties": {
+          "question_kind": {
+            "type": "string",
+            "enum": [
+              "recommendation",
+              "pending",
+              "execution",
+              "history"
+            ],
+            "title": "Question Kind"
+          },
+          "version": {
+            "type": "integer",
+            "title": "Version"
+          },
+          "mode": {
+            "type": "string",
+            "title": "Mode"
+          },
+          "symbol": {
+            "type": "string",
+            "title": "Symbol"
+          },
+          "recommendation": {
+            "type": "string",
+            "title": "Recommendation"
+          },
+          "rule": {
+            "type": "string",
+            "title": "Rule"
+          },
+          "execution": {
+            "type": "string",
+            "title": "Execution"
+          },
+          "historical": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/WhyHistory"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "event_cursor": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Event Cursor"
+          },
+          "fill_count": {
+            "type": "integer",
+            "title": "Fill Count"
+          },
+          "last_check_time": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Last Check Time"
+          }
+        },
+        "type": "object",
+        "required": [
+          "question_kind",
+          "version",
+          "mode",
+          "symbol",
+          "recommendation",
+          "rule",
+          "execution",
+          "historical",
+          "event_cursor",
+          "fill_count",
+          "last_check_time"
+        ],
+        "title": "WhyEvidence"
+      },
+      "WhyHistory": {
+        "properties": {
+          "start": {
+            "type": "integer",
+            "title": "Start"
+          },
+          "end": {
+            "type": "integer",
+            "title": "End"
+          },
+          "source": {
+            "type": "string",
+            "title": "Source"
+          },
+          "trigger_days": {
+            "type": "integer",
+            "title": "Trigger Days"
+          },
+          "fill_count": {
+            "type": "integer",
+            "title": "Fill Count"
+          },
+          "entry_count": {
+            "type": "integer",
+            "title": "Entry Count"
+          },
+          "exit_count": {
+            "type": "integer",
+            "title": "Exit Count"
+          },
+          "round_trip_count": {
+            "type": "integer",
+            "title": "Round Trip Count"
+          },
+          "note": {
+            "type": "string",
+            "title": "Note"
+          }
+        },
+        "type": "object",
+        "required": [
+          "start",
+          "end",
+          "source",
+          "trigger_days",
+          "fill_count",
+          "entry_count",
+          "exit_count",
+          "round_trip_count",
+          "note"
+        ],
+        "title": "WhyHistory"
       }
     }
   }

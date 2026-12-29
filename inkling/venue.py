@@ -3,15 +3,27 @@
 import hashlib
 import json
 import os
+from concurrent.futures import ThreadPoolExecutor
 from decimal import ROUND_DOWN
 from decimal import Decimal as D
 
 import redis
+from sqlalchemy import select
 
 from .market import TESTNET, info, now
+from .schema1 import tables
 
 
 def readiness(code="CONFIG_PENDING", leverage=None):
+    # Keep the original closed enum compatible with older desktop builds.
+    if code in ("ENTRIES_PAUSED", "WALLET_OCCUPIED", "DAILY_LIMIT_REACHED"):
+        return dict(
+            ready=False,
+            reason_code="VENUE_UNAVAILABLE",
+            blocking_reason=code,
+            leverage=leverage,
+            checked_at=now(),
+        )
     return dict(
         ready=code == "READY", reason_code=code, leverage=leverage, checked_at=now()
     )
@@ -23,7 +35,56 @@ def cache():
     )
 
 
-def status(side, amount):
+def entries_paused():
+    return os.getenv("PAUSE_NEW") == "1" or os.getenv("EMERGENCY_CLOSE") == "1"
+
+
+def capacity_reason(db):
+    """Report shared limits without disclosing other owners or their orders."""
+    for name, statuses in (
+        ("orders", ("ORDER_SUBMITTED", "RECONCILING")),
+        ("strategies", ("MONITORING", "CLOSING", "ORDER_SUBMITTED", "RECONCILING")),
+    ):
+        t = tables[name].c
+        plan = t.body["plan"] if name == "strategies" else t.body
+        if db.scalar(
+            select(t.id)
+            .where(
+                plan["mode"].as_string() == "Testnet",
+                t.body["status"].as_string().in_(statuses),
+            )
+            .limit(1)
+        ):
+            return "WALLET_OCCUPIED"
+    pos = tables["positions"].c
+    if db.scalar(
+        select(pos.id)
+        .where(
+            pos.body["mode"].as_string() == "Testnet",
+            pos.body["open"].as_boolean().is_(True),
+        )
+        .limit(1)
+    ):
+        return "WALLET_OCCUPIED"
+    orders = tables["orders"].c
+    daily = (
+        select(orders.id)
+        .where(
+            orders.time >= now() // 86400 * 86400,
+            orders.body["mode"].as_string() == "Testnet",
+            orders.body["reduce_only"].as_boolean().is_(False),
+            orders.body["status"].as_string().not_in(("REJECTED", "PRECHECK_FAILED")),
+        )
+        .limit(3)
+    )
+    if len(db.scalars(daily).all()) >= 3:
+        return "DAILY_LIMIT_REACHED"
+    return None
+
+
+def status(side, amount, db=None):
+    if entries_paused():
+        return readiness("ENTRIES_PAUSED")
     if not os.getenv("REDIS_URL"):
         return readiness()
     try:
@@ -32,8 +93,17 @@ def status(side, amount):
             return readiness()
         data = json.loads(raw)
         check = data["check"]
-        if check["ready"] and D(data[side]) < D(amount) * 2:
-            return readiness("INSUFFICIENT_MARGIN", check["leverage"])
+        if check["ready"]:
+            # Activation rechecks the database in its own transaction. A
+            # submission can consume the slot after the last heartbeat.
+            if db is not None and (blocked := capacity_reason(db)):
+                return readiness(blocked, check["leverage"])
+            limit = min(D(100), D(data[side]) / 2).quantize(
+                D(".01"), rounding=ROUND_DOWN
+            )
+            check["max_order_amount"] = format(limit if limit >= 15 else D("0.00"), "f")
+            if limit < max(D(15), D(amount)):
+                check.update(ready=False, reason_code="INSUFFICIENT_MARGIN")
         return check
     except redis.RedisError:
         return readiness("VENUE_UNAVAILABLE")
@@ -101,7 +171,7 @@ def check_account(*, closing=False):
     if leverage != 1 or active["leverage"].get("type") != "cross":
         code = "LEVERAGE_PENDING"
     elif orders or details["positions"]:
-        code = "CONFIG_PENDING"
+        code = "WALLET_OCCUPIED"
     elif free < 30:
         code = "INSUFFICIENT_MARGIN"
     else:
@@ -115,7 +185,11 @@ def pulse(audit_positions=None):
     except Exception:
         check, details = readiness("VENUE_UNAVAILABLE"), {}
     if audit_positions and "positions" in details:
-        audit_positions(details["positions"])
+        blocked = audit_positions(details["positions"])
+        if blocked and check["ready"]:
+            check = readiness(blocked, check["leverage"])
+    if entries_paused():
+        check = readiness("ENTRIES_PAUSED", check["leverage"])
     if os.getenv("REDIS_URL"):
         cache().setex(
             "inkling:venue",
@@ -191,9 +265,7 @@ def _prepare(order):
             D(1).scaleb(-d["size"]), rounding=ROUND_DOWN
         )
     if not closing and (
-        os.getenv("PAUSE_NEW") == "1"
-        or os.getenv("EMERGENCY_CLOSE") == "1"
-        or (order["expiry"] and now() >= order["expiry"])
+        entries_paused() or (order["expiry"] and now() >= order["expiry"])
     ):
         return None
     if not closing and "drop_target" in order and mid > D(order["drop_target"]):
@@ -213,12 +285,16 @@ def _prepare(order):
     )
 
 
-def reconcile(order):
-    master = os.environ["HL_ACCOUNT_ADDRESS"]
-    reply = info("orderStatus", user=master, oid=order["cloid"])
-    if reply["status"] != "order":
-        return "RECONCILING", []
-    state = reply["order"]
+REVIEW_AFTER = 60
+
+
+def _pending(order, reason):
+    order["reconciliation_reason"] = reason
+    return "RECONCILING", []
+
+
+def _settlement(order, state, trades):
+    """Require a terminal status and the complete matching set of trades."""
     raw = state["order"]
     side = {"buy": "B", "sell": "A"}.get(order.get("side"))
     if (
@@ -226,9 +302,19 @@ def reconcile(order):
         or raw.get("cloid") != order["cloid"]
         or (side and raw.get("side") != side)
         or ("reduceOnly" in raw and raw["reduceOnly"] != order.get("reduce_only"))
-        or state["status"] == "open"
+        or raw.get("oid") is None
     ):
-        return "RECONCILING", []
+        return _pending(order, "ORDER_IDENTITY_MISMATCH")
+    if state["status"] not in (
+        "filled",
+        "rejected",
+        "canceled",
+        "iocCancel",
+        "marginCanceled",
+    ):
+        return _pending(
+            order, "ORDER_OPEN" if state["status"] == "open" else "NONFINAL_STATUS"
+        )
     original = D(raw["origSz"])
     remaining = D(raw["sz"])
     if (
@@ -238,13 +324,19 @@ def reconcile(order):
         or not 0 <= remaining <= original
         or (order.get("quantity") is not None and original != D(order["quantity"]))
     ):
-        return "RECONCILING", []
-    fills = [
-        f
-        for f in info("userFills", user=master)
-        if f["oid"] == raw["oid"] and f["coin"] == "ETH"
-    ]
+        return _pending(order, "ORDER_SIZE_MISMATCH")
+    if not isinstance(trades, list):
+        return _pending(order, "FILL_FEED_UNAVAILABLE")
+    if any(
+        (f["oid"] == raw["oid"] and f["coin"] != "ETH")
+        or (f.get("cloid") == order["cloid"] and f["oid"] != raw["oid"])
+        for f in trades
+    ):
+        return _pending(order, "FILL_IDENTITY_MISMATCH")
+    fills = [f for f in trades if f["oid"] == raw["oid"]]
     expected = original - remaining
+    if state["status"] == "rejected" and (expected or fills):
+        return _pending(order, "CONFLICTING_REJECTION")
     # A canceled IOC can still have fills. Wait for the complete set before
     # changing the ledger or trying to close any residual position.
     if not fills:
@@ -255,11 +347,12 @@ def reconcile(order):
             "marginCanceled",
         ):
             return "REJECTED", []
-        return "RECONCILING", []
+        return _pending(order, "AWAITING_FILLS")
     if (
         len({str(f["tid"]) for f in fills}) != len(fills)
         or any(
-            (side and f.get("side") != side)
+            f.get("tid") is None
+            or (side and f.get("side") != side)
             or (f.get("cloid") and f["cloid"] != order["cloid"])
             or not all(D(f[k]).is_finite() for k in ("sz", "px", "fee"))
             or D(f["sz"]) <= 0
@@ -269,7 +362,7 @@ def reconcile(order):
         or sum(D(f["sz"]) for f in fills) != expected
         or (state["status"] == "filled" and remaining)
     ):
-        return "RECONCILING", []
+        return _pending(order, "FILL_MISMATCH")
     return ("FILLED" if not remaining else "PARTIALLY_FILLED"), [
         dict(
             oid=str(f["oid"]),
@@ -281,3 +374,101 @@ def reconcile(order):
         )
         for f in sorted(fills, key=lambda row: row["time"])
     ]
+
+
+def _extended_check(order, master, direct):
+    """Only exact, corroborated evidence can resolve a missing order status."""
+    checks = order["reconciliation_checks"] = {
+        "orderStatus": "matched" if direct else order["reconciliation_reason"]
+    }
+    # Bound latency to one additional round of reads on the serial worker.
+    kinds = ("historicalOrders", "userFills", "openOrders", "clearinghouseState")
+    results = {}
+    with ThreadPoolExecutor(max_workers=len(kinds)) as pool:
+        pending = {key: pool.submit(info, key, user=master) for key in kinds}
+        for key, task in pending.items():
+            if task.exception() is not None:
+                checks[key] = "unavailable"
+                continue
+            data = task.result()
+            if key == "clearinghouseState":
+                data = data.get("assetPositions") if isinstance(data, dict) else None
+            if isinstance(data, list):
+                results[key] = data
+                checks[key] = "checked"
+            else:
+                checks[key] = "invalid"
+    if len(results) != len(kinds):
+        return _pending(order, "INCOMPLETE_EVIDENCE")
+
+    matches = [
+        state
+        for state in results["historicalOrders"]
+        if state["order"].get("cloid") == order["cloid"]
+    ]
+    checks["historicalOrders"] = "matched" if matches else "not_found"
+    if len(matches) > 1 or (
+        direct
+        and matches
+        and direct["order"].get("oid") != matches[0]["order"].get("oid")
+    ):
+        checks["historicalOrders"] = "conflict"
+        return _pending(order, "CONFLICTING_HISTORY")
+    if results["openOrders"]:
+        checks["openOrders"] = "unsettled"
+        return _pending(order, "OPEN_ORDERS_REQUIRE_REVIEW")
+    if not direct and not matches:
+        # A flat wallet and absent history cannot prove a rejection. Likewise,
+        # wallet size alone cannot identify a user's order.
+        return _pending(order, order["reconciliation_reason"])
+    state = direct or matches[0]
+    order["reconciliation_source"] = "orderStatus" if direct else "historicalOrders"
+    result, fills = _settlement(order, state, results["userFills"])
+    if result == "RECONCILING":
+        return result, fills
+    if (
+        direct
+        and matches
+        and _settlement(order, matches[0], results["userFills"]) != (result, fills)
+    ):
+        return _pending(order, "CONFLICTING_HISTORY")
+    checks["userFills"] = "verified"
+    quantity = sum((D(f["quantity"]) for f in fills), D(0))
+    if order["reduce_only"]:
+        quantity -= D(order["quantity"])
+    expected = quantity if order["side"] == "buy" else -quantity
+    positions = [
+        D(x["position"]["szi"])
+        for x in results["clearinghouseState"]
+        if x["position"]["coin"] == "ETH" and D(x["position"]["szi"])
+    ]
+    if positions != ([expected] if expected else []):
+        checks["clearinghouseState"] = "conflict"
+        return _pending(order, "WALLET_POSITION_MISMATCH")
+    checks["clearinghouseState"] = "verified"
+    return result, fills
+
+
+def reconcile(order):
+    master = os.environ["HL_ACCOUNT_ADDRESS"]
+    order["reconciliation_source"] = "orderStatus"
+    direct = None
+    try:
+        reply = info("orderStatus", user=master, oid=order["cloid"])
+        if reply["status"] == "order":
+            direct = reply["order"]
+        else:
+            order["reconciliation_reason"] = "UNKNOWN_CLOID"
+    except Exception:
+        # A failed lookup is distinct from an exchange-confirmed rejection.
+        order["reconciliation_reason"] = "ORDER_STATUS_UNAVAILABLE"
+    if (
+        now() - order.get("reconciliation_started_at", now()) > REVIEW_AFTER
+        or order.get("manual_review_requested_at") is not None
+    ):
+        return _extended_check(order, master, direct)
+    if not direct:
+        return "RECONCILING", []
+    if direct["status"] == "open":
+        return _pending(order, "ORDER_OPEN")
+    return _settlement(order, direct, info("userFills", user=master))
