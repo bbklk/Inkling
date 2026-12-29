@@ -46,7 +46,8 @@
   --t-46: 2.875rem;
 
   --gutter: clamp(20px, 4vw, 56px);
-  --measure: 1180px;
+  /* The column ends on the top bar's right edge at 1440 wide, and stops growing there. */
+  --measure: 1328px;
   --ease: cubic-bezier(0.2, 0.7, 0.2, 1);
 }
 
