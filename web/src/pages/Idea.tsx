@@ -12,6 +12,7 @@ import {
 import { exitText, planText } from '@/lib/plan'
 import { modeMark, readinessView, statusView } from '@/lib/status'
 import '@/styles/ideas.css'
+import { Analysis } from '@/components/Analysis'
 
 type Question = NonNullable<Idea['question']>
 
@@ -193,6 +194,8 @@ function Workspace({ idea, home, refetchHome }: { idea: Idea; home: Home | null;
           <span className="ideas-ink">Blue</span> is what Inkling took from your words and answers. <span className="tok pending">Dashed grey</span> is still open.
         </p>
       </section>
+
+      <Analysis analysis={idea.analysis} compact={Boolean(idea.question)} />
 
       {answered.length > 0 && (
         <section className="ideas-answers" aria-labelledby="ideas-answers">
