@@ -284,6 +284,12 @@ test('a simulation buy fills once, and its receipt shows in the strategy, the po
   await expect(said.locator('.exec-said[data-from="server"]')).toHaveText(served.reason)
   await expect(said.getByText('What the record shows')).toBeVisible()
   await expect(said).toContainText(`${bought} with test money`)
+  // What the answer rests on is the server's own evidence: this version, its replay window and the fills on record.
+  const basis = said.locator('.exec-basis')
+  await expect(basis.getByText('What this answer rests on')).toBeVisible()
+  await expect(basis.locator('[data-basis="version"] dd')).toHaveText(`Version ${s.version}, ETH, in the simulation`)
+  await expect(basis.locator('[data-basis="replay"] dd')).toContainText(/UTC to .* UTC, .*The condition was met on \d+ days?; \d+ simulated fills?/)
+  await expect(basis.locator('[data-basis="record"]')).toContainText(/Simulated fills on record\s*1/)
 
   // A receipt that was already there when a page opens is not stamped again.
   await page.reload()

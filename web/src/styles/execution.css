@@ -164,6 +164,12 @@
 .exec-facts > h4 { margin-bottom: 0; }
 .exec-facts .sheet dd { font-weight: 500; font-size: var(--t-15); }
 .exec-facts .sheet dt, .exec-facts .sheet dd { padding: 8px 0; }
+/* What an answer rests on is prose, so each label stands above its line: it reads the same in the narrow running view and on a wide page. */
+.exec-basis .sheet { grid-template-columns: minmax(0, 1fr); }
+.exec-basis .sheet dt { padding: 9px 0 0; border-bottom: 0; font-size: var(--t-13); }
+.exec-basis .sheet dd { padding: 2px 0 9px; font-weight: 400; }
+.exec-basis [data-basis='version'] > dd, .exec-basis [data-basis='record'] > dd, .exec-basis [data-basis='check'] > dd { font-weight: 500; }
+.exec-basis-note { display: block; margin-top: 4px; color: var(--graphite); font-size: var(--t-13); font-weight: 400; }
 .exec-trail { display: grid; gap: 6px; font-size: var(--t-15); }
 .exec-trail li { display: grid; grid-template-columns: 7.2em minmax(0, 1fr); gap: 12px; }
 .exec-trail time { color: var(--graphite); }

@@ -4,7 +4,7 @@
  * accepts, which records are new on screen, and how the server's records read in plain words.
  */
 import type {
-  Activity, Condition, ExecutionEventFields, ExplanationResponse, Fill, LastCheck, Mode, Money, Order, Plan, Portfolio, Position, Readiness, Strategy, UTC,
+  Activity, Condition, ExecutionEventFields, ExplanationResponse, Fill, LastCheck, Mode, Money, Order, Plan, Portfolio, Position, Readiness, Strategy, UTC, WhyEvidence,
 } from '@contract'
 import type { Pt } from './line'
 import type { SignatureSpec } from './signature'
@@ -920,6 +920,39 @@ export function questionText(q: Question, plan: Plan): string {
 
 /** The server's own answer to the question that was sent, or null when it sent none. */
 export const serverAnswer = (x: Pick<ExplanationResponse, 'reason'>): string | null => text(x.reason).trim() || null
+
+/** One thing an answer rests on. `kind` says which sort of fact it is, so a suggestion is never read as a fill. */
+export interface BasisLine { kind: 'version' | 'rule' | 'suggestion' | 'replay' | 'record' | 'check'; label: string; text: string; note?: string }
+
+const count = (n: number, one: string, many: string) => `${n} ${n === 1 ? one : many}`
+
+/**
+ * What the server says its answer rests on, line by line and in its own figures: the version and
+ * where it runs, the rule, the suggestion it began as, the 30-day replay, and what is on record.
+ * What the answer itself already says is not repeated. Empty when the server sent no evidence.
+ */
+export function basisOf(e: WhyEvidence | null | undefined, said: string | null = null): BasisLine[] {
+  if (!e) return []
+  const where = e.mode === 'Testnet' ? 'on the Hyperliquid testnet' : e.mode === 'Simulation' ? 'in the simulation' : 'watch only'
+  const lines: BasisLine[] = [{ kind: 'version', label: 'Version', text: `Version ${e.version}, ${e.symbol}, ${where}` }]
+  if (text(e.rule).trim()) lines.push({ kind: 'rule', label: 'The rule', text: e.rule.trim() })
+  if (text(e.recommendation).trim()) lines.push({ kind: 'suggestion', label: 'Suggestion it began as', text: e.recommendation.trim() })
+  const h = e.historical
+  lines.push(h
+    ? {
+        kind: 'replay',
+        label: 'Historical replay',
+        text: `${utcStamp(h.start)} to ${utcStamp(h.end)}, ${h.source}. The condition was met on ${count(h.trigger_days, 'day', 'days')}; `
+          + `${count(h.fill_count, 'simulated fill', 'simulated fills')} (${h.entry_count} in, ${h.exit_count} out, ${count(h.round_trip_count, 'round trip', 'round trips')}).`,
+        ...(text(h.note).trim() ? { note: h.note.trim() } : {}),
+      }
+    : { kind: 'replay', label: 'Historical replay', text: 'No replay of this version is on record.' })
+  const fills = e.mode === 'Testnet' ? 'Testnet fills on record' : e.mode === 'Simulation' ? 'Simulated fills on record' : 'Fills on record'
+  const happened = text(e.execution).trim()
+  lines.push({ kind: 'record', label: fills, text: e.fill_count === 0 ? 'None' : String(e.fill_count), ...(happened && !(said ?? '').includes(happened) ? { note: happened } : {}) })
+  lines.push({ kind: 'check', label: 'Last price check', text: e.last_check_time ? utcStamp(e.last_check_time) : 'None yet' })
+  return lines
+}
 
 /** What each version changed from the one before it, as the versions themselves show. */
 export function versionChanges(versions: readonly Pick<Strategy, 'version' | 'plan'>[]): string[] {

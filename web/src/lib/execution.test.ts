@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest'
-import type { Activity, ExplanationResponse, Fill, Plan, Portfolio, Strategy } from '@contract'
+import type { Activity, ExplanationResponse, Fill, Plan, Portfolio, Strategy, WhyEvidence } from '@contract'
 import {
+  basisOf,
   actionsFor, ago, agreedLine, agreement, answer, arrivals, awayText, confirmationKey, distance, fillKey, glance, immediateWindow, mergeEvents, mergeFills, money,
   narrate, passBaton, refusal, serverAnswer, sheetRows, simulationRoom, sizeWarning, span, takeBaton, tell, usesReference, versionChanges, windowDays,
   RequestInk, addTick, blockingText, checkingText, isChecking, liveSpan, outcomeUnknown, pledge, plotLive, signatureSpec, stampsOf,
@@ -739,5 +740,59 @@ describe('stampsOf', () => {
   it('keeps separate orders separate, oldest first', () => {
     const marks = stampsOf([fill({ cloid: '0xb', time: 20, side: 'sell' }), fill({ cloid: '0xa', time: 10 })])
     expect(marks.map((m) => [m.key, m.side])).toEqual([['0xa', 'buy'], ['0xb', 'sell']])
+  })
+})
+
+describe('basisOf', () => {
+  const evidence: WhyEvidence = {
+    question_kind: 'execution',
+    version: 1,
+    mode: 'Simulation',
+    symbol: 'ETH',
+    recommendation: 'Proposed interpretation. Verify amount, entry and exit.',
+    rule: 'Buy $20 of ETH. Entry condition is the next eligible check.',
+    execution: 'Latest Simulation buy fill was 0.0130 ETH at $1532.11.',
+    historical: {
+      start: 1795910400, end: 1798502400, source: 'Hyperliquid Testnet', trigger_days: 30, fill_count: 2, entry_count: 1, exit_count: 1, round_trip_count: 1,
+      note: 'A historical trigger does not establish a runtime fill.',
+    },
+    event_cursor: 8529,
+    fill_count: 1,
+    last_check_time: 1798571657,
+  }
+
+  it('is empty when the server sent no evidence', () => {
+    expect(basisOf(null)).toEqual([])
+    expect(basisOf(undefined)).toEqual([])
+  })
+
+  it('names the version, the rule, the suggestion, the replay and the record, each as its own kind', () => {
+    const lines = basisOf(evidence)
+    expect(lines.map((l) => l.kind)).toEqual(['version', 'rule', 'suggestion', 'replay', 'record', 'check'])
+    expect(lines[0]!.text).toBe('Version 1, ETH, in the simulation')
+    expect(lines[1]!.text).toBe(evidence.rule)
+    expect(lines[2]).toMatchObject({ label: 'Suggestion it began as', text: evidence.recommendation })
+    expect(lines[3]!.text).toBe('2026-11-29 00:00 UTC to 2026-12-29 00:00 UTC, Hyperliquid Testnet. The condition was met on 30 days; 2 simulated fills (1 in, 1 out, 1 round trip).')
+    expect(lines[3]!.note).toBe('A historical trigger does not establish a runtime fill.')
+    expect(lines[4]).toMatchObject({ label: 'Simulated fills on record', text: '1', note: evidence.execution })
+    expect(lines[5]!.text).toBe('2026-12-29 19:14 UTC')
+  })
+
+  it('does not repeat what the answer already says', () => {
+    const record = basisOf(evidence, `${evidence.execution} The sampled trigger price was $1531.35.`).find((l) => l.kind === 'record')!
+    expect(record.note).toBeUndefined()
+  })
+
+  it('says so when there is no replay, no fill and no check, and names testnet fills as such', () => {
+    const lines = basisOf({ ...evidence, mode: 'Testnet', historical: null, fill_count: 0, last_check_time: null, execution: '' })
+    expect(lines[0]!.text).toBe('Version 1, ETH, on the Hyperliquid testnet')
+    expect(lines.find((l) => l.kind === 'replay')!.text).toBe('No replay of this version is on record.')
+    expect(lines.find((l) => l.kind === 'record')).toEqual({ kind: 'record', label: 'Testnet fills on record', text: 'None' })
+    expect(lines.find((l) => l.kind === 'check')!.text).toBe('None yet')
+  })
+
+  it('counts one day and one fill in the singular', () => {
+    const one = basisOf({ ...evidence, historical: { ...evidence.historical!, trigger_days: 1, fill_count: 1, entry_count: 1, exit_count: 0, round_trip_count: 0 } })
+    expect(one.find((l) => l.kind === 'replay')!.text).toContain('met on 1 day; 1 simulated fill (1 in, 0 out, 0 round trips).')
   })
 })

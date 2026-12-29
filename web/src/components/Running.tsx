@@ -12,6 +12,7 @@ import { Stamp } from '@/components/execution/Stamp'
 import { Glyph, Mark, type MarkKind } from '@/components/Mark'
 import { Signature } from '@/components/Signature'
 import {
+  basisOf,
   actionCopy, actionDoes, actionsFor, ago, agreedLine, agreement, answer, arrivals, awayText, checkingText, confirmedAt, distance, fillKey, isChecking, mergeEvents, mergeFills, money,
   narrate, noActionReason, questionText, referenceName, serverAnswer, sheetRows, signatureSpec, span, stamp, takeBaton, versionChanges, windowDays,
   type Action, type Context, type Question, type SheetRow,
@@ -471,6 +472,29 @@ function Facts({ x, strategy, versions, asked }: { x: ExplanationResponse; strat
   )
 }
 
+/** What the server says its answer rests on. Shown only when it sent that with the answer. */
+function Basis({ x, said }: { x: ExplanationResponse; said: string | null }) {
+  const lines = useMemo(() => basisOf(x.evidence, said), [x.evidence, said])
+  if (lines.length === 0) return null
+  return (
+    <div className="exec-facts exec-basis">
+      <h4>What this answer rests on</h4>
+      <dl className="sheet">
+        {lines.map((line) => (
+          <div key={line.kind} data-basis={line.kind} style={{ display: 'contents' }}>
+            <dt>{line.label}</dt>
+            <dd className="exec-plain">
+              {line.text}
+              {line.note && <span className="exec-basis-note">{line.note}</span>}
+            </dd>
+          </div>
+        ))}
+      </dl>
+      {x.evidence?.event_cursor != null && <p className="tiny quiet num">Read from the record up to entry {x.evidence.event_cursor}.</p>}
+    </div>
+  )
+}
+
 function AskWhy({ strategy, versions, onFills }: { strategy: Strategy; versions: Strategy[]; onFills: (fills: Fill[]) => void }) {
   const ask = useAsk()
   const [asked, setAsked] = useState<Question | null>(null)
@@ -511,6 +535,7 @@ function AskWhy({ strategy, versions, onFills }: { strategy: Strategy; versions:
             {said
               ? <p className="exec-said num" data-from="server">{said}</p>
               : answer(asked, x, strategy, versions).map((line, i) => <p key={i} className="exec-said num" data-from="record">{line}</p>)}
+            <Basis x={x} said={said} />
             <Facts x={x} strategy={strategy} versions={versions} asked={asked} />
             {x.analysis && <div className="exec-lens"><Analysis analysis={x.analysis} compact /></div>}
           </div>
