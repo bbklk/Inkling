@@ -2,7 +2,7 @@ import { useState, type FormEvent } from 'react'
 import { Link, useNavigate } from 'react-router-dom'
 import { useMutation } from '@tanstack/react-query'
 import { ApiError, post } from '@/api/client'
-import { useLogout } from '@/api/queries'
+import { useLogout, usePersona } from '@/api/queries'
 import type { Session } from '@/api/types'
 import { useSession } from '@/state/session'
 import '@/styles/execution.css'
@@ -32,6 +32,7 @@ export function Account() {
   const navigate = useNavigate()
   const logout = useLogout()
   const change = useChangePasswordHere()
+  const persona = usePersona()
   const [current, setCurrent] = useState('')
   const [next, setNext] = useState('')
   const [show, setShow] = useState(false)
@@ -73,7 +74,18 @@ export function Account() {
           <li>
             <Link to="/onboarding">
               <b>Your investor profile</b>
-              <span>How you like to invest. It is read whenever one of your ideas is turned into a rule.</span>
+              {persona.data ? (
+                <>
+                  <span className="exec-persona" data-testid="persona">
+                    {persona.data.investor ? `You read ideas the way ${persona.data.investor === 'Custom' ? 'you described yourself' : `${persona.data.investor} would`}.` : 'No investor chosen yet.'}{' '}
+                    {persona.data.risk_label === 'Unspecified' ? 'You have not said what you do when prices fall.' : `When prices fall, you said you would: ${persona.data.risk_label.toLowerCase()}.`}{' '}
+                    {persona.data.first_idea && <>An idea to try: <q>{persona.data.first_idea}</q></>}
+                  </span>
+                  <span className="tiny">{persona.data.explanation} It is read whenever one of your ideas is turned into a rule. Open it to change it.</span>
+                </>
+              ) : (
+                <span>How you like to invest. It is read whenever one of your ideas is turned into a rule.</span>
+              )}
             </Link>
           </li>
           <li>

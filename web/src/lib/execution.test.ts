@@ -1,7 +1,8 @@
 import { describe, expect, it } from 'vitest'
-import type { Activity, Explanation, Fill, Plan, Strategy } from '@/api/types'
+import type { Activity, ExplanationResponse, Fill, Plan, Portfolio, Strategy } from '@contract'
 import {
-  actionsFor, ago, answer, awayText, confirmationKey, distance, mergeEvents, mergeFills, money, narrate, refusal, span, tell, usesReference,
+  actionsFor, ago, agreedLine, agreement, answer, arrivals, awayText, confirmationKey, distance, fillKey, glance, immediateWindow, mergeEvents, mergeFills, money,
+  narrate, passBaton, refusal, serverAnswer, sheetRows, simulationRoom, sizeWarning, span, takeBaton, tell, usesReference, versionChanges, windowDays,
 } from './execution'
 
 const plan = (over: Partial<Plan> = {}): Plan => ({
@@ -70,6 +71,168 @@ describe('refusal', () => {
     expect(refusal(409, 'Testnet strategy already active', 'x').kind).toBe('in-use')
     expect(refusal(422, 'Invalid plan or venue limits', 'x').kind).toBe('limits')
     expect(refusal(500, null, 'The server had a problem.').title).toBe('The server had a problem.')
+  })
+
+  it('tells a replay that is too old from one that is missing, and never calls either a start', () => {
+    const old = refusal(409, 'Replay the exact current plan before activation', 'x')
+    expect(old.kind).toBe('old-replay')
+    expect(old.next).toContain('Nothing was started')
+    expect(old.next).toContain('fresh replay')
+    expect(refusal(409, 'Replay and confirm this version', 'x').kind).toBe('replay')
+  })
+
+  it('explains a draft that did not start as a testnet idea', () => {
+    const r = refusal(409, 'Create a fresh Testnet proposal and replay it', 'x')
+    expect(r.kind).toBe('origin')
+    expect(r.title).toContain('testnet')
+  })
+})
+
+describe('what is agreed', () => {
+  it('lists every fact of a plan, one per line', () => {
+    const rows = sheetRows(plan({ amount: '20', entry: { op: 'now' } }))
+    expect(rows.map((r) => r.label)).toEqual(['Asset', 'Instrument', 'Direction', 'Size', 'Leverage', 'Trigger', 'Reference', 'Expires', 'Maximum entries', 'Exit', 'Runs on'])
+    const by = Object.fromEntries(rows.map((r) => [r.key, r]))
+    expect(by.instrument!.value).toBe('Simulated ETH, no exchange')
+    expect(by.size!.value).toBe('$20.00 of test money')
+    expect(by.leverage!.value).toBe('1×, fixed')
+    expect(by.reference!.value).toBe('Not used by this trigger')
+    expect(by.mode!.note).toBe('Test money, no exchange. Fills are simulated at the live price.')
+    expect(by.mode!.mark).toBe('simulated')
+  })
+
+  it('says per entry what a plan in parts puts in, and names the testnet instrument', () => {
+    const rows = sheetRows(plan({ mode: 'Testnet', amount: '90', installments: 3, interval_days: 1 }))
+    const by = Object.fromEntries(rows.map((r) => [r.key, r.value]))
+    expect(by.size).toBe('$90.00 of test funds, $30.00 per entry')
+    expect(by.entries).toBe('3, one every 1 day')
+    expect(by.instrument).toBe('ETH perpetual on the Hyperliquid testnet')
+  })
+
+  it('lists no order lines for a plan that only watches', () => {
+    const keys = sheetRows(plan({ mode: 'Watch' })).map((r) => r.key)
+    expect(keys).toEqual(['asset', 'instrument', 'orders', 'trigger', 'reference', 'expires', 'mode'])
+  })
+
+  const confirmed = (over: Partial<NonNullable<Strategy['confirmation']>> = {}): Strategy => ({
+    ...strategy({ amount: '20', entry: { op: 'now' } }, 'MONITORING'),
+    confirmation: {
+      request_id: 'q', strategy_id: 's1', version: 1, confirmed_version: 1, idempotency_key: 'confirm-s1-v1', user_id: 'u', confirmed_at: 1798557274,
+      plan: plan({ amount: '20', entry: { op: 'now' } }), leverage: 1,
+      replay: { request_id: 'b', data_version: 'd6a3c350aa11bb22', start: 1795910400, end: 1798502400, replay_version: 2 },
+      ...over,
+    },
+  })
+
+  it('reads what was agreed from the stored confirmation', () => {
+    const a = agreement(confirmed())!
+    expect(a.version).toBe(1)
+    expect(a.at).toBe(1798557274)
+    expect(a.leverage).toBe(1)
+    expect(a.plan.amount).toBe('20')
+    expect(a.replay).toEqual({ start: 1795910400, end: 1798502400, data_version: 'd6a3c350aa11bb22' })
+    expect(agreedLine(a, 1798557300)).toBe('You agreed to version 1 at 15:14:34 UTC')
+    expect(agreedLine(a, 1798557274 + 86400)).toBe('You agreed to version 1 at 15:14:34 UTC on 2026-12-29')
+    expect(windowDays(a.replay!.start, a.replay!.end)).toBe('2026-11-29 to 2026-12-28')
+  })
+
+  it('has no agreement for a draft, for another version, or without a stored replay window', () => {
+    expect(agreement(strategy())).toBeNull()
+    expect(agreement({ ...confirmed(), version: 2 })).toBeNull()
+    expect(agreement(confirmed({ replay: null }))!.replay).toBeNull()
+  })
+})
+
+describe('warnings before starting', () => {
+  const book = (cash: string, positions: Portfolio['positions'] = []): Pick<Portfolio, 'accounts' | 'positions'> => ({
+    accounts: [{ mode: 'Simulation', cash, fees: '0', realized: '0' }, { mode: 'Testnet', cash: '-20', fees: '0', realized: '0' }],
+    positions,
+  })
+  const short = { open: true, strategy_id: 's9', version: 1, mode: 'Simulation' as const, side: 'sell' as const, symbol: 'ETH', quantity: '0.1', price: '1500', opened_at: 1 }
+
+  it('counts free test money the way an order is checked: cash, less twice what open shorts brought in', () => {
+    expect(simulationRoom(book('9980.08'))).toBeCloseTo(9980.08, 6)
+    expect(simulationRoom(book('10150', [short]))).toBeCloseTo(9850, 6)
+    expect(simulationRoom(book('10150', [{ ...short, open: false }]))).toBeCloseTo(10150, 6)
+    expect(simulationRoom({ accounts: [], positions: [] })).toBeNull()
+  })
+
+  it('warns only when one entry does not fit, and only in the simulation', () => {
+    expect(sizeWarning(plan({ amount: '100' }), book('9980'))).toBeNull()
+    expect(sizeWarning(plan({ amount: '12000' }), book('9980'))).toEqual({ each: 12000, room: 9980, entries: 1 })
+    expect(sizeWarning(plan({ amount: '12000', installments: 4 }), book('9980'))).toBeNull()
+    expect(sizeWarning(plan({ amount: '12000', installments: 4 }), book('2500'))).toEqual({ each: 3000, room: 2500, entries: 4 })
+    expect(sizeWarning(plan({ amount: '12000', mode: 'Testnet' }), book('9980'))).toBeNull()
+    expect(sizeWarning(plan({ amount: '12000', mode: 'Watch' }), book('9980'))).toBeNull()
+    expect(sizeWarning(plan({ amount: '12000' }), undefined)).toBeNull()
+  })
+
+  it('leaves no room for the fee on an order of exactly what is free', () => {
+    expect(sizeWarning(plan({ amount: '9980' }), book('9980'))).not.toBeNull()
+    expect(sizeWarning(plan({ amount: '9900' }), book('9980'))).toBeNull()
+  })
+
+  it('gives a right-away testnet order its confirm-by time, and nothing else one', () => {
+    expect(immediateWindow(plan({ mode: 'Testnet', entry: { op: 'now' } }), 1000)).toEqual({ confirmBy: 1900 })
+    expect(immediateWindow(plan({ mode: 'Testnet', entry: { op: 'now' } }), undefined)).toEqual({ confirmBy: null })
+    expect(immediateWindow(plan({ mode: 'Testnet' }), 1000)).toBeNull()
+    expect(immediateWindow(plan({ mode: 'Simulation', entry: { op: 'now' } }), 1000)).toBeNull()
+  })
+})
+
+describe('from the review to the running view', () => {
+  it('hands over only to the same strategy, and only for a moment', () => {
+    passBaton('s1', true, 1000)
+    expect(takeBaton('s2', 1100)).toBeNull()
+    expect(takeBaton('s1', 1100)).toEqual({ strategy_id: 's1', at: 1000, pressed: true })
+    // Reading it does not use it up: a view that is drawn twice in a row still finds it.
+    expect(takeBaton('s1', 1200)?.pressed).toBe(true)
+    expect(takeBaton('s1', 1000 + 3001)).toBeNull()
+  })
+
+  it('remembers that the reader pressed, when the sheet then leaves the page', () => {
+    passBaton('s1', true, 5000)
+    passBaton('s1', false, 5040)
+    expect(takeBaton('s1', 5100)).toEqual({ strategy_id: 's1', at: 5040, pressed: true })
+  })
+
+  it('counts a draft that started somewhere else as arriving, briefly, but not as pressed', () => {
+    passBaton('s3', false, 9000)
+    expect(takeBaton('s3', 9100)).toEqual({ strategy_id: 's3', at: 9000, pressed: false })
+    expect(takeBaton('s3', 9000 + 401)).toBeNull()
+  })
+})
+
+describe('arrivals', () => {
+  it('names only what was not on screen before, once', () => {
+    expect(arrivals(new Set(['a', 'b']), ['a', 'b'])).toEqual([])
+    expect(arrivals(new Set(['a']), ['c', 'a', 'b', 'c'])).toEqual(['c', 'b'])
+    expect(arrivals(new Set<string>(), [])).toEqual([])
+  })
+
+  it('names a fill the same way wherever it is listed', () => {
+    expect(fillKey(fill())).toBe('0xabc:sim-1:t1')
+    expect(fillKey(fill({ oid: 'sim-2' }))).not.toBe(fillKey(fill()))
+  })
+})
+
+describe('glance', () => {
+  const position = { open: true, mode: 'Simulation' as const, side: 'buy' as const, symbol: 'ETH', quantity: '0.0129' }
+
+  it('says what is held and what is running, each ledger by name', () => {
+    expect(glance([], [])).toEqual({ holds: 'You hold nothing right now.', runs: 'Nothing is running.' })
+    expect(glance([position], [{ mode: 'Simulation' }])).toEqual({ holds: 'You hold 0.0129 ETH in the simulation.', runs: 'One strategy is running.' })
+    const two = glance([position, { ...position, mode: 'Testnet', side: 'sell', quantity: '0.01' }], [{ mode: 'Simulation' }, { mode: 'Testnet' }, { mode: 'Watch' }])
+    expect(two.holds).toBe('You hold 0.0129 ETH in the simulation and are short 0.01 ETH on the testnet.')
+    expect(two.runs).toBe('Three strategies are running, one of them only watching.')
+  })
+
+  it('introduces two positions in the same ledger once', () => {
+    expect(glance([position, { ...position, quantity: '0.0130' }], []).holds).toBe('You hold 0.0129 ETH and 0.0130 ETH in the simulation.')
+  })
+
+  it('does not count a closed position, and says when everything only watches', () => {
+    expect(glance([{ ...position, open: false }], [{ mode: 'Watch' }])).toEqual({ holds: 'You hold nothing right now.', runs: 'One strategy is running, and it only watches.' })
   })
 })
 
@@ -163,7 +326,30 @@ describe('narrate', () => {
     ])
   })
 
-  it('tells a resume from a confirmation by what came before', () => {
+  it('uses what the event itself says before anything is guessed', () => {
+    expect(tell({ time: 1, type: 'ACTIVE', action: 'resume' }).text).toBe('You resumed your strategy')
+    // An older PAUSED before it no longer decides: the event names its own action.
+    expect(tell({ time: 1, type: 'ACTIVE', action: 'confirm' }, {}, 'PAUSED').text).toBe('Your strategy was confirmed')
+    expect(tell({ time: 1, type: 'FILLED', mode: 'Simulation', symbol: 'ETH', side: 'buy', quantity: '0.0129', price: '1543.221225', fee: '0.0089', fill_count: 1, reduce_only: false }))
+      .toEqual({ text: 'Bought 0.0129 ETH at $1,543.22 with test money', kind: 'simulated' })
+    expect(tell({ time: 1, type: 'FILLED', mode: 'Testnet', symbol: 'ETH', side: 'sell', quantity: '0.0129', price: '1543.078075', fill_count: 2, reduce_only: true }))
+      .toEqual({ text: 'Sold 0.0129 ETH at an average of $1,543.08 in 2 fills on the testnet, closing the position', kind: 'testnet' })
+    expect(tell({ time: 1, type: 'PARTIALLY_FILLED', mode: 'Testnet', symbol: 'ETH', side: 'buy', quantity: '0.005', price: '1500' }).text)
+      .toBe('Partly filled: bought 0.005 ETH at $1,500.00 on the testnet')
+    expect(tell({ time: 1, type: 'CLOSED', action: 'alert', symbol: 'ETH', price: '1527.1' })).toEqual({ text: 'ETH met your condition at $1,527.10. Watch only, so nothing was bought', kind: 'watch' })
+    expect(tell({ time: 1, type: 'CANCELLED', action: 'cancel', side: 'sell' }).text).toBe('You cancelled it before anything was sold')
+    expect(tell({ time: 1, type: 'ORDER_SUBMITTED', reduce_only: true }).text).toBe('Closing order sent to the testnet')
+  })
+
+  it('puts the newer event names in plain words', () => {
+    expect(tell({ time: 1, type: 'POSITION_MISMATCH', mode: 'Testnet' })).toEqual({ text: 'The testnet wallet no longer agrees with the position recorded for this strategy. Nothing is assigned or changed automatically', kind: 'problem' })
+    expect(tell({ time: 1, type: 'POSITION_RECONCILED', mode: 'Testnet' })).toEqual({ text: 'The testnet wallet agrees with this strategy\u2019s position again', kind: 'testnet' })
+    expect(tell({ time: 1, type: 'MONITORING', reason: 'Installment deferred by simulation budget' }).kind).toBe('problem')
+    expect(tell({ time: 1, type: 'MONITORING', reason: 'Installment deferred by simulation budget' }).text).toContain('put off')
+    expect(tell({ time: 1, type: 'RECONCILING' }).text).toContain('never sent again under a new id')
+  })
+
+  it('still tells a resume from a confirmation by what came before, for records that do not say', () => {
     const events: Activity[] = [
       { cursor: 1, time: 1, type: 'ACTIVE', strategy_id: 's1', version: 1, mode: 'Simulation' },
       { cursor: 2, time: 2, type: 'PAUSED', strategy_id: 's1', version: 1 },
@@ -209,9 +395,23 @@ describe('merging', () => {
 })
 
 describe('answer', () => {
-  const explanation = (over: Partial<Explanation> = {}): Explanation => ({
-    request_id: 'r', strategy_id: 's1', version: 1, status: 'MONITORING', reason: 'Proposed interpretation.', entry: { op: 'now' },
-    last_check: { time: 1798552942, price: '1545.55', reference: '1574.8' }, events: trail, fills: [fill()], summary: '', ...over,
+  const own = (events: Activity[]) => events.map((e) => ({ ...e, strategy_id: 's1' }))
+  const explanation = (over: Partial<ExplanationResponse> = {}): ExplanationResponse => ({
+    request_id: 'r', strategy_id: 's1', version: 1, status: 'MONITORING', reason: '', entry: { op: 'now' },
+    last_check: { time: 1798552942, price: '1545.55', reference: '1574.8' }, events: own(trail), fills: [fill()], analysis: null, summary: '', ...over,
+  })
+
+  it('prefers the sentence the server sent, and stands in only when it sent none', () => {
+    expect(serverAnswer(explanation({ reason: ' Latest buy fill was 0.0129 ETH at $1543.221225. ' }))).toBe('Latest buy fill was 0.0129 ETH at $1543.221225.')
+    expect(serverAnswer(explanation({ reason: '   ' }))).toBeNull()
+    expect(serverAnswer(explanation())).toBeNull()
+  })
+
+  it('lists version changes on their own, for the question the server does not answer', () => {
+    const v1 = strategy()
+    const v2 = { ...strategy({ entry: { op: 'drop', value: 5 } }), version: 2 }
+    expect(versionChanges([v1])).toEqual([])
+    expect(versionChanges([v1, v2])).toEqual(['Version 2: trigger went from if it drops 3% from today\u2019s UTC open to if it drops 5% from today\u2019s UTC open.'])
   })
 
   it('explains a buy with the rule, the checked price and the fill', () => {
@@ -221,7 +421,7 @@ describe('answer', () => {
   })
 
   it('says how far the price is while it waits', () => {
-    const x = explanation({ status: 'ACTIVE', fills: [], events: trail.slice(0, 2), last_check: { time: 1798552970, price: '1545.25', reference: '1574.8' } })
+    const x = explanation({ status: 'ACTIVE', fills: [], events: own(trail.slice(0, 2)), last_check: { time: 1798552970, price: '1545.25', reference: '1574.8' } })
     const lines = answer('waiting', x, strategy())
     expect(lines).toHaveLength(1)
     expect(lines[0]).toContain('drop 3% from today\u2019s UTC open ($1,574.80)')
@@ -230,7 +430,7 @@ describe('answer', () => {
   })
 
   it('does not claim a buy that never happened', () => {
-    const x = explanation({ status: 'CANCELLED', fills: [], events: [...trail.slice(0, 2), { cursor: 80, time: 1798552980, type: 'CANCELLED', strategy_id: 's1', version: 1 }] })
+    const x = explanation({ status: 'CANCELLED', fills: [], events: own([...trail.slice(0, 2), { cursor: 80, time: 1798552980, type: 'CANCELLED', strategy_id: 's1', version: 1 }]) })
     const lines = answer('bought', x, strategy({}, 'CANCELLED'))
     expect(lines[0]).toBe('Nothing has been bought for this version.')
     expect(lines[1]).toBe('You cancelled it at 14:03:00 UTC, before the condition was met.')
@@ -242,7 +442,7 @@ describe('answer', () => {
       { cursor: 79, time: 1798552952, type: 'TRIGGERED', strategy_id: 's1', version: 1, reason: 'Requested close', price: '1545.5' },
       { cursor: 80, time: 1798552952, type: 'FILLED', strategy_id: 's1', version: 1, reason: 'Requested close' },
     ]
-    const x = explanation({ status: 'CLOSED', events, fills: [fill(), fill({ oid: 'sim-2', trade_id: 't2', side: 'sell', price: '1544.72725', time: 1798552952 })] })
+    const x = explanation({ status: 'CLOSED', events: own(events), fills: [fill(), fill({ oid: 'sim-2', trade_id: 't2', side: 'sell', price: '1544.72725', time: 1798552952 })] })
     const lines = answer('bought', x, strategy({ entry: { op: 'now' } }, 'CLOSED'))
     expect(lines[lines.length - 1]).toBe('The position was closed at $1,544.73 on 2026-12-29 14:02:32 UTC, because you asked to close it.')
   })
@@ -250,7 +450,7 @@ describe('answer', () => {
   it('lists what changed between versions', () => {
     const v1 = strategy()
     const v2 = { ...strategy({ entry: { op: 'drop', value: 5 } }), version: 2 }
-    const lines = answer('changed', explanation({ version: 2, fills: [], status: 'AWAITING_CONFIRMATION', events: trail.slice(0, 1) }), v2, [v1, v2])
+    const lines = answer('changed', explanation({ version: 2, fills: [], status: 'AWAITING_CONFIRMATION', events: own(trail.slice(0, 1)) }), v2, [v1, v2])
     expect(lines[0]).toBe('This is version 2. Version 2: trigger went from if it drops 3% from today\u2019s UTC open to if it drops 5% from today\u2019s UTC open.')
     expect(lines[1]).toBe('One thing has been recorded for it. The latest, at 14:02:10 UTC on 2026-12-29: your strategy was drafted.')
   })

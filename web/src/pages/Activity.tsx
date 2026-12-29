@@ -1,10 +1,11 @@
 import { useMemo } from 'react'
 import { Link, useSearchParams } from 'react-router-dom'
+import type { Fill, Mode } from '@contract'
 import { ApiError } from '@/api/client'
-import { useHome, usePortfolio } from '@/api/queries'
-import type { Activity, Fill, Money, Strategy } from '@/api/types'
-import { contextOf, EventGlyph, useEvents } from '@/components/Running'
-import { isExitReason, money, narrate, type Line } from '@/lib/execution'
+import { useActivity, useHome } from '@/api/queries'
+import type { Activity, Money, Strategy } from '@/api/types'
+import { contextOf, EventGlyph, isSettled, Receipt, useArrivals, useEvents, useLedger } from '@/components/Running'
+import { fillKey, isClosingFill, money, narrate, type Line } from '@/lib/execution'
 import { usd, utcClockSeconds, utcDay, utcStamp } from '@/lib/format'
 import { opNames, planText, type Op } from '@/lib/plan'
 import { modeName } from '@/lib/status'
@@ -22,6 +23,7 @@ function reasonText(reason: string): string {
     'Alert triggered': 'Your condition was met (watch only)',
     'Shared wallet capacity': 'The shared testnet wallet was in use or at its limit for today',
     'Simulation budget': 'Not enough test money left for this size',
+    'Installment deferred by simulation budget': 'Not enough test money for the next scheduled entry, so it was put off',
     'Venue rejected the order': 'The exchange refused the order',
     REJECTED: 'The exchange refused the order',
     PRECHECK_FAILED: 'The order did not pass the checks made before sending, so it was not sent',
@@ -31,19 +33,27 @@ function reasonText(reason: string): string {
   return known[reason] ?? reason
 }
 
-function Entry({ line, strategy, fills, named }: { line: Line<Activity>; strategy: Strategy | undefined; fills: Fill[]; named: boolean }) {
+const FILL = new Set(['FILLED', 'PARTIALLY_FILLED'])
+const isMode = (value: unknown): value is Mode => value === 'Simulation' || value === 'Testnet' || value === 'Watch'
+
+function Entry({ line, strategy, fills, named, arrived }: { line: Line<Activity>; strategy: Strategy | undefined; fills: Fill[]; named: boolean; arrived: boolean }) {
   const e = line.event
   const reason = typeof e.reason === 'string' ? e.reason : ''
   const cloid = typeof e.cloid === 'string' ? e.cloid : ''
-  const filled = cloid ? fills.filter((f) => f.cloid === cloid) : []
-  const mode = (e.mode as Strategy['plan']['mode'] | undefined) ?? strategy?.plan.mode
+  const isFill = FILL.has(e.type)
+  // The event says what was done; the receipt is joined on only to show the exchange's own order id.
+  const receipts = isFill && cloid ? fills.filter((f) => f.cloid === cloid) : []
+  const mode = isMode(e.mode) ? e.mode : strategy?.plan.mode
+  const symbol = e.symbol ?? strategy?.plan.symbol ?? ''
+  const stamped = arrived && isFill
   return (
-    <li data-type={e.type} data-cursor={e.cursor}>
+    <li data-type={e.type} data-cursor={e.cursor} data-arrived={stamped || undefined} className={stamped ? 'm-wash' : undefined}>
       <time className="num" dateTime={new Date(e.time * 1000).toISOString()}>{utcClockSeconds(e.time)}</time>
       <details>
         <summary>
-          <EventGlyph kind={line.told.kind} />
-          <span>{line.told.text}{named && strategy && <small>{planText(strategy.plan)}</small>}</span>
+          <span className={stamped ? 'exec-glyph m-stamp' : 'exec-glyph'}><EventGlyph kind={line.told.kind} /></span>
+          <span className="exec-told">{line.told.text}</span>
+          {named && strategy && <small>{planText(strategy.plan)}</small>}
         </summary>
         <div className="exec-more">
           <dl className="sheet">
@@ -55,16 +65,20 @@ function Entry({ line, strategy, fills, named }: { line: Line<Activity>; strateg
             )}
             {e.version !== undefined && <><dt>Version</dt><dd>{e.version}</dd></>}
             {mode && <><dt>Runs on</dt><dd>{modeName[mode]}</dd></>}
-            {e.price !== undefined && <><dt>Price checked</dt><dd>{usd(e.price as Money)}</dd></>}
+            {isFill && e.side && e.quantity && e.price ? (
+              <>
+                <dt>{isClosingFill(e) ? 'Closing fill' : 'Fill'}</dt>
+                <dd>{e.side === 'buy' ? 'Bought' : 'Sold'} {e.quantity} {symbol} at {usd(e.price)}{(e.fill_count ?? 1) > 1 ? `, the average of ${e.fill_count} fills` : ''}</dd>
+                {e.fee !== undefined && <><dt>Fee</dt><dd>{money(e.fee)}</dd></>}
+              </>
+            ) : e.price !== undefined && <><dt>Price checked</dt><dd>{usd(e.price)}</dd></>}
             {e.amount !== undefined && <><dt>Amount</dt><dd>{usd(e.amount as Money)}</dd></>}
             {reason && <><dt>Reason</dt><dd>{reasonText(reason)}</dd></>}
-            {filled.map((f) => (
-              <FillFacts key={`${f.oid}:${f.trade_id}`} fill={f} closing={isExitReason(reason)} />
-            ))}
-            {cloid && <><dt>Client order id</dt><dd className="exec-id">{cloid}</dd></>}
+            {receipts.length === 0 && cloid && <><dt>Client order id</dt><dd className="exec-id">{cloid}</dd></>}
             {typeof e.post_id === 'string' && <><dt>Shared strategy</dt><dd><Link to={`/post/${e.post_id}`}>Open the post</Link></dd></>}
             <dt>Recorded</dt><dd>{utcStamp(e.time)}, entry {e.cursor}, as {e.type}</dd>
           </dl>
+          {receipts.map((f) => <Receipt key={fillKey(f)} fill={f} />)}
           {e.strategy_id && <p className="small"><Link to={`/strategy/${e.strategy_id}`}>Open the strategy</Link></p>}
         </div>
       </details>
@@ -72,28 +86,20 @@ function Entry({ line, strategy, fills, named }: { line: Line<Activity>; strateg
   )
 }
 
-function FillFacts({ fill, closing }: { fill: Fill; closing: boolean }) {
-  return (
-    <>
-      <dt>{closing ? 'Closing fill' : 'Fill'}</dt>
-      <dd>{fill.side === 'buy' ? 'Bought' : 'Sold'} {fill.quantity} {fill.symbol} at {usd(fill.price)}, fee {money(fill.fee)}</dd>
-      <dt>{fill.mode === 'Testnet' ? 'Exchange order id' : 'Order id (simulated)'}</dt>
-      <dd className="exec-id">{fill.oid}</dd>
-    </>
-  )
-}
-
 export function ActivityPage() {
   const [params, setParams] = useSearchParams()
   const chosen = params.get('strategy') ?? ''
   const history = useEvents()
+  const first = useActivity()
   const home = useHome()
-  const portfolio = usePortfolio()
+  const portfolio = useLedger()
 
   const byId = useMemo(() => new Map((home.data?.strategies ?? []).map((s) => [s.strategy_id, s])), [home.data])
   const fills = portfolio.data?.fills ?? []
+  // An entry the live stream adds while the page is open is stamped once, where it lands.
+  const arrived = useArrivals(history.events.map((e) => e.cursor), isSettled(first) && !history.isPending)
 
-  // Sentences are worked out oldest first (a resume is only a resume after a pause), then shown newest first.
+  // Told oldest first, because the oldest records only mean something after what came before them, then shown newest first.
   const lines = useMemo(() => narrate(history.events, (id) => contextOf(id ? byId.get(id) : undefined)), [history.events, byId])
 
   const options = useMemo(() => {
@@ -130,7 +136,7 @@ export function ActivityPage() {
   return (
     <main className="page">
       <h1 className="exec-title">Activity</h1>
-      <p className="exec-sub">Everything that happened, newest first. Open an entry to see what was recorded. Times are UTC.</p>
+      <p className="exec-sub">The ledger of everything that happened, newest first. Open a line to see what was recorded. Times are UTC.</p>
 
       {options.length > 0 && (
         <div className="exec-filter">
@@ -165,7 +171,14 @@ export function ActivityPage() {
             <h2>{d.day}</h2>
             <ol className="timeline exec-feed">
               {d.lines.map((l) => (
-                <Entry key={l.event.cursor} line={l} strategy={l.event.strategy_id ? byId.get(l.event.strategy_id) : undefined} fills={fills} named={!chosen} />
+                <Entry
+                  key={l.event.cursor}
+                  line={l}
+                  strategy={l.event.strategy_id ? byId.get(l.event.strategy_id) : undefined}
+                  fills={fills}
+                  named={!chosen}
+                  arrived={arrived.has(l.event.cursor)}
+                />
               ))}
             </ol>
           </section>

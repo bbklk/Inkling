@@ -1,21 +1,26 @@
-import { useEffect, useMemo, useState } from 'react'
+import { Fragment, useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from 'react'
+import { createPortal } from 'react-dom'
 import { Link } from 'react-router-dom'
-import { useQuery, useQueryClient } from '@tanstack/react-query'
-import { ApiError, get } from '@/api/client'
-import { keys, useActivity, useExplain, usePortfolio, useStrategyAction } from '@/api/queries'
-import type { Activity, ActivityPage, Explanation, Fill, Position, Strategy, StrategyBundle } from '@/api/types'
+import { useMutation, useQuery, useQueryClient, type UseQueryResult } from '@tanstack/react-query'
+import type { ExplanationResponse, Fill, LastCheck, Portfolio, Position } from '@contract'
+import { ApiError, get, post } from '@/api/client'
+import { keys, useActivity, usePortfolio, useStrategyAction } from '@/api/queries'
+import type { Activity, ActivityPage, Strategy, StrategyBundle } from '@/api/types'
+import { Analysis } from '@/components/Analysis'
 import { Glyph, Mark, type MarkKind } from '@/components/Mark'
 import {
-  actionCopy, actionDoes, actionsFor, ago, answer, awayText, confirmedAt, distance, mergeEvents, mergeFills, money, narrate, noActionReason, questionText, referenceName, span, stamp,
-  type Action, type Check, type Context, type Happening, type Question,
+  actionCopy, actionDoes, actionsFor, ago, agreedLine, agreement, answer, arrivals, awayText, confirmedAt, distance, fillKey, mergeEvents, mergeFills, money,
+  narrate, noActionReason, questionText, referenceName, serverAnswer, sheetRows, span, stamp, takeBaton, versionChanges, windowDays,
+  type Action, type Context, type Question, type SheetRow,
 } from '@/lib/execution'
-import { nowSeconds, pct, usd, utcClock, utcClockSeconds, utcDay, utcStamp } from '@/lib/format'
-import { conditionText, exitText } from '@/lib/plan'
+import { newId, nowSeconds, pct, usd, utcClock, utcClockSeconds, utcDay, utcStamp } from '@/lib/format'
+import { reducedMotion, useTween } from '@/lib/motion'
+import { conditionText, exitText, planText } from '@/lib/plan'
 import { modeMark, modeName, statusView } from '@/lib/status'
 import { useSession } from '@/state/session'
 import '@/styles/execution.css'
 
-// ── Shared pieces, also used by the portfolio and the activity page ─────────
+// ── Shared pieces, also used by the review, the portfolio and the activity page ──
 
 /** The current time in whole seconds, refreshed every second while mounted. */
 export function useNow(): number {
@@ -66,6 +71,13 @@ export function useEvents() {
   }
 }
 
+/**
+ * The portfolio as the contract types it. The shared hook still carries an older copy of the
+ * fill and position types, in which ids the server always sends are optional.
+ */
+export const useLedger = () => usePortfolio() as UseQueryResult<Portfolio>
+
+/** For events recorded before they named their own asset and side. */
 export const contextOf = (s: Strategy | undefined): Context | undefined =>
   s ? { symbol: s.plan.symbol, side: s.plan.side, mode: s.plan.mode } : undefined
 
@@ -74,27 +86,116 @@ export function EventGlyph({ kind }: { kind: MarkKind | null }) {
   return kind ? <Glyph kind={kind} /> : <span className="exec-dot" aria-hidden="true" />
 }
 
+/** How long a record that has just arrived keeps the classes that stamp it. Longer than the wash, shorter than a glance away. */
+const HOLD_MS = 2600
+
+/**
+ * The names that came on screen after the first settled list. Each stays in the result for a
+ * moment, long enough to be stamped once, and never returns: what was there on load is never
+ * in it, and nothing is stamped twice.
+ */
+export function useArrivals<K>(names: readonly K[] | undefined, settled: boolean): ReadonlySet<K> {
+  const [track, setTrack] = useState<{ seen: Set<K> | null; fresh: Set<K> }>({ seen: null, fresh: new Set() })
+  let current = track
+  if (names && settled) {
+    if (track.seen === null) current = { seen: new Set(names), fresh: track.fresh }
+    else {
+      const added = arrivals(track.seen, names)
+      if (added.length) current = { seen: new Set([...track.seen, ...added]), fresh: new Set([...track.fresh, ...added]) }
+    }
+    // Known before this render reaches the screen, so an arrival is never shown unstamped first.
+    if (current !== track) setTrack(current)
+  }
+  const waiting = current.fresh.size
+  useEffect(() => {
+    if (!waiting) return
+    const timer = setTimeout(() => setTrack((t) => ({ seen: t.seen, fresh: new Set() })), HOLD_MS)
+    return () => clearTimeout(timer)
+  }, [waiting])
+  return current.fresh
+}
+
+/** True once a list has been read from the server since this screen opened, or was already fresh when it did. */
+export const isSettled = (query: { data: unknown; isFetching: boolean; isFetchedAfterMount: boolean }) =>
+  query.data !== undefined && (query.isFetchedAfterMount || !query.isFetching)
+
+/**
+ * A figure that runs to its new value when it changes while it is on screen. `from` makes it
+ * start there the first time, for a figure that only exists because of what just happened.
+ */
+export function Counted({ value, from, format }: { value: number; from?: number; format: (shown: number, settled: boolean) => string }) {
+  const [target, setTarget] = useState(from ?? value)
+  useEffect(() => { setTarget(value) }, [value])
+  const shown = useTween(target)
+  return <>{format(shown, shown === value)}</>
+}
+
+/** A quantity the way the server wrote it, with the same number of decimals while it counts. */
+export function Quantity({ value, from }: { value: string; from?: number }) {
+  const decimals = (value.split('.')[1] ?? '').length
+  return <Counted value={Number(value)} from={from} format={(n, settled) => (settled ? value : n.toFixed(decimals))} />
+}
+
+/** The outline of a sheet: pencil dashes until it is agreed, then one ink line along the same path. */
+export function Outline({ inked = false }: { inked?: boolean }) {
+  return (
+    <svg className="exec-outline" data-inked={inked || undefined} aria-hidden="true" focusable="false">
+      <rect className="exec-outline-pencil" width="100%" height="100%" rx="12" ry="12" />
+      <rect className="exec-outline-ink" width="100%" height="100%" rx="12" ry="12" pathLength={1} />
+    </svg>
+  )
+}
+
+/** The facts of a plan, one per line. */
+export function SheetList({ rows, children }: { rows: SheetRow[]; children?: ReactNode }) {
+  return (
+    <dl className="sheet exec-sheet">
+      {rows.map((row) => (
+        <Fragment key={row.key}>
+          <dt>{row.label}</dt>
+          <dd>
+            {row.mark ? <Mark kind={row.mark}>{row.value}</Mark> : row.value}
+            {row.note && <span className="exec-note">{row.note}</span>}
+          </dd>
+        </Fragment>
+      ))}
+      {children}
+    </dl>
+  )
+}
+
 /** One fill, exactly as it was recorded. Dashed when it is simulated, solid when the exchange filled it. */
-export function Receipt({ fill, to }: { fill: Fill; to?: string }) {
+export function Receipt({ fill, to, arrived = false }: { fill: Fill; to?: string; arrived?: boolean }) {
   const testnet = fill.mode === 'Testnet'
   const verb = fill.side === 'buy' ? 'Bought' : 'Sold'
   const value = Number(fill.price) * Number(fill.quantity)
+  const orderId = (
+    <>
+      <dt className="exec-wide">{testnet ? 'Exchange order id' : 'Order id (simulated, no exchange)'}</dt>
+      <dd className="exec-id exec-wide">{fill.oid}</dd>
+    </>
+  )
   return (
-    <article className={testnet ? 'receipt exec-receipt' : 'receipt sim exec-receipt'} data-mode={fill.mode} aria-label={`${testnet ? 'Testnet' : 'Simulated'} fill: ${verb.toLowerCase()} ${fill.quantity} ${fill.symbol}`}>
+    <article
+      className={`receipt exec-receipt${testnet ? '' : ' sim'}${arrived ? ' m-stamp m-wash' : ''}`}
+      data-mode={fill.mode}
+      data-arrived={arrived || undefined}
+      aria-label={`${testnet ? 'Testnet' : 'Simulated'} fill: ${verb.toLowerCase()} ${fill.quantity} ${fill.symbol}`}
+    >
       <header>
         <Mark kind={testnet ? 'testnet' : 'simulated'} />
         <span className="tiny quiet">{testnet ? 'Filled on the Hyperliquid testnet' : 'Test money, no exchange'}</span>
       </header>
       <p className="exec-receipt-line num">{verb} {fill.quantity} {fill.symbol} at {usd(fill.price)}</p>
+      <p className="small quiet num"><time dateTime={new Date(fill.time * 1000).toISOString()}>{stamp(fill.time)}</time></p>
       <dl>
-        <dt>Time</dt><dd><time dateTime={new Date(fill.time * 1000).toISOString()}>{stamp(fill.time)}</time></dd>
-        <dt>Side</dt><dd>{fill.side === 'buy' ? 'Buy' : 'Sell'}</dd>
+        {testnet && orderId}
         <dt>Quantity</dt><dd>{fill.quantity} {fill.symbol}</dd>
         <dt>Price</dt><dd>{usd(fill.price)}</dd>
         {Number.isFinite(value) && <><dt>Value</dt><dd>{usd(value)}</dd></>}
         <dt>Fee</dt><dd>{money(fill.fee)}</dd>
         <dt>Strategy version</dt><dd>{fill.version}</dd>
-        <dt className="exec-wide">{testnet ? 'Exchange order id' : 'Order id (simulated, no exchange)'}</dt><dd className="exec-id exec-wide">{fill.oid}</dd>
+        {!testnet && orderId}
         <dt className="exec-wide">Client order id</dt><dd className="exec-id exec-wide">{fill.cloid ?? 'Not recorded'}</dd>
       </dl>
       {to && <p className="exec-receipt-foot"><Link to={to}>Open the strategy</Link></p>}
@@ -103,8 +204,8 @@ export function Receipt({ fill, to }: { fill: Fill; to?: string }) {
 }
 
 /** "1.2% away from your line" for a list row, or the last checked price when the rule has no line. */
-export function distanceLine(strategy: Strategy): string | null {
-  const check = strategy.last_check as Check | null | undefined
+export function distanceLine(strategy: Pick<Strategy, 'plan'> & { last_check?: LastCheck | null }): string | null {
+  const check = strategy.last_check
   if (!check) return null
   const d = distance(strategy.plan, check)
   if (d) return d.reached ? `At your line of ${usd(d.target)}` : `${awayText(d)} from your line of ${usd(d.target)}`
@@ -116,7 +217,7 @@ const STALE_AFTER = 90
 
 function Waiting({ strategy, now }: { strategy: Strategy; now: number }) {
   const plan = strategy.plan
-  const check = strategy.last_check as Check | null | undefined
+  const check: LastCheck | null | undefined = strategy.last_check
   const d = distance(plan, check)
   const since = confirmedAt(strategy)
   const paused = strategy.status === 'PAUSED'
@@ -176,14 +277,14 @@ function Waiting({ strategy, now }: { strategy: Strategy; now: number }) {
   )
 }
 
-function Holding({ strategy, position, now }: { strategy: Strategy; position: Position; now: number }) {
+function Holding({ strategy, position, now, arrived }: { strategy: Strategy; position: Position; now: number; arrived: boolean }) {
   const plan = strategy.plan
   const due = position.opened_at + plan.exit_minutes * 60
   const result = position.unrealized !== undefined ? Number(position.unrealized) : null
   return (
     <div className="exec-wait">
       <p className="num">
-        Holding <b>{position.quantity} {position.symbol}</b>, {position.side === 'buy' ? 'bought' : 'sold short'} at {usd(position.price)} on {utcStamp(position.opened_at)}.{' '}
+        Holding <b><Quantity value={position.quantity} from={arrived ? 0 : undefined} /> {position.symbol}</b>, {position.side === 'buy' ? 'bought' : 'sold short'} at {usd(position.price)} on {utcStamp(position.opened_at)}.{' '}
         {position.mark !== undefined && result !== null
           ? <>At the last price of {usd(position.mark)} that is <b className={result < 0 ? 'neg' : undefined}>{money(result)}</b> so far, before fees.</>
           : <>The first price check after the fill has not been recorded yet.</>}
@@ -195,7 +296,11 @@ function Holding({ strategy, position, now }: { strategy: Strategy; position: Po
   )
 }
 
-/** What a finished run came to, worked out from its own receipts for display only. */
+/**
+ * What a finished run came to, added up from its own receipts for display only: the server
+ * reports a result per account, not per strategy. Prices already include slippage and fees are
+ * listed apart, so each is counted once.
+ */
 function Outcome({ fills, side }: { fills: Fill[]; side: 'buy' | 'sell' }) {
   const entries = fills.filter((f) => f.side === side)
   const exits = fills.filter((f) => f.side !== side)
@@ -220,43 +325,97 @@ function Outcome({ fills, side }: { fills: Fill[]; side: 'buy' | 'sell' }) {
   )
 }
 
+// ── What was agreed ─────────────────────────────────────────────────────────
+
+/**
+ * The review, folded: which version the reader confirmed, when, and every line of the plan as
+ * the server stored it with the confirmation. It stays here for as long as the version runs
+ * and after it has finished.
+ */
+function Agreed({ strategy, now, arriving }: { strategy: Strategy; now: number; arriving: boolean }) {
+  const agreed = agreement(strategy)
+  if (!agreed) return null
+  return (
+    <div className="exec-agreed" data-exec-travel={arriving ? 'agreed' : undefined}>
+      <Outline inked />
+      <details>
+        <summary>
+          <span className="exec-agreed-line num">{agreedLine(agreed, now)}</span>
+          <span className="exec-agreed-plan">{planText(agreed.plan)} {exitText(agreed.plan)}.</span>
+          <span className="exec-agreed-more small">Every line you agreed to</span>
+        </summary>
+        <SheetList rows={sheetRows(agreed.plan).map((row) => (row.key === 'leverage' ? { ...row, value: `${agreed.leverage}×, fixed` } : row))}>
+          <dt>Confirmed</dt>
+          <dd><time dateTime={new Date(agreed.at * 1000).toISOString()}>{stamp(agreed.at)}</time>, version {agreed.version}</dd>
+          {agreed.replay && (
+            <>
+              <dt>Judged on</dt>
+              <dd>
+                The 30-day replay of {windowDays(agreed.replay.start, agreed.replay.end)} UTC
+                <span className="exec-note">Kept with this confirmation and no longer recalculated. Data fingerprint <span className="exec-id">{agreed.replay.data_version.slice(0, 12)}</span>.</span>
+              </dd>
+            </>
+          )}
+        </SheetList>
+      </details>
+    </div>
+  )
+}
+
 // ── Asking why ──────────────────────────────────────────────────────────────
 
-function Facts({ x, strategy }: { x: Explanation; strategy: Strategy }) {
-  const check = x.last_check as Check | null
-  const lines = useMemo(() => narrate<Happening>(x.events, () => contextOf(strategy)), [x.events, strategy])
+/** Sends the reader's own question, so the server answers that question and not a general one. */
+function useAsk() {
+  return useMutation({
+    mutationFn: (input: { strategy_id: string; version: number; question: string }) =>
+      post<ExplanationResponse>(`/api/strategies/${input.strategy_id}/explain`, { request_id: newId(), ...input }),
+  })
+}
+
+function Facts({ x, strategy, versions, asked }: { x: ExplanationResponse; strategy: Strategy; versions: Strategy[]; asked: Question }) {
+  const check = x.last_check
+  const lines = useMemo(() => narrate(x.events, () => contextOf(strategy)), [x.events, strategy])
+  const changes = asked === 'changed' ? versionChanges(versions) : []
   return (
     <div className="exec-facts">
       <h4>What the record shows</h4>
       <dl className="sheet">
-        <dt>State</dt><dd>{runningHeadline({ ...strategy, status: x.status }, false, x.fills.length > 0).label} (version {x.version})</dd>
+        <dt>State</dt><dd>{runningHeadline({ ...strategy, status: x.status }).label} (version {x.version})</dd>
         <dt>Fills recorded</dt><dd>{x.fills.length === 0 ? 'None' : x.fills.map((f) => `${f.side === 'buy' ? 'Bought' : 'Sold'} ${f.quantity} at ${usd(f.price)}, ${utcClockSeconds(f.time)}`).join('; ')}</dd>
         <dt>Last check</dt>
         <dd>{check ? `${usd(check.price)} at ${stamp(check.time)}, reference ${usd(check.reference)}` : 'No price check recorded yet'}</dd>
-        <dt>Note on the rule</dt><dd className="exec-plain">{x.reason}</dd>
+        {asked === 'changed' && (
+          <>
+            <dt>Between versions</dt>
+            <dd className="exec-plain">{changes.length ? changes.join(' ') : 'The rule has not changed since it was drafted.'}</dd>
+          </>
+        )}
       </dl>
       <ol className="exec-trail num">
         {lines.map((l, i) => (
-          <li key={i}>
+          <li key={l.event.cursor ?? i}>
             <time dateTime={new Date(l.event.time * 1000).toISOString()}>{utcClockSeconds(l.event.time)}</time>
             <span>{l.told.text}</span>
           </li>
         ))}
       </ol>
-      <p className="tiny quiet">Server summary: {x.summary}</p>
     </div>
   )
 }
 
 function AskWhy({ strategy, versions, onFills }: { strategy: Strategy; versions: Strategy[]; onFills: (fills: Fill[]) => void }) {
-  const explain = useExplain()
+  const ask = useAsk()
   const [asked, setAsked] = useState<Question | null>(null)
   const questions: Question[] = ['bought', 'waiting', 'changed']
-  const x = explain.data && explain.data.strategy_id === strategy.strategy_id && explain.data.version === strategy.version ? explain.data : null
+  const x = ask.data && ask.data.strategy_id === strategy.strategy_id && ask.data.version === strategy.version ? ask.data : null
+  const said = x ? serverAnswer(x) : null
 
-  const ask = (q: Question) => {
+  const put = (q: Question) => {
     setAsked(q)
-    explain.mutate({ strategy_id: strategy.strategy_id, version: strategy.version }, { onSuccess: (data) => onFills(data.fills) })
+    ask.mutate(
+      { strategy_id: strategy.strategy_id, version: strategy.version, question: questionText(q, strategy.plan) },
+      { onSuccess: (data) => onFills(data.fills) },
+    )
   }
 
   return (
@@ -264,25 +423,28 @@ function AskWhy({ strategy, versions, onFills }: { strategy: Strategy; versions:
       <h3>Ask why</h3>
       <div className="chips" role="group" aria-label="Questions you can ask">
         {questions.map((q) => (
-          <button key={q} type="button" className="chip" aria-pressed={asked === q} disabled={explain.isPending} onClick={() => ask(q)}>
+          <button key={q} type="button" className="chip" aria-pressed={asked === q} disabled={ask.isPending} onClick={() => put(q)}>
             {questionText(q, strategy.plan)}
           </button>
         ))}
       </div>
       <div aria-live="polite">
-        {explain.isPending && <p className="busy" role="status" style={{ marginTop: 14 }}>Reading the record</p>}
-        {explain.isError && !explain.isPending && (
+        {ask.isPending && <p className="busy" role="status" style={{ marginTop: 14 }}>Reading the record</p>}
+        {ask.isError && !ask.isPending && (
           <p className="notice error" role="alert" style={{ marginTop: 14 }}>
-            {explain.error instanceof ApiError && explain.error.status === 409
+            {ask.error instanceof ApiError && ask.error.status === 409
               ? 'This strategy changed while you were asking. The latest state is loading; ask again in a moment.'
-              : `The record could not be read. ${explain.error instanceof ApiError ? explain.error.message : 'Try again.'}`}
+              : `The record could not be read. ${ask.error instanceof ApiError ? ask.error.message : 'Try again.'}`}
           </p>
         )}
-        {x && asked && !explain.isPending && (
+        {x && asked && !ask.isPending && (
           <div className="exec-answer">
             <p className="exec-asked serif">{questionText(asked, strategy.plan)}</p>
-            {answer(asked, x, strategy, versions).map((line, i) => <p key={i} className="exec-said num">{line}</p>)}
-            <Facts x={x} strategy={strategy} />
+            {said
+              ? <p className="exec-said num" data-from="server">{said}</p>
+              : answer(asked, x, strategy, versions).map((line, i) => <p key={i} className="exec-said num" data-from="record">{line}</p>)}
+            <Facts x={x} strategy={strategy} versions={versions} asked={asked} />
+            {x.analysis && <div className="exec-lens"><Analysis analysis={x.analysis} compact /></div>}
           </div>
         )}
       </div>
@@ -370,24 +532,24 @@ function Actions({ strategy, position }: { strategy: Strategy; position: Positio
 const WAITING = new Set(['ACTIVE', 'PAUSED'])
 const LIVE = new Set(['ACTIVE', 'TRIGGERED', 'ORDER_SUBMITTED', 'RECONCILING', 'PARTIALLY_FILLED', 'FILLED', 'MONITORING', 'CLOSING'])
 
-/** How the headline should look: pencil while nothing has happened, ink once something has. */
-type Tone = 'pencil' | 'ink' | 'stopped' | 'problem'
+/** How the headline reads: plain while it waits, cobalt once an order has filled, coral when something needs attention. */
+type Tone = 'waiting' | 'filled' | 'stopped' | 'problem'
 
-export function runningHeadline(strategy: Strategy, holding: boolean, filled: boolean): { label: string; detail: string; kind: MarkKind; tone: Tone } {
+export function runningHeadline(strategy: Pick<Strategy, 'status' | 'plan'>): { label: string; detail: string; kind: MarkKind; tone: Tone } {
   const mode = strategy.plan.mode
   const view = statusView(strategy.status, mode)
   if (strategy.status === 'MONITORING' || strategy.status === 'FILLED') {
     // The server calls an open position MONITORING: the entry has filled and it now waits for the exit.
     return {
-      label: holding || filled ? 'Filled. Position open' : view.label,
+      label: 'Filled. Position open',
       detail: `Your order filled${mode === 'Testnet' ? ' on the testnet' : ' with test money'}. The position stays open until its exit.`,
       kind: modeMark(mode),
-      tone: 'ink',
+      tone: 'filled',
     }
   }
-  if (strategy.status === 'ACTIVE' && mode === 'Watch') return { ...view, label: 'Watching only', detail: 'The server checks the price for you and records an alert when your condition is met. Nothing will be bought.', kind: 'watch', tone: 'pencil' }
+  if (strategy.status === 'ACTIVE' && mode === 'Watch') return { ...view, label: 'Watching only', detail: 'The server checks the price for you and records an alert when your condition is met. Nothing will be bought.', kind: 'watch', tone: 'waiting' }
   if (strategy.status === 'CLOSED' && mode === 'Watch') return { ...view, label: 'Alert raised', detail: 'Your condition was met and the alert is in your activity. Nothing was bought.', kind: 'watch', tone: 'stopped' }
-  const tone: Tone = view.kind === 'problem' ? 'problem' : view.final || strategy.status === 'PAUSED' ? 'stopped' : strategy.status === 'PARTIALLY_FILLED' || strategy.status === 'CLOSING' ? 'ink' : 'pencil'
+  const tone: Tone = view.kind === 'problem' ? 'problem' : view.final || strategy.status === 'PAUSED' ? 'stopped' : strategy.status === 'PARTIALLY_FILLED' || strategy.status === 'CLOSING' ? 'filled' : 'waiting'
   return { ...view, tone }
 }
 
@@ -395,11 +557,11 @@ export function runningHeadline(strategy: Strategy, holding: boolean, filled: bo
 function noFillText(strategy: Strategy): string {
   if (strategy.plan.mode === 'Watch') {
     return strategy.status === 'CLOSED'
-      ? 'Watch only, so there are no fills. The alert is in the timeline below.'
+      ? 'Watch only, so there are no fills. The alert is in the timeline further down.'
       : 'Watch only, so there will be no fills. An alert is recorded in your activity when the condition is met.'
   }
   switch (strategy.status) {
-    case 'ACTIVE': return 'No fill yet. It is still watching the price, and a receipt appears here the moment an order fills.'
+    case 'ACTIVE': return 'No fill yet. A receipt appears here the moment an order fills.'
     case 'PAUSED': return 'No fill yet, and there will be none while it is paused.'
     case 'TRIGGERED': case 'ORDER_SUBMITTED': case 'RECONCILING': return 'No fill yet. The order has gone out and the exchange has not confirmed it.'
     case 'CANCELLED': return 'No fill. It was cancelled before anything was bought.'
@@ -407,6 +569,50 @@ function noFillText(strategy: Strategy): string {
     case 'REJECTED': return 'No fill. The order was refused, so nothing was bought.'
     default: return 'No fill has been recorded for this strategy.'
   }
+}
+
+/** How many times a value has changed since this screen opened. Zero means it is as it was found. */
+function useChanges(value: string): number {
+  const [seen, setSeen] = useState({ value, count: 0 })
+  if (seen.value === value) return seen.count
+  setSeen({ value, count: seen.count + 1 })
+  return seen.count + 1
+}
+
+/**
+ * Where a view stands when it takes the place of the review:
+ *   waiting  it has just arrived and the page is settling (the sheet is folding into the record)
+ *   started  the page's own moment has begun: the record is inked, then the state is stamped
+ *   done     everything is in its end state and nothing is waiting to move
+ * A strategy that was already running when it was opened never arrives, and has none of these.
+ */
+type Arrival = 'no' | 'waiting' | 'started' | 'done'
+
+/** The page gives its own signal (`data-moment="started"` on its main element) when its ink begins. If none comes, this view starts by itself after this long. */
+const PAGE_WAIT_MS = 900
+/** From the start of the ink to the end of the stamp, with a little room. */
+const MOMENT_MS = 2600
+/** Entries shown before the reader asks for the whole timeline. */
+const RECENT = 4
+
+/**
+ * A place lower on the strategy page, after the replay and its analysis, for the part of this
+ * view that is a record rather than a state. The page mounts this view once, above the rule; the
+ * state has to stay next to the rule's sentence, so the record is drawn further down, where the
+ * review stood before the strategy was started. Without that place it simply follows the state.
+ */
+function useLowerPlace(root: React.RefObject<HTMLElement | null>): HTMLElement | null | undefined {
+  const [place, setPlace] = useState<HTMLElement | null | undefined>(undefined)
+  useLayoutEffect(() => {
+    const anchor = root.current?.closest('main')?.querySelector('.studio-think')
+    if (!anchor) { setPlace(null); return }
+    const made = document.createElement('div')
+    made.className = 'exec-rest-place'
+    anchor.after(made)
+    setPlace(made)
+    return () => made.remove()
+  }, [root])
+  return place
 }
 
 export interface RunningProps {
@@ -420,9 +626,44 @@ export function Running({ bundle }: RunningProps) {
   const id = strategy.strategy_id
   const now = useNow()
   const client = useQueryClient()
-  const portfolio = usePortfolio()
+  const portfolio = useLedger()
   const history = useEvents()
   const [explained, setExplained] = useState<Fill[]>([])
+  const [whole, setWhole] = useState(false)
+  const root = useRef<HTMLElement>(null)
+  const lower = useLowerPlace(root)
+
+  // Arriving straight from the review, as opposed to opening a strategy that was already running.
+  const [arrival, setArrival] = useState<Arrival>('no')
+  useLayoutEffect(() => {
+    const baton = takeBaton(id, performance.now())
+    const here = root.current
+    if (!baton || !here) return
+    const main = here.closest('main')
+    if (baton.pressed) {
+      // The reader confirmed at the foot of a long page; what they started is at its head. The page
+      // goes to where the state and the rule's sentence are both in view, and no further than the state.
+      const y = window.scrollY
+      const state = here.getBoundingClientRect().top + y - 24
+      const rule = main?.querySelector('[aria-label="Your rule"]')?.getBoundingClientRect()
+      const sentence = rule ? rule.bottom + y - window.innerHeight + 24 : 0
+      window.scrollTo({ top: Math.max(0, Math.min(state, sentence)), behavior: 'instant' })
+    }
+    if (reducedMotion()) { setArrival('done'); return }
+    setArrival('waiting')
+    const timers: ReturnType<typeof setTimeout>[] = []
+    let played = false
+    const play = () => {
+      if (played) return
+      played = true
+      setArrival('started')
+      timers.push(setTimeout(() => setArrival('done'), MOMENT_MS))
+    }
+    const signal = new MutationObserver(() => { if (main?.getAttribute('data-moment') === 'started') play() })
+    if (main) signal.observe(main, { attributes: true, attributeFilter: ['data-moment'] })
+    timers.push(setTimeout(play, PAGE_WAIT_MS))
+    return () => { signal.disconnect(); timers.forEach(clearTimeout) }
+  }, [id])
 
   // While the server is acting on this strategy its last check moves every few seconds
   // without any event being sent, so the strategy is re-read on a timer.
@@ -436,54 +677,38 @@ export function Running({ bundle }: RunningProps) {
   }, [live, id, client])
 
   const position = portfolio.data?.positions.find((p) => p.strategy_id === id && p.open)
-  const fills = useMemo(
-    () => mergeFills(portfolio.data?.fills.filter((f) => f.strategy_id === id), explained.filter((f) => f.strategy_id === id)),
-    [portfolio.data, explained, id],
-  )
-  const head = runningHeadline(strategy, !!position, fills.length > 0)
-  const since = confirmedAt(strategy)
+  const recorded = useMemo(() => portfolio.data?.fills.filter((f) => f.strategy_id === id), [portfolio.data, id])
+  const fills = useMemo(() => mergeFills(recorded, explained.filter((f) => f.strategy_id === id)), [recorded, explained, id])
+  // A strategy that was a draft a moment ago has no fills of its own yet, so whatever is listed now is the starting point.
+  const arrived = useArrivals(recorded?.map(fillKey), isSettled(portfolio) || arrival !== 'no')
+  const account = portfolio.data?.accounts.find((a) => a.mode === plan.mode)
+  const latest = fills[0]
+  const earlier = fills.slice(1)
+
+  const head = runningHeadline(strategy)
+  const changes = useChanges(strategy.status)
+  // Stamped when the state changes in front of the reader; held back, then stamped once, when the strategy has just been started.
+  const stamped = changes > 0 ? 'm-stamp' : arrival === 'waiting' ? 'exec-held' : arrival === 'started' ? 'm-stamp exec-late' : undefined
 
   const lines = useMemo(
     () => narrate(history.events.filter((e) => e.strategy_id === id), () => contextOf(strategy)).reverse(),
     [history.events, id, strategy],
   )
+  const shown = whole ? lines : lines.slice(0, RECENT)
 
-  return (
-    <section className="exec-run" aria-label="How it is running">
-      <header className="exec-state" data-tone={head.tone} data-status={strategy.status}>
-        <Glyph kind={head.kind} size={26} />
-        <div>
-          <h2 className="serif" aria-live="polite">{head.label}</h2>
-          <p>{head.detail}</p>
-          <p className="tiny quiet exec-where">
-            <Mark kind={modeMark(plan.mode)}>{modeName[plan.mode]}</Mark>
-            <span>{plan.mode === 'Testnet' ? 'Test funds on an exchange test network' : plan.mode === 'Simulation' ? 'Test money, no exchange' : 'Nothing will be bought'}</span>
-            <span>Version {strategy.version}{since !== null ? `, confirmed ${utcStamp(since)}` : ''}</span>
-          </p>
-        </div>
-      </header>
+  const record = (
+    <section className="exec-rest" aria-label="The record of this run">
+      <h2>The record</h2>
 
-      {WAITING.has(strategy.status) && <Waiting strategy={strategy} now={now} />}
-      {strategy.status === 'CLOSED' && <Outcome fills={fills} side={plan.side} />}
-      {position && <Holding strategy={strategy} position={position} now={now} />}
-
-      <section className="exec-block" aria-label="Receipts">
-        <h3>Receipts</h3>
-        {portfolio.isPending && <p className="busy" role="status">Loading fills</p>}
-        {portfolio.isError && !portfolio.data && (
-          <p className="notice error" role="alert">
-            Fills could not be loaded. <button type="button" className="btn plain" onClick={() => portfolio.refetch()}>Try again</button>
-          </p>
-        )}
-        {portfolio.data && fills.length === 0 && <p className="empty">{noFillText(strategy)}</p>}
-        {fills.length > 0 && (
+      {earlier.length > 0 && (
+        <section className="exec-block" aria-label="Earlier receipts">
+          <h3>Earlier receipts</h3>
           <ul className="exec-receipts">
-            {fills.map((f) => <li key={`${f.cloid}:${f.oid}:${f.trade_id}`}><Receipt fill={f} /></li>)}
+            {earlier.map((f) => <li key={fillKey(f)}><Receipt fill={f} arrived={arrived.has(fillKey(f))} /></li>)}
           </ul>
-        )}
-      </section>
+        </section>
+      )}
 
-      <Actions strategy={strategy} position={position} />
       <AskWhy strategy={strategy} versions={bundle.versions} onFills={setExplained} />
 
       <section className="exec-block" aria-label="Timeline">
@@ -496,7 +721,7 @@ export function Running({ bundle }: RunningProps) {
         )}
         {lines.length > 0 && (
           <ol className="timeline exec-timeline">
-            {lines.map((l) => (
+            {shown.map((l) => (
               <li key={l.event.cursor}>
                 <time className="num" dateTime={new Date(l.event.time * 1000).toISOString()}>{stamp(l.event.time)}</time>
                 <span className="exec-event"><EventGlyph kind={l.told.kind} />{l.told.text}</span>
@@ -504,8 +729,62 @@ export function Running({ bundle }: RunningProps) {
             ))}
           </ol>
         )}
-        <p className="small" style={{ marginTop: 12 }}><Link to={`/activity?strategy=${id}`}>See it in your activity</Link></p>
+        <p className="small exec-timeline-foot">
+          {lines.length > RECENT && (
+            <button type="button" className="btn plain" aria-expanded={whole} onClick={() => setWhole(!whole)}>
+              {whole ? 'Show the latest only' : `Show all ${lines.length} entries`}
+            </button>
+          )}
+          <Link to={`/activity?strategy=${id}`}>See it in your activity</Link>
+        </p>
       </section>
+    </section>
+  )
+
+  return (
+    <section className="exec-run" aria-label="How it is running" ref={root} data-moment={arrival === 'no' ? undefined : arrival}>
+      <div className="exec-now">
+        <header className="exec-state" data-tone={head.tone} data-status={strategy.status}>
+          <span key={changes} className={stamped}><Glyph kind={head.kind} size={26} /></span>
+          <div>
+            <h2 className="serif" aria-live="polite"><span key={changes} className={stamped}>{head.label}</span></h2>
+            <p className="exec-detail">{head.detail}</p>
+            <p className="tiny quiet exec-where">
+              <Mark kind={modeMark(plan.mode)}>{modeName[plan.mode]}</Mark>
+              <span>{plan.mode === 'Testnet' ? 'Test funds on an exchange test network' : plan.mode === 'Simulation' ? 'Test money, no exchange' : 'Nothing will be bought'}</span>
+              {account && (
+                <span className="num exec-cash" data-testid="cash">
+                  <Counted value={Number(account.cash)} format={(n) => (plan.mode === 'Simulation' ? usd(n) : money(n))} />
+                  {plan.mode === 'Simulation' ? ' in cash' : ' net from your testnet fills'}
+                </span>
+              )}
+            </p>
+          </div>
+        </header>
+
+        {strategy.status === 'CLOSED' && <Outcome fills={fills} side={plan.side} />}
+        {position && <Holding strategy={strategy} position={position} now={now} arrived={arrived.size > 0} />}
+
+        <Agreed strategy={strategy} now={now} arriving={arrival === 'waiting' || arrival === 'started'} />
+        <Actions strategy={strategy} position={position} />
+      </div>
+
+      <div className="exec-side">
+        {WAITING.has(strategy.status) && <Waiting strategy={strategy} now={now} />}
+        <section className="exec-slips" aria-label="Receipts">
+          {portfolio.isPending && <p className="busy" role="status">Loading fills</p>}
+          {portfolio.isError && !portfolio.data && (
+            <p className="notice error" role="alert">
+              Fills could not be loaded. <button type="button" className="btn plain" onClick={() => portfolio.refetch()}>Try again</button>
+            </p>
+          )}
+          {latest
+            ? <Receipt fill={latest} arrived={arrived.has(fillKey(latest))} />
+            : portfolio.data && <p className="exec-noslip small">{noFillText(strategy)}</p>}
+        </section>
+      </div>
+
+      {lower ? createPortal(record, lower) : lower === null ? record : null}
     </section>
   )
 }
