@@ -54,6 +54,10 @@ async function workWhileAway(page: Page, tag: string) {
   return written.strategies
 }
 
+// The idea page is tested first as it is without the route and the person, whatever the build starts with.
+// The route tests further down switch them on themselves; the later setting is the one that holds.
+test.beforeEach(async ({ page }) => { await preview(page, { journeyPaths: false, figures: false }) })
+
 test('an instruction is read, clarified, proposed once and opened as a strategy', async ({ page }) => {
   await signUp(page)
   const id = await write(page, ETH)
