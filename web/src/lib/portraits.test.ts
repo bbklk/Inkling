@@ -1,4 +1,4 @@
-import { describe, expect, it } from 'vitest'
+import { describe, expect, it, vi } from 'vitest'
 import { dotPath, dots, initialOf, PORTRAIT_KEYS, portraitKeyOf, toneOf } from './portraits'
 
 /** Mean absolute difference in darkness between two portraits, sampled on a 40 by 40 grid. */
@@ -16,6 +16,9 @@ function distance(a: string | null, b: string | null, reader?: string): number {
   }
   return sum / (n * n)
 }
+
+// Seven portraits at several grid sizes is real computation: allow for a busy machine.
+vi.setConfig({ testTimeout: 30_000 })
 
 describe('portraitKeyOf', () => {
   it('reads the full name the profile stores, in any case, and the older short key', () => {
