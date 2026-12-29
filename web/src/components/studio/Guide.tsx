@@ -50,9 +50,10 @@ export function Guide() {
   const [gaze, setGaze] = useState(1)
   const [skip, setSkip] = useState(0)
   const walker = useRef<Walker | null>(null)
-  const floorY = useRef(0)
-  const seen = useRef({ head: NaN, movedAt: 0, room: NaN })
-  const ground = useCallback((s: number): Pt => [s, floorY.current], [])
+  // The floor moves when the chart is laid out again; a new ground has the person drawn on it at once.
+  const [floorY, setFloorY] = useState(0)
+  const seen = useRef({ head: NaN, movedAt: 0 })
+  const ground = useCallback((s: number): Pt => [s, floorY], [floorY])
 
   useFrame((_dt, now) => {
     const rail = stageRail()
@@ -63,7 +64,7 @@ export function Guide() {
       if (at !== null) setAt(null)
       return
     }
-    floorY.current = floor.y
+    if (floor.y !== floorY) setFloorY(floor.y)
     const s = seen.current
     if (!(Math.abs(head.x - s.head) < 0.5)) { s.head = head.x; s.movedAt = now }
     const w = walker.current

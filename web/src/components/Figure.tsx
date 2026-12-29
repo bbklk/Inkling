@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useRef, useState, type RefObject } from 'react'
+import { useEffect, useLayoutEffect, useMemo, useRef, useState, type RefObject } from 'react'
 import { useFrame } from '@/components/Line'
 import { LOOKS, Walker, figurePaths, pose, type Ground, type Look, type LookName, type Stance } from '@/lib/figure'
 import { useFlags } from '@/lib/flags'
@@ -84,8 +84,7 @@ export function Figure({ ground, at, from, height = 56, look = 'reader', stance 
 
   // Only what changed is written, so a person standing still costs the page nothing to paint.
   const drawn = useRef({ behind: '', body: '', front: '', hair: '', sheet: '', head: '' })
-  useFrame((dt) => {
-    walker.step(dt)
+  const paint = () => {
     const paths = figurePaths(pose(walker.state(), groundRef.current, appearance), appearance)
     const was = drawn.current
     if (!behind.current) return
@@ -102,8 +101,15 @@ export function Figure({ ground, at, from, height = 56, look = 'reader', stance 
       circle.setAttribute('cy', paths.head.cy.toFixed(1))
       circle.setAttribute('r', paths.head.r.toFixed(1))
     }
+  }
+  useFrame((dt) => {
+    walker.step(dt)
+    paint()
     if (walker.resting && !alive) setAwake(false)
   }, on && (awake || alive))
+  // When the ground itself is moved (the line they stand on is laid out again), they are drawn on
+  // it in the same paint as the line, not a frame later.
+  useLayoutEffect(() => { if (on) paint() }, [ground, on]) // eslint-disable-line react-hooks/exhaustive-deps
   // A new set of elements (the switch was turned off and on) has to be drawn from nothing.
   useEffect(() => { drawn.current = { behind: '', body: '', front: '', hair: '', sheet: '', head: '' } }, [on])
 
