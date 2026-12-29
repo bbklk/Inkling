@@ -4,7 +4,7 @@ import { apiFromPage, signUp } from './helpers'
 // The home page's first screen: salutation, the one thing to do now, the reader's own line.
 // Desktop only: the composition under test is the desktop one.
 test.beforeEach(({}, testInfo) => {
-  test.skip(testInfo.project.name !== 'desktop', 'The home composition is tested on desktop.')
+  test.skip(testInfo.project.name === 'phone', 'The home composition is tested on desktop.')
 })
 
 const ETH = 'If ETH drops 3% today, buy $100 of it.'

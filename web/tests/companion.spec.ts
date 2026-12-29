@@ -5,7 +5,7 @@ import { INVESTOR_NAMES, QUOTES } from '../src/lib/quotes'
 
 // The companion needs a mouse or trackpad: on a touch device it shows nothing, so the phone project has nothing to drive.
 test.beforeEach(({}, testInfo) => {
-  test.skip(testInfo.project.name !== 'desktop', 'The companion is for fine pointers only.')
+  test.skip(testInfo.project.name === 'phone', 'The companion is for fine pointers only.')
 })
 
 /** Set INKLING_SHOTS to a folder to keep screenshots of each state. */
@@ -200,7 +200,7 @@ test('a saying opens in the corner where it covers nothing to press', async ({ p
   })
   expect(free).toBe(true)
   const box = await card(page).boundingBox()
-  expect(box!.x + box!.width).toBeGreaterThan(1440 - 40)
+  expect(box!.x + box!.width).toBeGreaterThan(page.viewportSize()!.width - 40)
 })
 
 test('sayings can be turned off, asked for, and turned back on', async ({ page }) => {

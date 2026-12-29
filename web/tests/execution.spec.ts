@@ -182,7 +182,8 @@ test('a simulation buy fills once, and its receipt shows in the strategy, the po
 
   await openReview(page, s)
   await expect(page.getByText(`You are agreeing to version ${s.version}`)).toBeVisible()
-  await expect(page.getByText('Test money, no exchange.').first()).toBeVisible()
+  // In a short window the note beside where it runs is left out, so that all ten lines stand above the control; the line itself always says where.
+  if ((page.viewportSize()?.height ?? 900) > 800) await expect(page.getByText('Test money, no exchange.').first()).toBeVisible()
   // Until it is signed the sheet is a pencil document, and nothing warns about a $20 order.
   await expect(page.locator('.exec-paper .exec-outline')).not.toHaveAttribute('data-inked', /./)
   await expect(page.locator('.exec-warn')).toHaveCount(0)
@@ -202,6 +203,12 @@ test('a simulation buy fills once, and its receipt shows in the strategy, the po
   await expect(term('where')).toContainText('Simulation')
   await expect(term('available')).toHaveText('Yes. The simulation is always open.')
   for (const key of ['instrument', 'direction', 'amount', 'basis', 'deadline', 'entries', 'leverage', 'exit', 'where', 'available']) await expect(term(key)).toBeVisible()
+  // None of the ten is behind the control that starts it: every line ends above the bar the control stands on.
+  const behind = await page.evaluate(() => {
+    const bar = document.querySelector('[data-slot="review"] .exec-bar')?.getBoundingClientRect().top ?? Infinity
+    return [...document.querySelectorAll('[data-slot="review"] .exec-pledge > [data-term]')].filter((row) => row.getBoundingClientRect().bottom > bar + 0.5).map((row) => row.getAttribute('data-term'))
+  })
+  expect(behind).toEqual([])
   expect(await pledge.locator('[data-matter="ink"]').evaluateAll((rows) => rows.map((r) => r.getAttribute('data-term')))).toEqual(['amount', 'leverage', 'where', 'available'])
 
   // The control names what starts and with what. One click sends the request; a second click right behind it sends nothing.
