@@ -235,7 +235,15 @@ function Workbench({ id }: { id: string }) {
             ? 'That change was not saved, because this version is running. Pause and cancel it, or close its position, before changing the rule. The latest version has been loaded.'
             : 'This strategy was changed somewhere else, so that change was not saved. The latest version has been loaded: check it, then make your change again.',
         })
+      } else if (error instanceof ApiError && error.status === 422 && item.instruction && /no change recogni[sz]ed/i.test(error.message)) {
+        // The words stay in the field, so the reader rephrases instead of retyping.
+        setWords(item.instruction)
+        setNote({
+          tone: 'info',
+          text: `“${item.instruction}” did not change the rule, so no new version was saved. In words, the server understands a few requests so far: safer, double, opposite, a stop loss and Fridays. For anything else, change the highlighted words in the sentence.`,
+        })
       } else if (error instanceof ApiError && error.status === 422) {
+        if (item.instruction) setWords(item.instruction)
         setNote({ tone: 'error', text: refusal(error.message, base.plan) })
       } else {
         const message = error instanceof ApiError ? error.message : 'Something went wrong.'

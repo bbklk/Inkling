@@ -144,21 +144,23 @@ test.describe('strategy workbench', () => {
     await expect(sentence).toContainText('3% loss')
     await triggerDays(page)
 
-    // Something the server does not understand still answers honestly.
-    await page.getByLabel('Change it in words').fill('Sell after one hour instead')
+    // Words the server does not understand save nothing, say so, and stay in the field to be rephrased.
+    const words = page.getByLabel('Change it in words')
+    await words.fill('Sell after one hour instead')
     await page.getByRole('button', { name: 'Change it', exact: true }).click()
-    await expect(version).toHaveText('Version 3', SLOW)
-    await expect(change).toContainText('Nothing in the rule changed')
-    await triggerDays(page)
+    await expect(page.getByText('did not change the rule, so no new version was saved')).toBeVisible(SLOW)
+    await expect(version).toHaveText('Version 2')
+    await expect(words).toHaveValue('Sell after one hour instead')
+    await words.fill('')
 
     await page.getByRole('button', { name: /^Undo, back to version 1/ }).click()
-    await expect(version).toHaveText('Version 4', SLOW)
+    await expect(version).toHaveText('Version 3', SLOW)
     await expect(sentence).toContainText('$100')
     await expect(change).toContainText('undid back to version 1')
     await triggerDays(page)
 
     await page.getByRole('button', { name: /^Redo, forward to version 2/ }).click()
-    await expect(version).toHaveText('Version 5', SLOW)
+    await expect(version).toHaveText('Version 4', SLOW)
     await expect(sentence).toContainText('$50')
     await triggerDays(page)
 
@@ -167,9 +169,9 @@ test.describe('strategy workbench', () => {
     await first.getByRole('button', { name: 'Compare with current' }).click()
     await expect(first.locator('.diff')).toHaveCount(2)
     await first.getByRole('button', { name: 'Restore as a new draft' }).click()
-    await expect(version).toHaveText('Version 6', SLOW)
+    await expect(version).toHaveText('Version 5', SLOW)
     await expect(change).toContainText('brought back version 1 as a new draft')
-    await expect(page.locator('.studio-version-list > li')).toHaveCount(6)
+    await expect(page.locator('.studio-version-list > li')).toHaveCount(5)
     await expect(page.locator('.studio-version-list > li').first()).toContainText('Current')
   })
 
