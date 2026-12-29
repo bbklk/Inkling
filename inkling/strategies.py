@@ -317,7 +317,11 @@ def activate(id: str, body: Activation, user: User, db: DB):
     s = current(db, user, id, body)
     prior = get(db, "agent_messages", user, "confirm:" + body.idempotency_key, None)
     if prior:
-        if prior["strategy_id"] != id or prior["version"] != body.confirmed_version:
+        if (
+            prior["strategy_id"] != id
+            or prior["version"] != body.confirmed_version
+            or prior["version"] != body.version
+        ):
             raise HTTPException(409, "Key already used")
         return present(s, body.request_id)
     if s["status"] != "AWAITING_CONFIRMATION" or body.confirmed_version != body.version:

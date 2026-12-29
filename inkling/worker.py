@@ -137,7 +137,10 @@ def book(db, s, order, fills, outcome):
     transition(db, s, outcome, cloid=order["cloid"], reason=order["reason"])
     if not order["reduce_only"]:
         s["entries"] = s.get("entries", 0) + 1
-    transition(db, s, "MONITORING" if position["open"] else "CLOSED")
+    if position["open"] and order["reduce_only"]:
+        transition(db, s, "CLOSING", reason="Residual quantity after partial close")
+    else:
+        transition(db, s, "MONITORING" if position["open"] else "CLOSED")
     order.update(status=outcome)
     put(db, "orders", user, order["cloid"], order)
 
@@ -148,7 +151,9 @@ def capacity(db, amount):
     opens = [
         o
         for o in recent
-        if o["mode"] == "Testnet" and not o["reduce_only"] and o["status"] != "REJECTED"
+        if o["mode"] == "Testnet"
+        and not o["reduce_only"]
+        and o["status"] not in ("REJECTED", "PRECHECK_FAILED")
     ]
     if len(opens) >= 3:
         return False
@@ -171,12 +176,20 @@ def process(db, s):
     sid = s["strategy_id"]
     p = Plan(**s["plan"])
     if (
-        s["confirmation"]["plan"] != s["plan"]
+        s["confirmation"]["user_id"] != user
+        or s["confirmation"]["strategy_id"] != sid
+        or s["confirmation"]["plan"] != s["plan"]
         or s["confirmation"]["version"] != s["version"]
     ):
         raise ValueError("Version mismatch")
     if s["status"] in ("ORDER_SUBMITTED", "RECONCILING"):
         o = get(db, "orders", user, s["cloid"])
+        if (
+            o["strategy_id"] != sid
+            or o["version"] != s["version"]
+            or o["cloid"] != s["cloid"]
+        ):
+            raise ValueError("Order mismatch")
         result, fills = venue.reconcile(o)
         if fills:
             book(db, s, o, fills, result)
@@ -186,7 +199,7 @@ def process(db, s):
             transition(
                 db,
                 s,
-                "MONITORING" if o["reduce_only"] else result,
+                "CLOSING" if o["reduce_only"] else result,
                 reason="Venue rejected the order",
             )
         elif s["status"] != "RECONCILING":
@@ -208,8 +221,17 @@ def process(db, s):
         return
     if halted and not holding:
         return
-    px, bars, opening, stamp = feed(p.symbol, now() // 5)
-    base = D(p.reference) if p.basis == "instruction" else opening
+    if holding and (pos["version"] != s["version"] or pos["mode"] != p.mode):
+        raise ValueError("Position mismatch")
+    if s["status"] == "CLOSING" and not holding:
+        raise ValueError("No position to close")
+    if holding and p.mode == "Testnet":
+        # Protective exits need a fresh quote, not the historical candle feed.
+        px, stamp = D(info("allMids")[p.symbol]), now()
+        base = D(s.get("last_check", {}).get("reference", str(px)))
+    else:
+        px, bars, opening, stamp = feed(p.symbol, now() // 5)
+        base = D(p.reference) if p.basis == "instruction" else opening
     if px <= 0 or base <= 0:
         raise ValueError("Invalid price")
     s["last_check"] = dict(
@@ -267,7 +289,11 @@ def process(db, s):
         symbol=p.symbol,
         amount=p.amount,
         quantity=pos["quantity"] if close else None,
-        expiry=p.expires_at,
+        expiry=(
+            min(p.expires_at or 2**62, s["confirmation"]["confirmed_at"] + 60)
+            if p.mode == "Testnet" and not close and p.entry.op == "now"
+            else p.expires_at
+        ),
         reduce_only=close,
         status="ORDER_SUBMITTED",
         time=now(),
@@ -351,21 +377,28 @@ def tick():
                     "RECONCILING",
                 ):
                     continue
+                if s["user_id"] != user or s["strategy_id"] != sid:
+                    raise ValueError("Strategy owner mismatch")
+                if s.get("retry_after", 0) > now():
+                    continue
                 order = process(db, s)
                 put(db, "strategies", user, sid, s)
             if order:
                 outcome = venue.send(order)
                 with Session(engine) as db, db.begin():
                     s = get(db, "strategies", user, sid, lock=True)
+                    if s["cloid"] != order["cloid"] or s["version"] != order["version"]:
+                        raise ValueError("Submission mismatch")
                     order["status"] = outcome
                     put(db, "orders", user, order["cloid"], order)
-                    transition(
-                        db,
-                        s,
-                        "MONITORING"
-                        if outcome == "REJECTED" and order["reduce_only"]
-                        else outcome,
-                    )
+                    if outcome in ("REJECTED", "PRECHECK_FAILED"):
+                        if order["reduce_only"]:
+                            s["retry_after"] = now() + 20
+                            transition(db, s, "CLOSING", reason=outcome)
+                        else:
+                            transition(db, s, "REJECTED", reason=outcome)
+                    else:
+                        transition(db, s, outcome)
                     put(db, "strategies", user, sid, s)
         except Exception as exc:
             logging.warning("Order cycle deferred: %s", type(exc).__name__)

@@ -118,20 +118,43 @@ def pulse():
 
 
 def send(order):
+    # Only exceptions after the handoff to the SDK leave transmission uncertain.
+    try:
+        prepared = _prepare(order)
+    except Exception:
+        return "PRECHECK_FAILED"
+    if prepared is None:
+        return "PRECHECK_FAILED"
+    exchange, arguments = prepared
+    reply = exchange.order(**arguments)
+    if reply["status"] == "err":
+        return "REJECTED"
+    if reply["status"] == "ok" and "error" in reply["response"]["data"]["statuses"][0]:
+        return "REJECTED"
+    return "RECONCILING"
+
+
+def _prepare(order):
     from hyperliquid.exchange import Exchange
     from hyperliquid.utils.types import Cloid
 
+    if (
+        order["mode"] != "Testnet"
+        or order["symbol"] != "ETH"
+        or order["side"] not in ("buy", "sell")
+    ):
+        return None
     check, wallet, d = check_account()
     closing = order["reduce_only"]
     if wallet is None or not d:
-        return "REJECTED"
+        return None
     buy = order["side"] == "buy"
     master = os.environ["HL_ACCOUNT_ADDRESS"]
     if closing:
         pos = next((D(x["szi"]) for x in d["positions"] if x["coin"] == "ETH"), D(0))
         qty = D(order["quantity"])
         if (pos < 0) != buy or abs(pos) != qty or d["orders"]:
-            return "RECONCILING"
+            return None
     else:
         amount = D(order["amount"])
         if (
@@ -139,7 +162,7 @@ def send(order):
             or not 15 <= amount <= 100
             or amount * 2 > D(d[order["side"]])
         ):
-            return "REJECTED"
+            return None
     exchange = Exchange(wallet, TESTNET, account_address=master, timeout=8)
     mid = D(info("allMids")["ETH"])
     limit = round(
@@ -150,21 +173,24 @@ def send(order):
             D(1).scaleb(-d["size"]), rounding=ROUND_DOWN
         )
     if not closing and (
-        os.getenv("PAUSE_NEW") == "1" or (order["expiry"] and now() >= order["expiry"])
+        os.getenv("PAUSE_NEW") == "1"
+        or os.getenv("EMERGENCY_CLOSE") == "1"
+        or (order["expiry"] and now() >= order["expiry"])
     ):
-        return "REJECTED"
-    reply = exchange.order(
-        "ETH",
-        buy,
-        float(qty),
-        limit,
-        {"limit": {"tif": "Ioc"}},
+        return None
+    if qty <= 0 or mid <= 0:
+        return None
+    if not closing and order["expiry"]:
+        exchange.set_expires_after(1000 * order["expiry"] - 1)
+    return exchange, dict(
+        name="ETH",
+        is_buy=buy,
+        sz=float(qty),
+        limit_px=limit,
+        order_type={"limit": {"tif": "Ioc"}},
         reduce_only=closing,
         cloid=Cloid.from_str(order["cloid"]),
     )
-    if reply["status"] == "ok" and "error" in reply["response"]["data"]["statuses"][0]:
-        return "REJECTED"
-    return "RECONCILING"
 
 
 def reconcile(order):
@@ -183,6 +209,11 @@ def reconcile(order):
     ]
     if state["status"] == "open":
         return "RECONCILING", []
+    expected = D(raw["origSz"]) - D(raw["sz"])
+    # An IOC can be canceled after a partial fill. A lagging fill feed
+    # must not turn a physical position into a rejected strategy.
+    if not fills and expected != 0:
+        return "RECONCILING", []
     if not fills:
         return (
             "REJECTED"
@@ -191,7 +222,9 @@ def reconcile(order):
             else "RECONCILING"
         ), []
     size = sum(D(f["sz"]) for f in fills)
-    if size != D(raw["origSz"]) - D(raw["sz"]):
+    if len({f["tid"] for f in fills}) != len(fills):
+        return "RECONCILING", []
+    if size != expected or (state["status"] == "filled" and size != D(raw["origSz"])):
         return "RECONCILING", []
     return ("FILLED" if size == D(raw["origSz"]) else "PARTIALLY_FILLED"), [
         dict(
