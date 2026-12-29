@@ -512,12 +512,32 @@ export function toneOf(investor: string | null | undefined, options: PortraitOpt
 const FAINT = 0.035
 
 /**
+ * Portraits already worked out, by what is drawn and how finely. A face takes tens of
+ * milliseconds and the same few are asked for on every page, so each is worked out once.
+ */
+const drawn = new Map<string, readonly Dot[]>()
+const DRAWN_MOST = 96
+
+function subjectOf(investor: string | null | undefined, options: PortraitOptions): string {
+  const key = portraitKeyOf(investor)
+  if (key) return `face:${key}`
+  const chosen = (investor ?? '').trim()
+  if (!chosen) return 'nobody'
+  const ch = initialOf(chosen.toLowerCase() === 'custom' ? options.reader : chosen)
+  return Object.hasOwn(GLYPHS, ch) ? `letter:${ch}` : 'nobody'
+}
+
+/**
  * Samples a portrait on an n by n grid. Each cell's darkness is averaged over the cell,
  * so a feature thinner than a cell still shows as a smaller dot. The dot's area grows
- * with darkness; the darkest dots just touch their neighbours.
+ * with darkness; the darkest dots just touch their neighbours. The same portrait at the
+ * same fineness is returned as the same list, which must not be changed.
  */
-export function dots(investor: string | null | undefined, n: number, options: PortraitOptions = {}): Dot[] {
+export function dots(investor: string | null | undefined, n: number, options: PortraitOptions = {}): readonly Dot[] {
   const size = Math.max(4, Math.min(96, Math.round(n)))
+  const name = `${subjectOf(investor, options)}@${size}`
+  const known = drawn.get(name)
+  if (known) return known
   const cell = 1 / size
   const paint = toneOf(investor, { ...options, grain: cell })
   const sub = size <= 32 ? 4 : 3
@@ -533,6 +553,8 @@ export function dots(investor: string | null | undefined, n: number, options: Po
       out.push({ x: (i + 0.5) * cell, y: (j + 0.5) * cell, r: 0.5 * cell * Math.min(1.04, 1.1 * Math.sqrt(t)) })
     }
   }
+  if (drawn.size >= DRAWN_MOST) drawn.delete(drawn.keys().next().value!)
+  drawn.set(name, out)
   return out
 }
 

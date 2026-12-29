@@ -77,6 +77,14 @@ describe('dots', () => {
     }
   })
 
+  it('works a portrait out once and hands the same list back', () => {
+    expect(dots('Jim Simons', 26)).toBe(dots('simons', 26))
+    expect(dots('Custom', 26, { reader: 'alex' })).toBe(dots('Custom', 26, { reader: 'amy' }))
+    expect(dots('Custom', 26, { reader: 'alex' })).not.toBe(dots('Custom', 26, { reader: 'sam' }))
+    expect(dots('simons', 26)).not.toBe(dots('simons', 27))
+    expect(dots(null, 26)).toBe(dots('', 26))
+  })
+
   it('treats the full name and the short key as the same person', () => {
     expect(dots('Jim Simons', 22)).toEqual(dots('simons', 22))
     expect(dots('Cathie Wood', 48)).toEqual(dots('wood', 48))
