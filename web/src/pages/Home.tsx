@@ -125,7 +125,8 @@ export function Home() {
   const [atCurrent, setAtCurrent] = useState(false)
 
   // The line grows with what is written, so a long view is never hidden behind a scrollbar.
-  const quiet = current !== null
+  // After the summary of a return visit, as beside an idea in progress, the writing line is not the loudest thing.
+  const quiet = current !== null || returning
   useLayoutEffect(() => {
     const el = line.current
     if (!el) return
@@ -233,8 +234,7 @@ export function Home() {
       )}
 
       <form className="ideas-compose" data-quiet={quiet ? '' : undefined} onSubmit={onSubmit} aria-busy={create.isPending}>
-        {returning && <h2 className="ideas-hello">What&rsquo;s your take today?</h2>}
-        {quiet && <h2 className="home-new">Or write a new one</h2>}
+        {quiet && <h2 className="home-new">{returning ? 'What\u2019s your take today?' : 'Or write a new one'}</h2>}
         <label className="sr" htmlFor="ideas-line">Your idea, in your own words</label>
         <div className="take ideas-line">
           <textarea
