@@ -3,6 +3,7 @@ import type { Activity, ExplanationResponse, Fill, Plan, Portfolio, Strategy } f
 import {
   actionsFor, ago, agreedLine, agreement, answer, arrivals, awayText, confirmationKey, distance, fillKey, glance, immediateWindow, mergeEvents, mergeFills, money,
   narrate, passBaton, refusal, serverAnswer, sheetRows, simulationRoom, sizeWarning, span, takeBaton, tell, usesReference, versionChanges, windowDays,
+  RequestInk, addTick, blockingText, checkingText, isChecking, liveSpan, outcomeUnknown, pledge, plotLive, signatureSpec, stampsOf,
 } from './execution'
 
 const plan = (over: Partial<Plan> = {}): Plan => ({
@@ -453,5 +454,290 @@ describe('answer', () => {
     const lines = answer('changed', explanation({ version: 2, fills: [], status: 'AWAITING_CONFIRMATION', events: own(trail.slice(0, 1)) }), v2, [v1, v2])
     expect(lines[0]).toBe('This is version 2. Version 2: trigger went from if it drops 3% from today\u2019s UTC open to if it drops 5% from today\u2019s UTC open.')
     expect(lines[1]).toBe('One thing has been recorded for it. The latest, at 14:02:10 UTC on 2026-12-29: your strategy was drafted.')
+  })
+})
+
+describe('pledge', () => {
+  const now = { ok: true, text: 'Yes: the simulation is always open' }
+
+  it('lists all ten terms, with nothing folded away', () => {
+    const p = pledge(plan({ amount: '100' }), now)
+    expect(p.rows.map((r) => [r.key, r.value])).toEqual([
+      ['instrument', 'Simulated ETH, no exchange'],
+      ['direction', 'Long: buy first, sell at the exit'],
+      ['amount', '$100.00 of test money'],
+      ['basis', 'If it drops 3% from today\u2019s UTC open'],
+      ['deadline', 'None: it does not expire'],
+      ['entries', '1'],
+      ['leverage', '1×, fixed'],
+      ['exit', 'Sell after 5 minutes'],
+      ['where', 'Simulation'],
+      ['available', 'Yes: the simulation is always open'],
+    ])
+    expect(p.rows.find((r) => r.key === 'basis')!.note).toBe('Measured from the UTC open: the price at 00:00 UTC on the day it is checked.')
+    expect(p.rows.find((r) => r.key === 'where')!.note).toContain('Test money, no exchange.')
+    // What the reader commits is in ink; the rule is still pencil.
+    expect(p.rows.filter((r) => r.ink).map((r) => r.key)).toEqual(['amount', 'leverage', 'where', 'available'])
+    expect(p.action).toBe('Start with $100.00 of test money')
+  })
+
+  it('says test funds on the testnet, what each entry is, and whether the testnet can take it', () => {
+    const p = pledge(plan({ amount: '90', mode: 'Testnet', installments: 3, interval_days: 7, expires_at: 1798761600 }), { ok: false, text: 'No: Hyperliquid testnet is not responding right now.' })
+    expect(p.action).toBe('Start with $90.00 of test funds')
+    const of = (key: string) => p.rows.find((r) => r.key === key)!.value
+    expect(of('instrument')).toBe('ETH perpetual on the Hyperliquid testnet')
+    expect(of('amount')).toBe('$90.00 of test funds')
+    expect(of('where')).toBe('Hyperliquid testnet')
+    expect(of('entries')).toBe('3 of $30.00, one every 7 days at most')
+    expect(of('deadline')).toBe('2027-01-01 00:00 UTC')
+    expect(of('available')).toBe('No: Hyperliquid testnet is not responding right now.')
+  })
+
+  it('promises no money, no leverage and no orders for a rule that only watches', () => {
+    const p = pledge(plan({ mode: 'Watch' }), now)
+    expect(p.action).toBe('Start watching')
+    expect(p.rows).toHaveLength(10)
+    const of = (key: string) => p.rows.find((r) => r.key === key)!.value
+    expect([of('amount'), of('leverage'), of('entries')]).toEqual(['None', 'None', 'None'])
+    expect(of('direction')).toBe('None: nothing is bought or sold')
+  })
+})
+
+describe('RequestInk', () => {
+  const run = (ink: RequestInk, seconds: number, fps = 60) => {
+    let landed = 0
+    for (let t = 0; t < seconds - 1e-9; t += 1 / fps) if (ink.step(1 / fps)) landed++
+    return landed
+  }
+
+  it('sets off slowly when the request goes out and never reaches the end without an answer', () => {
+    const ink = new RequestInk()
+    expect(ink.resting).toBe(true)
+    ink.send()
+    run(ink, 0.2)
+    const early = ink.value
+    expect(early).toBeGreaterThan(0)
+    expect(early).toBeLessThan(0.06)
+    run(ink, 0.4)
+    expect(ink.value).toBeGreaterThan(0.2)
+    expect(ink.value).toBeLessThan(0.4)
+    expect(run(ink, 60)).toBe(0)
+    expect(ink.value).toBeLessThan(0.87)
+    expect(ink.phase).toBe('flight')
+  })
+
+  it('runs to the end within a fifth of a second of the server agreeing, once', () => {
+    for (const waited of [0.05, 0.6, 5]) {
+      const ink = new RequestInk()
+      ink.send()
+      run(ink, waited)
+      ink.agree()
+      let t = 0
+      let landed = 0
+      while (t < 1 && !landed) { landed += ink.step(1 / 60) ? 1 : 0; t += 1 / 60 }
+      expect(landed).toBe(1)
+      expect(t).toBeLessThan(0.2)
+      expect(ink.value).toBe(1)
+      expect(run(ink, 1)).toBe(0)
+      expect(ink.resting).toBe(true)
+    }
+  })
+
+  it('never goes backwards on its way there', () => {
+    const ink = new RequestInk()
+    ink.send()
+    let last = 0
+    for (let i = 0; i < 40; i++) { ink.step(1 / 60); expect(ink.value).toBeGreaterThanOrEqual(last); last = ink.value }
+    ink.agree()
+    for (let i = 0; i < 20; i++) { ink.step(1 / 60); expect(ink.value).toBeGreaterThanOrEqual(last); last = ink.value }
+  })
+
+  it('runs back to nothing when the server refuses', () => {
+    const ink = new RequestInk()
+    ink.send()
+    run(ink, 1.2)
+    expect(ink.value).toBeGreaterThan(0.5)
+    ink.refuse()
+    expect(run(ink, 0.4)).toBe(0)
+    expect(ink.value).toBe(0)
+    expect(ink.phase).toBe('rest')
+    // The same request can be sent again afterwards.
+    ink.send()
+    run(ink, 0.5)
+    expect(ink.value).toBeGreaterThan(0)
+  })
+
+  it('is not restarted by the same request being sent again while it is on its way', () => {
+    const ink = new RequestInk()
+    ink.send()
+    run(ink, 1)
+    const reached = ink.value
+    ink.send()
+    ink.step(1 / 60)
+    expect(ink.value).toBeGreaterThanOrEqual(reached)
+  })
+
+  it('takes the same time at any frame rate, and one long frame cannot finish it', () => {
+    const at = (fps: number) => { const ink = new RequestInk(); ink.send(); run(ink, 0.8, fps); return ink.value }
+    expect(Math.abs(at(144) - at(20))).toBeLessThan(0.03)
+    const ink = new RequestInk()
+    ink.send()
+    expect(ink.step(30)).toBe(false)
+    expect(ink.value).toBeLessThan(0.1)
+  })
+
+  it('appears whole for a reader who asked for less motion', () => {
+    const ink = new RequestInk()
+    ink.fill()
+    expect(ink.value).toBe(1)
+    expect(ink.step(1)).toBe(false)
+  })
+})
+
+describe('an answer that never arrived', () => {
+  it('counts a lost request and a server fault as unknown, and a refusal as known', () => {
+    expect(outcomeUnknown(0)).toBe(true)
+    expect(outcomeUnknown(502)).toBe(true)
+    expect(outcomeUnknown(409)).toBe(false)
+    expect(outcomeUnknown(422)).toBe(false)
+    expect(outcomeUnknown(401)).toBe(false)
+  })
+})
+
+describe('an order whose outcome is not known', () => {
+  it('is being checked from the moment the check starts until it is resolved', () => {
+    expect(isChecking({ reconciliation_started_at: 1798552942 })).toBe(true)
+    expect(isChecking({ reconciliation_started_at: 1798552942, reconciliation_resolved_at: 1798552990 })).toBe(false)
+    expect(isChecking({})).toBe(false)
+    expect(isChecking({ reconciliation_started_at: null })).toBe(false)
+  })
+
+  it('says when the venue was last asked, and when a person has been asked to look', () => {
+    expect(checkingText({ reconciliation_started_at: 1798552942 })).toBe('Not checked yet.')
+    expect(checkingText({ reconciliation_started_at: 1798552942, last_checked_at: 1798552950 })).toBe('Last checked at 14:02:30 UTC.')
+    expect(checkingText({ reconciliation_started_at: 1798552942, last_checked_at: 1798552950, manual_review_requested_at: 1798553000 }))
+      .toBe('Last checked at 14:02:30 UTC. It has also been passed to a person to review.')
+  })
+
+  it('names what blocks the testnet in plain words', () => {
+    expect(blockingText({ blocking_reason: 'WALLET_OCCUPIED' })).toContain('one at a time')
+    expect(blockingText({ blocking_reason: 'ENTRIES_PAUSED' })).toContain('paused')
+    expect(blockingText({ blocking_reason: 'DAILY_LIMIT_REACHED' })).toContain('today')
+    expect(blockingText({ blocking_reason: null })).toBeNull()
+    expect(blockingText(null)).toBeNull()
+  })
+})
+
+describe('refusal in the server\u2019s words', () => {
+  it('keeps what the server said beside what it means', () => {
+    const r = refusal(409, 'Cooldown active', 'x')
+    expect(r.kind).toBe('cooldown')
+    expect(r.said).toBe('Cooldown active')
+    expect(refusal(0, null, 'x').said).toBeUndefined()
+  })
+})
+
+describe('signatureSpec', () => {
+  const replay = {
+    start: 1000, end: 2000, total_return_pct: 1.47,
+    curve: [{ time: 1000, price: 10 }, { time: 1500, price: 12 }, { time: 2000, price: 11 }],
+    trades: [{ role: 'entry' as const, time: 1250, side: 'buy' }, { role: 'exit' as const, time: 1500, side: 'sell' }],
+  }
+
+  it('is made from the plan and its replay: prices, where the rule acted, and how it ended', () => {
+    const spec = signatureSpec({ strategy_id: 's1', plan: plan({ exit_minutes: 1440 }) }, replay)
+    expect(spec).toEqual({ id: 's1', side: 'buy', entry: 'drop', holdMinutes: 1440, prices: [10, 12, 11], acted: [0.25], outcome: 0.0147 })
+  })
+
+  it('has no outcome when the rule never acted, and opens on the first condition of a compound rule', () => {
+    const spec = signatureSpec(
+      { strategy_id: 's1', plan: plan({ entry: { op: 'all', children: [{ op: 'above_sma', period: 20 }, { op: 'volume', value: 2 }] } }) },
+      { ...replay, trades: [] },
+    )
+    expect(spec.entry).toBe('above_sma')
+    expect(spec.outcome).toBeNull()
+    expect(spec.acted).toEqual([])
+    expect(signatureSpec({ strategy_id: 's1', plan: plan() }, null).prices).toBeUndefined()
+  })
+})
+
+describe('the live line', () => {
+  it('adds each observed price once, in order of time', () => {
+    let ticks = addTick([], { time: 100, price: '1500.5' })
+    ticks = addTick(ticks, { time: 105, price: '1501' })
+    expect(addTick(ticks, { time: 105, price: '1501' })).toBe(ticks)
+    expect(addTick(ticks, null)).toBe(ticks)
+    expect(addTick(ticks, { time: 110, price: '0' })).toBe(ticks)
+    expect(addTick(ticks, { time: 102, price: 1500.7 }).map((t) => t.time)).toEqual([100, 102, 105])
+    expect(ticks).toEqual([{ time: 100, price: 1500.5 }, { time: 105, price: 1501 }])
+  })
+
+  it('covers one minute at first and doubles as the newest price nears the end', () => {
+    expect(liveSpan(0)).toBe(60)
+    expect(liveSpan(50)).toBe(60)
+    expect(liveSpan(52)).toBe(120)
+    expect(liveSpan(3600)).toBe(7680)
+  })
+
+  it('places every price on the same straight scale, exactly', () => {
+    const plot = plotLive({ past: [], ticks: [{ time: 0, price: 100 }, { time: 40, price: 110 }, { time: 20, price: 105 }].sort((a, b) => a.time - b.time), width: 400, height: 200 })
+    const [a, m, b] = plot.live
+    // Equal steps in price are equal steps in height, and equal steps in time are equal steps across.
+    expect(m![1] - a![1]).toBeCloseTo(b![1] - m![1], 9)
+    expect(m![0] - a![0]).toBeCloseTo(b![0] - m![0], 9)
+    expect(a![1]).toBeGreaterThan(b![1])
+    const y = (price: number) => 18 + ((plot.high - price) / (plot.high - plot.low)) * (200 - 36)
+    expect(b![1]).toBeCloseTo(y(110), 9)
+    expect(plot.tip).toEqual(b)
+    expect(plot.span).toBe(60)
+  })
+
+  it('draws the rule to scale when it is within sight and names its side when it is not', () => {
+    const ticks = [{ time: 0, price: 100 }, { time: 5, price: 101 }]
+    const near = plotLive({ past: [], ticks, target: 99, width: 400, height: 200 })
+    expect(near.rule!.off).toBeNull()
+    expect(near.rule!.y!).toBeGreaterThan(near.live[0]![1])
+    const far = plotLive({ past: [], ticks, target: 60, width: 400, height: 200 })
+    expect(far.rule).toEqual({ y: null, price: 60, off: 'below' })
+    // The prices are not flattened to make room for a line that is far away.
+    expect(far.live[0]![1] - far.live[1]![1]).toBeGreaterThan(80)
+  })
+
+  it('keeps the replay on the left, the live prices on the right, and a fill at its own time and price', () => {
+    const past = [{ time: -7200, price: 98 }, { time: -3600, price: 99 }]
+    const ticks = [{ time: 0, price: 100 }, { time: 10, price: 101 }]
+    const stamps = stampsOf([fill({ time: 10, price: '100.5' })])
+    const plot = plotLive({ past, ticks, stamps, width: 600, height: 200 })
+    expect(plot.past[1]![0]).toBeLessThan(plot.split)
+    expect(plot.live[0]![0]).toBe(plot.split)
+    expect(plot.stamps[0]!.x).toBeCloseTo(plot.live[1]![0], 9)
+    expect(plot.stamps[0]!.y).toBeGreaterThan(plot.live[1]![1])
+    expect(plot.stamps[0]!.y).toBeLessThan(plot.live[0]![1])
+    // A fill from before anyone was looking sits in the gap between the two parts.
+    const old = plotLive({ past, ticks, stamps: stampsOf([fill({ time: -60 })]), width: 600, height: 200 })
+    expect(old.stamps[0]!.x).toBeLessThan(old.split)
+    expect(old.stamps[0]!.x).toBeGreaterThan(old.past[1]![0])
+  })
+})
+
+describe('stampsOf', () => {
+  it('makes one whole mark for a fill whose order is not known to be larger', () => {
+    expect(stampsOf([fill()])).toEqual([{ key: '0xabc', time: 1798552942, price: 1546.322775, mode: 'Simulation', side: 'buy', share: 1, parts: 1 }])
+  })
+
+  it('shows an order filled in parts as one mark that is as complete as the order', () => {
+    const order = { cloid: '0xabc', quantity: '0.04', status: 'PARTIALLY_FILLED' }
+    const first = fill({ trade_id: 't1', quantity: '0.01', mode: 'Testnet' })
+    const second = fill({ trade_id: 't2', quantity: '0.03', time: 1798552950, mode: 'Testnet' })
+    expect(stampsOf([first], [order])[0]!.share).toBeCloseTo(0.25)
+    const both = stampsOf([second, first], [order])
+    expect(both).toHaveLength(1)
+    expect(both[0]).toMatchObject({ share: 1, parts: 2, time: 1798552942 })
+    expect(stampsOf([first], [{ ...order, status: 'FILLED' }])[0]!.share).toBe(1)
+  })
+
+  it('keeps separate orders separate, oldest first', () => {
+    const marks = stampsOf([fill({ cloid: '0xb', time: 20, side: 'sell' }), fill({ cloid: '0xa', time: 10 })])
+    expect(marks.map((m) => [m.key, m.side])).toEqual([['0xa', 'buy'], ['0xb', 'sell']])
   })
 })

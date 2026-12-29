@@ -1,4 +1,4 @@
-import { useState, type FormEvent } from 'react'
+import { useEffect, useRef, useState, type FormEvent } from 'react'
 import { Link, useNavigate } from 'react-router-dom'
 import { useMutation } from '@tanstack/react-query'
 import { ApiError, post } from '@/api/client'
@@ -55,11 +55,31 @@ export function Account() {
     )
   }
 
+  // Ending the session while this members-only page is still on screen sends the reader to the login
+  // form, and leaving for the welcome page is not instant: the router changes pages in its own time and
+  // the welcome page may still be loading. So the session is ended at the moment this page has really
+  // been left, and the reader lands on the welcome page every time.
+  const leaving = useRef(false)
+  const [asked, setAsked] = useState(false)
+  const end = useRef(logout.mutate)
+  end.current = logout.mutate
+  const giveUp = useRef<ReturnType<typeof setTimeout> | null>(null)
+  useEffect(() => () => {
+    if (giveUp.current) clearTimeout(giveUp.current)
+    if (leaving.current) end.current()
+  }, [])
+
   const logOut = () => {
-    // The welcome page is open to everyone, so going there first means the reader never
-    // passes through the login screen that members-only pages redirect to.
+    if (leaving.current) return
+    leaving.current = true
+    setAsked(true)
     navigate('/', { replace: true })
-    logout.mutate()
+    // If the welcome page never arrives, the reader still asked to log out.
+    giveUp.current = setTimeout(() => {
+      if (!leaving.current) return
+      leaving.current = false
+      end.current()
+    }, 6000)
   }
 
   return (
@@ -133,7 +153,7 @@ export function Account() {
         <section className="exec-out" aria-label="Log out">
           <h2>Log out</h2>
           <p className="small quiet">Your strategies keep running on the server while you are logged out.</p>
-          <button type="button" className="btn line" onClick={logOut} disabled={logout.isPending}>Log out</button>
+          <button type="button" className="btn line" onClick={logOut} disabled={asked || logout.isPending}>{asked ? 'Logging out' : 'Log out'}</button>
         </section>
       </div>
     </main>

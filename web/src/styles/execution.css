@@ -1,15 +1,15 @@
 /*
  * Confirming, running, records and account.
  * Pencil (dashed, grey) is anything that has not happened or is not agreed yet; ink (solid) is
- * what was agreed or what an exchange filled. Everything that moves is at the end of this file.
+ * what was agreed, what was observed or what an exchange filled. Everything that moves is at the end of this file.
  */
 
-/* ── Review: a pencil document until it is signed ────────────────────────── */
-.exec-review { display: grid; gap: 18px; justify-items: start; }
+/* ── Review: what the reader puts their hand to ──────────────────────────── */
+.exec-review { display: grid; gap: 14px; justify-items: start; }
 .exec-review > h2 { margin-bottom: 0; }
-.exec-lede { max-width: 640px; color: var(--graphite); margin-top: -8px; }
+.exec-lede { max-width: 640px; color: var(--graphite); margin-top: -4px; }
 
-.exec-paper { position: relative; display: grid; gap: 20px; width: 100%; max-width: 760px; padding: 8px 28px 28px; border-radius: 12px; }
+.exec-paper { container: review / inline-size; position: relative; display: grid; gap: 20px; width: 100%; max-width: 760px; padding: 22px 28px 20px; border-radius: 12px; }
 .exec-paper > * { min-width: 0; }
 .exec-outline { position: absolute; inset: 0; width: 100%; height: 100%; overflow: visible; pointer-events: none; }
 .exec-outline rect { x: 0.75px; y: 0.75px; width: calc(100% - 1.5px); height: calc(100% - 1.5px); fill: none; stroke-width: 1.5; }
@@ -17,6 +17,21 @@
 .exec-outline-ink { stroke: var(--ink); opacity: 0; }
 .exec-outline[data-inked] .exec-outline-pencil { opacity: 0; }
 .exec-outline[data-inked] .exec-outline-ink { opacity: 1; }
+
+/*
+ * Ten lines, all in sight before anything can be started. What the reader commits (the amount, the
+ * leverage, where it runs and whether that is open) is ink; the lines of the rule are still pencil.
+ */
+.exec-terms { display: grid; gap: 10px; }
+.exec-sign { font-size: var(--t-34); line-height: 1.1; }
+.exec-pledge { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: 0 28px; border-top: 1.5px solid var(--ink); }
+.exec-pledge > div { display: grid; grid-template-columns: 7.4em minmax(0, 1fr); gap: 0 10px; align-items: baseline; padding: 6px 0; border-bottom: 1px dashed var(--rule); }
+.exec-pledge dt { font-size: var(--t-13); color: var(--graphite); }
+.exec-pledge dd { font-size: var(--t-15); line-height: 1.3; color: var(--graphite); overflow-wrap: anywhere; }
+.exec-pledge > [data-matter='ink'] dd { color: var(--ink); font-weight: 600; }
+.exec-pledge > [data-term='available'][data-ok='false'] dd { color: var(--coral-ink); }
+.exec-pledge dd .mark { font-size: inherit; white-space: normal; }
+.exec-pledge .exec-note { font-weight: 400; }
 
 .exec-sheet { width: 100%; max-width: none; }
 .exec-sheet dd { font-weight: 500; }
@@ -29,72 +44,103 @@
 .exec-ready .actions { margin-top: 6px; }
 .exec-choices { display: grid; gap: 10px; max-width: 760px; }
 
-/* Signing: the line that says what is being agreed, then a key that goes down and stays down while it starts. */
-.exec-go { display: grid; gap: 12px; justify-items: start; }
-.exec-sign { font-size: var(--t-26); line-height: 1.2; }
-.exec-key { display: inline-block; margin-top: 5px; border-radius: 12px; background: #1c2f9c; }
-.exec-key .btn { min-height: 56px; min-width: 264px; padding: 0 28px; border-radius: 12px; font-size: var(--t-17); transform: translateY(-5px); }
-.exec-key .btn:active:not(:disabled), .exec-key[data-down] .btn { transform: translateY(0); }
-.exec-key:has(.btn:disabled):not([data-down]) { background: var(--rule); }
-.exec-key[data-down] .btn:disabled { background: var(--cobalt); border-color: var(--cobalt); color: #fff; cursor: progress; }
+/*
+ * Starting is one click. --hold runs from 0 toward 1 while the request is on its way and reaches 1
+ * when the server agrees (the control's script writes it on the page's main element, so the rule's
+ * sentence and its line can use it too): a lemon wash crosses the control, ink runs along both of
+ * its edges from left to right, behind the same front.
+ */
+@property --hold { syntax: '<number>'; inherits: true; initial-value: 0; }
+.exec-go { display: grid; gap: 10px; justify-items: start; }
+.exec-bar { display: grid; gap: 8px; justify-items: start; width: 100%; }
+.exec-start {
+  position: relative; isolation: isolate; display: inline-grid; align-items: center; justify-items: stretch;
+  min-height: 60px; min-width: min(100%, 380px); padding: 0; border: 0; border-radius: 14px; background: transparent;
+  font: 600 var(--t-17) / 1.2 var(--sans); color: var(--ink); cursor: pointer; -webkit-tap-highlight-color: transparent;
+}
+.exec-start:focus-visible { outline: 2px solid var(--cobalt); outline-offset: 4px; border-radius: 14px; }
+.exec-start-label { display: block; padding: 10px 26px; text-align: center; }
+.exec-start-tip { position: absolute; inset: 0; z-index: -1; border-radius: inherit; overflow: hidden; pointer-events: none; }
+.exec-start-tip i { position: absolute; inset: 0; box-sizing: border-box; background: var(--lemon); border-right: 2px solid var(--ink); transform: translateX(calc(var(--hold, 0) * 100% - 100%)); }
+.exec-start-edge { position: absolute; inset: 0; overflow: visible; pointer-events: none; }
+.exec-start-pencil { fill: none; stroke: var(--ink); stroke-width: 1.6; stroke-dasharray: 6 5; }
+/* The dash is one whole edge long and starts just off the path, so nothing of it shows until the request goes out. */
+.exec-start-ink { fill: none; stroke: var(--ink); stroke-width: 2.4; stroke-dasharray: 1 3; stroke-dashoffset: calc(1.02 - var(--hold, 0) * 1.02); }
+.exec-start:hover:not([aria-disabled='true']) .exec-start-tip { background: var(--wash); }
+.exec-start[data-asked='sent'] { cursor: progress; }
+.exec-start[data-asked='agreed'] { background: var(--ink); cursor: default; }
+.exec-start[data-asked='agreed'] .exec-start-label { color: #fff; }
+.exec-start[data-asked='agreed'] .exec-start-tip, .exec-start[data-asked='agreed'] .exec-start-edge { display: none; }
+.exec-start[aria-disabled='true']:not([data-asked='sent'], [data-asked='agreed']) { cursor: not-allowed; }
+.exec-start[aria-disabled='true']:not([data-asked='sent'], [data-asked='agreed']) .exec-start-label { color: var(--graphite); }
+.exec-start[aria-disabled='true']:not([data-asked='sent'], [data-asked='agreed']) .exec-start-pencil { stroke: var(--pencil); }
+.exec-slow { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 12px; }
 .exec-why { color: var(--ink); }
-.exec-go > .small { max-width: 640px; }
+.exec-bar > .small { max-width: 640px; }
 .exec-refused { display: grid; gap: 6px; width: 100%; }
 .exec-refused .actions:empty { display: none; }
 .exec-refused .actions { margin-top: 4px; }
+.exec-said-by-server { font-weight: 500; }
 
-/* ── Running: the state beside the rule, the record further down the page ── */
-.exec-run { display: grid; grid-template-columns: minmax(0, 1fr) minmax(320px, 440px); gap: 24px clamp(32px, 5vw, 72px); align-items: start; }
-.exec-now { display: grid; gap: clamp(16px, 2.6vh, 24px); min-width: 0; }
-.exec-side { display: grid; gap: 16px; min-width: 0; }
-.exec-run > .exec-rest { grid-column: 1 / -1; }
-.exec-rest { display: grid; gap: clamp(26px, 4.5vh, 40px); margin: clamp(36px, 7vh, 72px) 0; padding-top: 20px; border-top: 1.5px solid var(--ink); }
-.exec-rest > h2 { font-family: var(--serif); font-weight: 400; font-size: var(--t-34); letter-spacing: -0.012em; line-height: 1.1; }
-.exec-rest .exec-receipts { grid-template-columns: repeat(auto-fill, minmax(min(100%, 380px), 1fr)); max-width: 900px; }
+/* ── Running: one column, in the place the page gives it. The state, the live line, the slips, then the record. ── */
+.exec-run { container: run / inline-size; display: grid; grid-template-columns: minmax(0, 1fr); gap: 16px; align-content: start; max-width: 680px; }
+.exec-run > * { min-width: 0; }
+.exec-rest { display: grid; gap: 22px; margin-top: 8px; padding-top: 16px; border-top: 1.5px solid var(--ink); }
+.exec-rest > h2 { font-family: var(--serif); font-weight: 400; font-size: var(--t-26); letter-spacing: -0.012em; line-height: 1.1; }
 
-.exec-state { display: grid; grid-template-columns: 26px minmax(0, 1fr); gap: 6px 14px; padding-left: 16px; border-left: 3px dashed var(--pencil); }
-.exec-state > span { display: block; margin-top: 9px; }
-.exec-state h2 { font-size: clamp(32px, 4.4vw, 52px); line-height: 1.05; letter-spacing: -0.015em; min-height: 1.05em; }
+.exec-state { display: grid; grid-template-columns: 22px minmax(0, 1fr); gap: 4px 10px; padding-left: 12px; border-left: 3px dashed var(--pencil); }
+.exec-state > span { display: block; margin-top: 7px; }
+.exec-state h2 { font-size: clamp(27px, 9.4cqi, 46px); line-height: 1.05; letter-spacing: -0.015em; min-height: 1.05em; }
 .exec-state h2 > span { display: inline-block; transform-origin: left center; }
-.exec-state p { max-width: 640px; margin-top: 6px; }
+.exec-state p { max-width: 640px; margin-top: 4px; }
+.exec-detail { font-size: var(--t-15); }
 .exec-state[data-tone='filled'] { border-left: 3px solid var(--cobalt); }
 .exec-state[data-tone='filled'] h2 { color: var(--cobalt); }
 .exec-state[data-tone='stopped'] { border-left: 3px solid var(--ink); }
 .exec-state[data-tone='problem'] { border-left: 3px solid var(--coral-ink); }
 .exec-state[data-tone='problem'] h2 { color: var(--coral-ink); }
-.exec-where { display: flex; flex-wrap: wrap; gap: 4px 14px; align-items: center; margin-top: 10px; }
+.exec-where { display: flex; flex-wrap: wrap; gap: 2px 12px; align-items: center; margin-top: 6px; }
 .exec-cash { color: var(--ink); font-weight: 600; }
 
 .exec-wait { display: grid; gap: 8px; max-width: 640px; }
 .exec-wait b { font-weight: 600; }
-.exec-away { font-size: clamp(40px, 6vw, 68px); line-height: 1; letter-spacing: -0.02em; }
-.exec-gauge { max-width: none; padding: 0 7px; }
-.exec-gauge .track { margin: 16px 0 12px; }
-.exec-ends { display: flex; justify-content: space-between; gap: 16px; margin: 0 -7px; }
+.exec-away { font-size: clamp(30px, 3.4vw, 44px); line-height: 1; letter-spacing: -0.02em; }
 .exec-clock span { white-space: normal; }
 
-/* What was agreed: the review, folded. Solid ink, because it was signed. */
+/* What was agreed: the strategy's signature beside the line that says when, with every agreed line folded under it. Solid ink, because it was signed. */
 .exec-agreed { position: relative; max-width: 640px; border-radius: 12px; }
-.exec-agreed summary { display: grid; gap: 3px; padding: 14px 18px; cursor: pointer; list-style: none; border-radius: 12px; }
+.exec-agreed summary { display: grid; grid-template-columns: minmax(72px, 30%) minmax(0, 1fr); gap: 2px 14px; align-items: center; padding: 10px 14px 10px 10px; cursor: pointer; list-style: none; border-radius: 12px; }
 .exec-agreed summary::-webkit-details-marker { display: none; }
-.exec-agreed-line { justify-self: start; font-family: var(--serif); font-size: 1.375rem; line-height: 1.25; letter-spacing: -0.01em; }
+.exec-agreed summary > span { grid-column: 2; }
+.exec-signature { grid-column: 1; grid-row: 1 / span 3; }
+.exec-agreed-line { justify-self: start; font-family: var(--serif); font-size: clamp(18px, 5.6cqi, 22px); line-height: 1.2; letter-spacing: -0.01em; }
 .exec-agreed-plan { font-size: var(--t-15); color: var(--graphite); }
 .exec-agreed-more { justify-self: start; display: inline-flex; align-items: center; gap: 8px; margin-top: 6px; text-decoration: underline; text-underline-offset: 4px; text-decoration-thickness: 1.5px; }
 .exec-agreed-more::after { content: ''; width: 7px; height: 7px; margin-top: -4px; border-right: 1.5px solid var(--ink); border-bottom: 1.5px solid var(--ink); transform: rotate(45deg); }
 .exec-agreed details[open] .exec-agreed-more::after { transform: rotate(-135deg); margin-top: 4px; }
-.exec-agreed .exec-sheet { width: auto; margin: 0 18px 14px; border-top: 1px solid var(--rule); font-size: var(--t-15); }
+.exec-agreed .exec-sheet { width: auto; margin: 0 14px 12px; border-top: 1px solid var(--rule); font-size: var(--t-15); }
 .exec-agreed .exec-sheet dt, .exec-agreed .exec-sheet dd { padding: 8px 0; }
 .exec-agreed .exec-sheet dt:last-of-type, .exec-agreed .exec-sheet dd:last-of-type { border-bottom: 0; }
 
 .exec-block > h3, .exec-facts > h4 { font-size: var(--t-15); font-weight: 600; color: var(--graphite); margin-bottom: 12px; }
 .exec-receipts { display: grid; gap: 14px; align-items: start; }
 .exec-noslip { padding: 12px 16px; border: 1.5px dashed var(--pencil); border-radius: 12px; color: var(--graphite); }
-.exec-receipt { max-width: none; }
+.exec-receipt { max-width: none; padding: 12px 14px; }
 .exec-receipt header { display: flex; flex-wrap: wrap; gap: 4px 12px; align-items: center; justify-content: space-between; }
 .exec-receipt header .mark { font-size: var(--t-15); }
-.exec-receipt-line { font-family: var(--serif); font-size: var(--t-26); line-height: 1.2; letter-spacing: -0.01em; margin-top: 8px; }
-.exec-receipt dl { margin-top: 12px; padding-top: 12px; border-top: 1px solid var(--ink); }
-.exec-receipt.sim dl { border-top: 1px dashed var(--pencil); }
+.exec-receipt-line { font-family: var(--serif); font-size: clamp(20px, 6.6cqi, 26px); line-height: 1.2; letter-spacing: -0.01em; margin-top: 6px; }
+.exec-receipt .exec-figures { display: flex; flex-wrap: wrap; gap: 4px 22px; margin-top: 10px; padding-top: 10px; border-top: 1px solid var(--ink); }
+.exec-receipt.sim .exec-figures { border-top: 1px dashed var(--pencil); }
+.exec-figures > div { display: grid; gap: 0; }
+.exec-figures dt { font-size: var(--t-13); }
+.exec-figures dd { font-weight: 600; }
+.exec-ids { margin-top: 8px; font-size: var(--t-13); }
+.exec-ids summary { display: inline-flex; align-items: center; gap: 6px; min-height: 28px; cursor: pointer; list-style: none; color: var(--graphite); }
+.exec-ids summary::-webkit-details-marker { display: none; }
+.exec-ids summary span { text-decoration: underline; text-underline-offset: 3px; }
+.exec-ids summary::after { content: ''; width: 6px; height: 6px; margin-top: -3px; border-right: 1.5px solid var(--graphite); border-bottom: 1.5px solid var(--graphite); transform: rotate(45deg); }
+.exec-ids[open] summary::after { transform: rotate(-135deg); margin-top: 3px; }
+.exec-receipt .exec-ids dl { margin-top: 4px; font-size: var(--t-13); gap: 4px 14px; }
 .exec-id { font-size: var(--t-13); letter-spacing: 0.01em; overflow-wrap: anywhere; }
 .exec-receipt .exec-wide { grid-column: 1 / -1; }
 .exec-receipt dt.exec-wide { margin-top: 6px; }
@@ -118,7 +164,6 @@
 .exec-facts > h4 { margin-bottom: 0; }
 .exec-facts .sheet dd { font-weight: 500; font-size: var(--t-15); }
 .exec-facts .sheet dt, .exec-facts .sheet dd { padding: 8px 0; }
-.exec-plain { font-weight: 400 !important; }
 .exec-trail { display: grid; gap: 6px; font-size: var(--t-15); }
 .exec-trail li { display: grid; grid-template-columns: 7.2em minmax(0, 1fr); gap: 12px; }
 .exec-trail time { color: var(--graphite); }
@@ -133,6 +178,37 @@
 .exec-event > svg, .exec-event > .exec-dot { margin-top: 3px; }
 .exec-dot { display: block; width: 16px; height: 16px; position: relative; }
 .exec-dot::after { content: ''; position: absolute; inset: 5px; border-radius: 50%; background: var(--pencil); }
+
+/* ── The live line: the replay's end, then every price checked since, with the pen at the newest ── */
+.exec-live { display: grid; gap: 6px; margin: 0; min-width: 0; }
+.exec-live-head { display: flex; flex-wrap: wrap; align-items: baseline; gap: 2px 10px; }
+.exec-live-name { font-weight: 600; }
+.exec-live-head b { font-size: var(--t-26); font-weight: 600; letter-spacing: -0.01em; line-height: 1.1; }
+.exec-live-plot { position: relative; }
+.exec-live-plot svg { display: block; overflow: visible; }
+.exec-live-plot .line[data-matter='ink'] { stroke-width: 1.8; }
+.exec-live-plot .exec-live-rule { stroke-width: 1.5; }
+.exec-live-gap { stroke: var(--pencil); stroke-width: 1.4; stroke-dasharray: 1.5 5; stroke-linecap: round; }
+.exec-live-pen { fill: var(--cobalt); }
+.exec-live-halo { fill: none; stroke: var(--pencil); stroke-width: 1.3; }
+.exec-live:not([data-live]) .exec-live-halo { display: none; }
+.exec-live-label { position: absolute; right: 0; margin: 0; padding-left: 6px; background: var(--paper); font-size: var(--t-13); font-weight: 600; line-height: 18px; }
+.exec-live-label[data-off] { font-weight: 500; color: var(--graphite); }
+.exec-live-label[data-off='below'] { bottom: 0; }
+.exec-live-label[data-off='above'] { top: 0; }
+.exec-live-fill { position: absolute; margin: 0; padding: 1px 6px; border-radius: 6px; background: var(--paper); white-space: nowrap; font-size: var(--t-13); font-weight: 600; line-height: 20px; }
+.exec-live-foot { display: flex !important; flex-wrap: wrap; justify-content: space-between; gap: 0 12px; }
+
+/* A fill's mark: dashed ring and open dot for a simulated fill, solid ring and solid dot for one an exchange filled. */
+.exec-stamp { flex: none; overflow: visible; }
+.exec-stamp-ground { fill: var(--paper); }
+.exec-stamp-ring { fill: none; stroke: var(--cobalt); stroke-width: 2; }
+.exec-stamp-rest { fill: none; stroke: var(--pencil); stroke-width: 1.3; stroke-dasharray: 1.2 3; stroke-linecap: round; }
+.exec-stamp-dot { fill: var(--cobalt); }
+.exec-stamp-shape[data-mode='Simulation'] .exec-stamp-ring { stroke-dasharray: 3.4 2.88; }
+.exec-stamp-shape[data-mode='Simulation'] .exec-stamp-dot { fill: var(--paper); stroke: var(--cobalt); stroke-width: 1.8; }
+.exec-fillmark { gap: 8px; }
+.exec-slips { display: grid; gap: 10px; padding-top: 10px; border-top: 2px solid var(--ink); }
 
 /* ── Portfolio: what is held and what runs, then one ledger per kind of money ── */
 .exec-title { font-family: var(--serif); font-weight: 400; font-size: clamp(40px, 6vw, 72px); line-height: 1; letter-spacing: -0.02em; }
@@ -198,17 +274,97 @@
 .exec-out { display: grid; gap: 10px; justify-items: start; }
 
 @media (max-width: 1000px) {
-  .exec-run, .exec-accounts { grid-template-columns: minmax(0, 1fr); }
+  .exec-accounts { grid-template-columns: minmax(0, 1fr); }
   .exec-feed details summary { grid-template-columns: 16px minmax(0, 1fr) 20px; }
   .exec-feed summary small { grid-column: 2; grid-row: 2; text-align: left; line-height: 1.3; }
   .exec-feed details summary::after { grid-column: 3; grid-row: 1; }
+}
+
+/* In a narrow place, such as a third of the strategy page, everything stacks and the type steps down. */
+/*
+ * In its own place on the strategy page the review is a sheet a third of the page wide, which scrolls
+ * when the window is short. Everything stacks, the type steps down, and the control with what it
+ * last said stays at the foot of the sheet, in sight, while the ten lines scroll under it.
+ * (The sheet floats its own "put away" control at the top right; as blocks, the heading sits beside
+ * that control and the paper takes the full width below it.)
+ */
+.studio-layer[data-slot='review']:not([hidden]) { display: block; align-content: normal; }
+[data-slot='review'] > .exec-review { display: block; }
+[data-slot='review'] > .exec-review > h2 { font: 600 var(--t-13) / 1.3 var(--sans); letter-spacing: 0; color: var(--graphite); margin: 0 0 8px; min-height: 26px; }
+[data-slot='review'] > .exec-review > .exec-lede { display: none; }
+[data-slot='review'] > .exec-review > .exec-choices { margin-top: 12px; }
+[data-slot='review'] .exec-paper { display: block; padding: 10px 14px 0; }
+[data-slot='review'] .exec-paper > * + * { margin-top: 8px; }
+[data-slot='review'] .exec-go { display: contents; }
+/* The sheet pads its foot by 18px, and a stuck bar stops short of that padding: it reaches down over it, so no line shows beneath the control. */
+[data-slot='review'] .exec-bar { position: sticky; bottom: -18px; z-index: 1; margin-top: 8px; padding: 8px 0 12px; background: var(--paper); border-top: 1px solid var(--rule); }
+[data-slot='review'] .exec-refused { margin: 0 0 12px; }
+@container review (max-width: 560px) {
+  .exec-terms { gap: 4px; }
+  .exec-sign { font-size: var(--t-20); }
+  .exec-pledge { grid-template-columns: minmax(0, 1fr); }
+  .exec-pledge > div { grid-template-columns: 7.6em minmax(0, 1fr); padding: 2.5px 0; }
+  .exec-pledge dd { font-size: var(--t-13); }
+  .exec-pledge .exec-note { display: none; }
+  .exec-pledge > [data-term='where'] .exec-note { display: inline; margin-left: 8px; }
+  .exec-note-more, .exec-mode-note { display: none; }
+  .exec-start { width: 100%; min-height: 50px; }
+  .exec-go { gap: 6px; }
+  .exec-bar { gap: 5px; }
+  .exec-bar > .small { font-size: var(--t-13); line-height: 1.35; }
+  .exec-warn, .exec-ready { font-size: var(--t-13); }
+}
+/* In a short window the sheet is low: the ten lines are set tighter so that they all stand above the control. */
+@media (max-height: 800px) {
+  [data-slot='review'] > .exec-review > h2 { margin-bottom: 2px; min-height: 24px; }
+  [data-slot='review'] .exec-paper { padding-top: 6px; }
+  [data-slot='review'] .exec-paper > * + * { margin-top: 4px; }
+  [data-slot='review'] .exec-terms { gap: 2px; }
+  [data-slot='review'] .exec-pledge > div { padding: 1px 0; }
+  [data-slot='review'] .exec-pledge dt { font-size: 12px; line-height: 1.3; }
+  [data-slot='review'] .exec-pledge dd { font-size: 12.5px; line-height: 1.3; }
+  [data-slot='review'] .exec-pledge > [data-term='where'] .exec-note { display: none; }
+  [data-slot='review'] .exec-sign { font-size: 17px; }
+  [data-slot='review'] .exec-start { min-height: 44px; }
+  [data-slot='review'] .exec-bar { margin-top: 4px; padding: 5px 0 8px; }
+  [data-slot='review'] .exec-bar > .small:has(> .quiet) { display: none; }
+  /*
+   * The open running view is too low here to hold its state, the line and a receipt at once. Its state
+   * stays at the top while the rest moves under it, so a fill is seen together with the state it changes.
+   * (As blocks: a grid item can only stick inside its own row.)
+   */
+  [data-slot='running'][data-open] .exec-run { display: block; }
+  [data-slot='running'][data-open] .exec-run > * + * { margin-top: 8px; }
+  [data-slot='running'][data-open] .exec-run > .exec-state { position: sticky; top: 0; z-index: 2; padding-bottom: 5px; background: var(--paper); }
+  [data-slot='running'][data-open] .exec-receipt { padding: 7px 12px; }
+  [data-slot='running'][data-open] .exec-live { gap: 3px; }
+  [data-slot='running'][data-open] .exec-run > .exec-state::before { content: ''; position: absolute; left: -3px; right: 0; bottom: 100%; height: 14px; background: var(--paper); }
+}
+@container run (max-width: 560px) {
+  .exec-run { gap: 12px; }
+  .exec-state h2 { font-size: 34px; }
+  .exec-detail { font-size: var(--t-13); }
+  .exec-agreed summary { grid-template-columns: 150px minmax(0, 1fr); gap: 0 12px; padding: 8px 12px 8px 8px; }
+  .exec-agreed-line { font-size: 17px; }
+  .exec-agreed-plan { display: none; }
+  .exec-agreed-more { margin-top: 0; font-size: var(--t-13); }
+  .exec-live-head b { font-size: var(--t-20); }
+  .exec-holding > p:first-child { font-size: var(--t-15); }
+  .exec-receipt { padding: 10px 12px; }
+  .exec-receipt-line { margin-top: 2px; }
+  .exec-receipt .exec-figures { margin-top: 6px; padding-top: 6px; }
+  .exec-ids { margin-top: 2px; }
+  .exec-actions > li { grid-template-columns: minmax(0, 1fr); }
+  .exec-actions > li > .btn { min-width: 0; width: 100%; }
+  .exec-timeline > li { grid-template-columns: minmax(0, 1fr); gap: 0; }
+  .exec-away { font-size: 30px; }
 }
 
 @media (max-width: 700px) {
   .exec-paper { padding: 4px 16px 20px; }
   .exec-state { padding-left: 12px; gap: 6px 10px; }
   .exec-actions > li { grid-template-columns: 1fr; }
-  .exec-actions > li > .btn, .exec-key, .exec-key .btn { width: 100%; }
+  .exec-actions > li > .btn, .exec-start { width: 100%; }
   .exec-choices .btn, .exec-confirm .btn { width: 100%; white-space: normal; }
   .exec-timeline > li { grid-template-columns: 1fr; }
   .exec-feed > li { grid-template-columns: 1fr; }
@@ -222,43 +378,63 @@
 
 /*
  * ── Motion ─────────────────────────────────────────────────────────────────
- * Two moments, each played once and then still.
+ * Pencil moves, ink holds. Three moments, each played once and then still, and within each
+ * one thing moves at a time.
  *
- * Starting. The page gives the signal when its own ink begins; times are from that signal:
- *   before  the signed sheet travels up and folds into the record of what was agreed, still in pencil
- *   0.10  the record's outline is inked along its edge
- *   0.20  "You agreed to version N at …" goes from pencil to ink
- *   1.45  the state is stamped once with the mark for where it runs
+ * Starting: everything follows --hold, which the control's script moves in step with the request.
  *
- * A fill: the receipt lands with one stamp and one lemon wash, and the state is stamped again.
- * The figures that changed are counted in script.
+ * Started. Times are from the moment this view may move (after the page has inked the rule's sentence):
+ *   0.00  the strategy's signature is written, stroke by stroke, beside the line that says what was agreed;
+ *         until then the state stands in pencil
+ *   1.05  the state is stamped once, in ink
+ *
+ * A fill. Times are from the moment it arrives:
+ *   0.00  the pen on the live line stops
+ *   0.32  the fill's mark lands on the line at its price, with weight
+ *   0.96  the receipt feeds out under the line like a slip from a till
+ *   1.66  one lemon wash crosses the receipt
+ *   2.50  the figures that changed count to their new values (in script)
+ * On the portfolio and the activity page the mark lands on the fill's own row, once it is in view.
  *
  * With reduced motion none of this is applied and every element is simply in its end state.
  */
 @media (prefers-reduced-motion: no-preference) {
-  .exec-key .btn { transition: transform var(--m-quick) var(--m-ease); }
+  .exec-start { transition: transform 180ms cubic-bezier(0.3, 1.5, 0.5, 1); }
+  .exec-start:active:not([aria-disabled='true']), .exec-start[data-asked='sent'] { transform: scale(0.985); }
+  .exec-start[data-asked='agreed'] { animation: exec-start-land 320ms cubic-bezier(0.3, 1.5, 0.5, 1) backwards; }
+  @keyframes exec-start-land { from { transform: scale(0.97); } 60% { transform: scale(1.015); } }
 
-  [data-exec-travel='agreed'] { view-transition-name: exec-agreed; }
-  ::view-transition-group(exec-agreed) { animation-duration: 480ms; animation-timing-function: var(--m-ease); overflow: clip; border-radius: 12px; }
-  ::view-transition-old(exec-agreed) { animation-duration: 300ms; }
-  ::view-transition-new(exec-agreed) { animation-duration: 300ms; animation-delay: 180ms; }
-
-  /* Just arrived: the record is still a pencil sheet and the state has not been stamped. */
-  .exec-run[data-moment='waiting'] .exec-agreed .exec-outline-pencil { opacity: 1; }
-  .exec-run[data-moment='waiting'] .exec-agreed .exec-outline-ink { opacity: 0; }
-  .exec-run[data-moment='waiting'] .exec-agreed-line { color: var(--pencil); }
-  .exec-held { opacity: 0; }
-
-  .exec-run[data-moment='started'] .exec-agreed .exec-outline-pencil { animation: exec-pencil-out 200ms linear 850ms backwards; }
-  .exec-run[data-moment='started'] .exec-agreed .exec-outline-ink { animation: m-draw var(--m-draw) var(--m-ease) 100ms backwards; }
-  @keyframes exec-pencil-out { from { opacity: 1; } to { opacity: 0; } }
+  /* Just arrived and not painted yet: the state is pencil and the signature is unwritten. */
+  .exec-early { color: var(--pencil); opacity: 0.55; }
+  .exec-run[data-moment='arrived'] .exec-signature { visibility: hidden; }
+  .exec-run[data-moment='arrived'] .exec-agreed-line { color: var(--pencil); }
+  .exec-late { animation: exec-state-ink 380ms var(--m-ease) 1050ms backwards; }
+  @keyframes exec-state-ink { 0% { color: var(--pencil); opacity: 0.55; transform: scale(1); } 1% { color: inherit; opacity: 0.1; transform: scale(1.45); } 100% { opacity: 1; transform: scale(1); } }
   .exec-run[data-moment='started'] .exec-agreed-line {
     background: linear-gradient(90deg, currentColor 0 50%, var(--pencil) 50% 100%) 100% 0 / 200% 100% no-repeat;
     -webkit-background-clip: text; background-clip: text;
-    animation: m-ink-text var(--m-draw) var(--m-ease) 200ms both;
+    animation: m-ink-text var(--m-draw) var(--m-ease) 150ms both;
   }
 
-  .m-stamp.exec-late { animation-delay: 1450ms; }
+  .exec-stamp-shape[data-landing] .exec-stamp-land { transform-box: fill-box; transform-origin: center; animation: exec-ring-land 640ms linear var(--land-wait, 0ms) backwards; }
+  @keyframes exec-ring-land {
+    0% { opacity: 0; transform: scale(2.8); animation-timing-function: cubic-bezier(0.55, 0, 0.9, 0.5); }
+    34% { opacity: 1; transform: scale(0.8); animation-timing-function: cubic-bezier(0.2, 0.7, 0.3, 1); }
+    64% { transform: scale(1.09); animation-timing-function: ease-in-out; }
+    100% { transform: scale(1); }
+  }
+  .exec-stamp-shape[data-landing] .exec-stamp-dot { transform-box: fill-box; transform-origin: center; animation: exec-dot-land 260ms var(--m-ease) calc(var(--land-wait, 0ms) + 200ms) backwards; }
+  @keyframes exec-dot-land { from { opacity: 0; transform: scale(0); } }
+  .exec-live { --land-wait: 320ms; }
+  .exec-live-fill[data-landing] { animation: m-rise 200ms var(--m-ease) 760ms backwards; }
+
+  .exec-slip { animation: exec-slip 700ms steps(12, end) 960ms backwards; }
+  @keyframes exec-slip { from { clip-path: inset(0 -12px 100% -12px); transform: translateY(-16px); } to { clip-path: inset(0 -12px -12px -12px); transform: translateY(0); } }
+  .exec-slip.m-wash::before { animation-delay: 1660ms; animation-duration: 840ms; }
+  .exec-landed { --land-wait: 60ms; }
+  .exec-landed.m-wash::before { animation-delay: 700ms; animation-duration: 840ms; }
+  .exec-feed > li[data-arrived] { --land-wait: 60ms; }
+  .exec-feed > li.m-wash::before { animation-delay: 700ms; animation-duration: 840ms; }
 
   .exec-receipt.m-wash::before, .exec-feed > li.m-wash::before { inset: 0; border-radius: 10px; }
 }

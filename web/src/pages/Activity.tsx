@@ -1,11 +1,12 @@
 import { useMemo } from 'react'
 import { Link, useSearchParams } from 'react-router-dom'
-import type { Fill, Mode } from '@contract'
+import type { Fill, Mode, Order } from '@contract'
 import { ApiError } from '@/api/client'
 import { useActivity, useHome } from '@/api/queries'
 import type { Activity, Money, Strategy } from '@/api/types'
-import { contextOf, EventGlyph, isSettled, Receipt, useArrivals, useEvents, useLedger } from '@/components/Running'
-import { fillKey, isClosingFill, money, narrate, type Line } from '@/lib/execution'
+import { contextOf, EventGlyph, isSettled, Receipt, useArrivals, useEvents, useLanding, useLedger } from '@/components/Running'
+import { Stamp } from '@/components/execution/Stamp'
+import { fillKey, isClosingFill, money, narrate, stampsOf, type Line } from '@/lib/execution'
 import { usd, utcClockSeconds, utcDay, utcStamp } from '@/lib/format'
 import { opNames, planText, type Op } from '@/lib/plan'
 import { modeName } from '@/lib/status'
@@ -34,9 +35,10 @@ function reasonText(reason: string): string {
 }
 
 const FILL = new Set(['FILLED', 'PARTIALLY_FILLED'])
+const NO_ORDERS: Order[] = []
 const isMode = (value: unknown): value is Mode => value === 'Simulation' || value === 'Testnet' || value === 'Watch'
 
-function Entry({ line, strategy, fills, named, arrived }: { line: Line<Activity>; strategy: Strategy | undefined; fills: Fill[]; named: boolean; arrived: boolean }) {
+function Entry({ line, strategy, fills, orders, named, arrived }: { line: Line<Activity>; strategy: Strategy | undefined; fills: Fill[]; orders: Order[]; named: boolean; arrived: boolean }) {
   const e = line.event
   const reason = typeof e.reason === 'string' ? e.reason : ''
   const cloid = typeof e.cloid === 'string' ? e.cloid : ''
@@ -45,13 +47,23 @@ function Entry({ line, strategy, fills, named, arrived }: { line: Line<Activity>
   const receipts = isFill && cloid ? fills.filter((f) => f.cloid === cloid) : []
   const mode = isMode(e.mode) ? e.mode : strategy?.plan.mode
   const symbol = e.symbol ?? strategy?.plan.symbol ?? ''
-  const stamped = arrived && isFill
+  // A fill that arrives while the page is open is brought into view, then its mark lands on its own line.
+  const { ref, landed: stamped } = useLanding<HTMLLIElement>(arrived && isFill)
+  const fillMode = mode === 'Testnet' ? 'Testnet' : 'Simulation'
+  // The ring is as complete as the order. For a part fill that comes from the order's own quantity; when that
+  // is not known the ring is drawn half open, which claims no figure: the line beside it has the figures.
+  const known = e.type === 'PARTIALLY_FILLED' ? stampsOf(receipts, orders)[0]?.share : undefined
+  const share = e.type !== 'PARTIALLY_FILLED' ? 1 : known !== undefined && known < 1 ? known : 0.5
   return (
-    <li data-type={e.type} data-cursor={e.cursor} data-arrived={stamped || undefined} className={stamped ? 'm-wash' : undefined}>
+    <li ref={ref} data-type={e.type} data-cursor={e.cursor} data-arrived={stamped || undefined} className={stamped ? 'm-wash' : undefined}>
       <time className="num" dateTime={new Date(e.time * 1000).toISOString()}>{utcClockSeconds(e.time)}</time>
       <details>
         <summary>
-          <span className={stamped ? 'exec-glyph m-stamp' : 'exec-glyph'}><EventGlyph kind={line.told.kind} /></span>
+          <span className="exec-glyph">
+            {isFill
+              ? <Stamp mode={fillMode} share={share} landing={stamped} size={18} />
+              : <EventGlyph kind={line.told.kind} />}
+          </span>
           <span className="exec-told">{line.told.text}</span>
           {named && strategy && <small>{planText(strategy.plan)}</small>}
         </summary>
@@ -176,6 +188,7 @@ export function ActivityPage() {
                   line={l}
                   strategy={l.event.strategy_id ? byId.get(l.event.strategy_id) : undefined}
                   fills={fills}
+                  orders={portfolio.data?.orders ?? NO_ORDERS}
                   named={!chosen}
                   arrived={arrived.has(l.event.cursor)}
                 />

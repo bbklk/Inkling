@@ -4,8 +4,10 @@
  * accepts, which records are new on screen, and how the server's records read in plain words.
  */
 import type {
-  Activity, Condition, ExecutionEventFields, ExplanationResponse, Fill, LastCheck, Mode, Money, Plan, Portfolio, Position, Readiness, Strategy, UTC,
+  Activity, Condition, ExecutionEventFields, ExplanationResponse, Fill, LastCheck, Mode, Money, Order, Plan, Portfolio, Position, Readiness, Strategy, UTC,
 } from '@contract'
+import type { Pt } from './line'
+import type { SignatureSpec } from './signature'
 import type { MarkKind } from '@/components/Mark'
 import { conditionText, describeDiff, exitText } from './plan'
 import { usd, utcClockSeconds, utcDay, utcStamp } from './format'
@@ -170,6 +172,8 @@ export interface Refusal {
   next: string
   /** Fresh readiness from the server, when that is why it refused. */
   readiness?: Readiness
+  /** What the server itself said, word for word, when it said anything. */
+  said?: string
 }
 
 /**
@@ -177,6 +181,12 @@ export interface Refusal {
  * fresh execution readiness or one of a few fixed messages.
  */
 export function refusal(status: number, detail: unknown, fallback: string): Refusal {
+  const said = text(detail).trim()
+  const read = classify(status, detail, fallback)
+  return said ? { ...read, said } : read
+}
+
+function classify(status: number, detail: unknown, fallback: string): Refusal {
   if (detail && typeof detail === 'object' && 'execution_readiness' in detail) {
     const readiness = (detail as { execution_readiness: Readiness }).execution_readiness
     return { kind: 'readiness', title: 'The testnet was checked again just now and cannot take this order.', next: 'Nothing was started. Check again later, or choose where to run it below.', readiness }
@@ -193,7 +203,7 @@ export function refusal(status: number, detail: unknown, fallback: string): Refu
   if (/fresh testnet proposal/i.test(said)) return { kind: 'origin', title: 'This draft did not start as a testnet idea, so it cannot be sent to the testnet.', next: 'Nothing was started. Write a new idea that names ETH and the testnet, or choose where to run this one below.' }
   if (/key already used/i.test(said)) return { kind: 'other', title: 'This confirmation was already used for another strategy.', next: 'Nothing was started. Reload the page and confirm again.' }
   if (status === 422 || /venue limits/i.test(said)) return { kind: 'limits', title: 'This size or rule is outside what the testnet accepts.', next: 'The testnet takes one ETH order of $15 to $100, held for five minutes at most. Change the amount, or run it with test money.' }
-  if (status === 0) return { kind: 'other', title: 'The server could not be reached.', next: 'It is safe to press Confirm and start again: the same confirmation is never started twice.' }
+  if (status === 0) return { kind: 'other', title: 'The server could not be reached.', next: 'Nothing was started. It is safe to start it again: the same confirmation is never started twice.' }
   return { kind: 'other', title: fallback, next: 'Nothing was started. Load the latest state and try again.' }
 }
 
@@ -261,6 +271,374 @@ const LEFT_MS = 400
 export function takeBaton(strategy_id: string, now: number): Baton | null {
   if (!baton || baton.strategy_id !== strategy_id) return null
   return now - baton.at <= (baton.pressed ? PRESSED_MS : LEFT_MS) ? baton : null
+}
+
+// ── What is about to be agreed ──────────────────────────────────────────────
+
+/** One line of what is about to be agreed. `ink` marks what the reader commits: the rest is the rule, still in pencil. */
+export interface Term extends SheetRow { ink?: boolean }
+
+export interface Pledge {
+  /** Ten lines, in the order they are read, all of them shown before anything can be started. */
+  rows: Term[]
+  /** The name of the one control that starts it, saying what starts and with what. */
+  action: string
+}
+
+/** Whether the place a strategy runs can take it at this moment, in words. */
+export interface Availability { ok: boolean; text: string }
+
+/**
+ * Exactly what starting commits the reader to, with nothing folded away: the instrument, the
+ * direction, the amount, the trigger and what it is measured from, the deadline, the number of
+ * entries, the leverage, the exit, where it runs, and whether that place can take it right now.
+ */
+export function pledge(plan: Plan, available: Availability): Pledge {
+  const watch = plan.mode === 'Watch'
+  const testnet = plan.mode === 'Testnet'
+  const each = plan.installments > 1 ? Number(plan.amount) / plan.installments : null
+  const money = testnet ? 'test funds' : 'test money'
+  const from = !usesReference(plan.entry) ? undefined
+    : plan.basis === 'instruction'
+      ? `Measured from ${plan.reference ? usd(plan.reference) : 'the price'}, fixed when you gave the instruction${plan.reference_time ? ` (${utcStamp(plan.reference_time)})` : ''}.`
+      : 'Measured from the UTC open: the price at 00:00 UTC on the day it is checked.'
+  const rows: Term[] = [
+    { key: 'instrument', label: 'Instrument', value: testnet ? `${plan.symbol} perpetual on the Hyperliquid testnet` : watch ? `${plan.symbol}, watched and never traded` : `Simulated ${plan.symbol}, no exchange` },
+    { key: 'direction', label: 'Direction', value: watch ? 'None: nothing is bought or sold' : plan.side === 'buy' ? 'Long: buy first, sell at the exit' : 'Short: sell first, buy back at the exit' },
+    { key: 'amount', label: 'Amount', value: watch ? 'None' : `${usd(plan.amount)} of ${money}`, ink: true },
+    { key: 'basis', label: 'Trigger and basis', value: cap(conditionText(plan.entry, plan.basis)), note: from },
+    { key: 'deadline', label: 'Deadline', value: plan.expires_at ? utcStamp(plan.expires_at) : 'None: it does not expire' },
+    {
+      key: 'entries', label: 'Entries',
+      value: watch ? 'None' : each ? `${plan.installments} of ${usd(each)}, one every ${plan.interval_days} day${plan.interval_days === 1 ? '' : 's'} at most` : '1',
+    },
+    { key: 'leverage', label: 'Leverage', value: watch ? 'None' : '1×, fixed', ink: true },
+    { key: 'exit', label: 'Exit', value: watch ? 'None: there is nothing to sell' : exitText(plan) },
+    { key: 'where', label: 'Runs on', value: modeName[plan.mode], note: modeNote[plan.mode], mark: modeMark(plan.mode), ink: true },
+    { key: 'available', label: 'Available now', value: available.text, ink: true },
+  ]
+  const action = watch ? 'Start watching' : `Start with ${usd(plan.amount)} of ${money}`
+  return { rows, action }
+}
+
+// ── The ink of a start ──────────────────────────────────────────────────────
+
+/** While the request is on its way the ink creeps toward this far and no further: the end belongs to the answer. */
+const FLIGHT_REACH = 0.86
+/** About how long the ink takes to cover most of that, in seconds. */
+const FLIGHT_TIME = 1.1
+/** Above 1, so the ink starts slowly and then gathers pace. */
+const FLIGHT_SLOW = 1.7
+/** When the server agrees the ink is pulled to the end hard: it is there in about a sixth of a second. */
+const LAND_PULL = 1600
+const LAND_DRAG = 2 * Math.sqrt(LAND_PULL)
+/** When it refuses, the ink is pulled back to the start. */
+const BACK_PULL = 600
+const BACK_DRAG = 2 * Math.sqrt(BACK_PULL)
+const INK_STEP = 1 / 240
+
+export type InkPhase = 'rest' | 'flight' | 'landing' | 'full' | 'back'
+
+/**
+ * The ink that runs while a start is being asked of the server. It follows the request and not
+ * the hand: it sets off when the request goes out, slowly at first, and never reaches the end
+ * while the answer is still unknown. When the server agrees it is pulled to the end on a spring;
+ * when the server refuses, or the answer is lost, it is pulled back to the start.
+ */
+export class RequestInk {
+  /** How far the ink has run, 0 to 1. */
+  value = 0
+  velocity = 0
+  phase: InkPhase = 'rest'
+  private flown = 0
+
+  /** The request went out. Sending the same request again while it is on its way changes nothing here. */
+  send(): void {
+    if (this.phase === 'flight' || this.phase === 'landing' || this.phase === 'full') return
+    this.phase = 'flight'
+    this.flown = 0
+    this.velocity = 0
+  }
+
+  /** The server agreed: the ink runs to the end. */
+  agree(): void {
+    if (this.phase !== 'full') this.phase = 'landing'
+  }
+
+  /** The server refused, or nothing is known: the ink runs back and nothing is left on the page. */
+  refuse(): void {
+    if (this.phase !== 'rest') this.phase = 'back'
+  }
+
+  /** The whole stroke at once, for a reader who asked for less motion. */
+  fill(): void {
+    this.value = 1
+    this.velocity = 0
+    this.phase = 'full'
+  }
+
+  /** True when nothing is moving: there is no reason to draw another frame. */
+  get resting(): boolean {
+    return this.phase === 'rest' || this.phase === 'full'
+  }
+
+  /** Moves the ink on by `seconds`. Returns true on the one step in which it reaches the end. */
+  step(seconds: number): boolean {
+    let left = Math.min(Math.max(seconds, 0), 0.25)
+    while (left > 1e-9 && !this.resting) {
+      const h = Math.min(INK_STEP, left)
+      left -= h
+      if (this.phase === 'flight') {
+        this.flown += h
+        const before = this.value
+        this.value = Math.max(before, FLIGHT_REACH * (1 - Math.exp(-Math.pow(this.flown / FLIGHT_TIME, FLIGHT_SLOW))))
+        this.velocity = (this.value - before) / h
+        continue
+      }
+      const landing = this.phase === 'landing'
+      const force = landing ? LAND_PULL * (1 - this.value) - LAND_DRAG * this.velocity : -BACK_PULL * this.value - BACK_DRAG * this.velocity
+      this.velocity += force * h
+      this.value += this.velocity * h
+      if (landing && this.value >= 0.994) {
+        this.fill()
+        return true
+      }
+      if (!landing && this.value <= 0.002) {
+        this.value = 0
+        this.velocity = 0
+        this.phase = 'rest'
+      }
+    }
+    return false
+  }
+}
+
+/** How long a start may go unanswered before the page says it is waiting and offers to send the same request again. */
+export const SLOW_ANSWER_MS = 4000
+
+/**
+ * True when a failed start leaves it unknown whether the server took it: the request or its
+ * answer was lost on the way, or the server broke while handling it. Then the strategy is read
+ * again before anything is said about what happened.
+ */
+export const outcomeUnknown = (status: number) => status === 0 || status >= 500
+
+// ── An order whose outcome is not known ─────────────────────────────────────
+
+type Checked = Pick<Order, 'reconciliation_started_at' | 'reconciliation_resolved_at' | 'last_checked_at' | 'manual_review_requested_at'>
+
+/**
+ * True while the server does not know what became of an order and is asking the venue. Such an
+ * order is neither filled nor failed: it is shown as being checked, and read again until it is known.
+ */
+export const isChecking = (order: Checked) => !!order.reconciliation_started_at && !order.reconciliation_resolved_at
+
+/** When the venue was last asked about an order that is being checked, and whether a person has been asked to look. */
+export function checkingText(order: Checked): string {
+  const last = order.last_checked_at ? `Last checked at ${utcClockSeconds(order.last_checked_at)}.` : 'Not checked yet.'
+  return order.manual_review_requested_at ? `${last} It has also been passed to a person to review.` : last
+}
+
+/** Why the testnet will not take a new order although it can be reached, in plain words. Null when nothing blocks it. */
+export function blockingText(readiness: Pick<Readiness, 'blocking_reason'> | null | undefined): string | null {
+  switch (readiness?.blocking_reason) {
+    case 'ENTRIES_PAUSED': return 'New orders are paused on the testnet for now.'
+    case 'WALLET_OCCUPIED': return 'The testnet wallet is in use by another order, and it takes one at a time.'
+    case 'DAILY_LIMIT_REACHED': return 'The limit of testnet orders for today has been reached.'
+    default: return null
+  }
+}
+
+// ── The strategy's signature ────────────────────────────────────────────────
+
+/** The first plain condition inside a rule, for a rule made of several. */
+function leaf(c: Condition): Condition {
+  return c.children?.length ? leaf(c.children[0]!) : c
+}
+
+/** How each kind of entry opens the signature: the drawing knows a handful of gestures. */
+const OPENING: Partial<Record<Condition['op'], string>> = {
+  below: 'drop', bounce: 'drop', rsi_recovery: 'rsi_below', above: 'above_sma', breakout: 'above_sma', friday: 'now',
+}
+
+interface Replayed {
+  start: UTC
+  end: UTC
+  curve: readonly { time: UTC; price: number }[]
+  trades: readonly { role?: 'entry' | 'exit' | null; time: UTC; side: string }[]
+  total_return_pct: number
+}
+
+/**
+ * What a strategy's signature is drawn from: the plan that was agreed and the replay it was
+ * judged on. The same plan and replay always give the same stroke.
+ */
+export function signatureSpec(strategy: Pick<Strategy, 'strategy_id' | 'plan'>, replay: Replayed | null | undefined): SignatureSpec {
+  const plan = strategy.plan
+  const op = leaf(plan.entry).op
+  const spec: SignatureSpec = { id: strategy.strategy_id, side: plan.side, entry: OPENING[op] ?? op, holdMinutes: plan.exit_minutes }
+  if (!replay) return spec
+  const length = replay.end - replay.start
+  const entries = replay.trades.filter((t) => (t.role ? t.role === 'entry' : t.side === plan.side))
+  return {
+    ...spec,
+    prices: replay.curve.map((p) => p.price),
+    acted: length > 0 ? entries.map((t) => Math.min(1, Math.max(0, (t.time - replay.start) / length))) : [],
+    outcome: replay.trades.length ? replay.total_return_pct / 100 : null,
+  }
+}
+
+// ── The live line ───────────────────────────────────────────────────────────
+
+/** One observed price: a check the server made, or a point of the replay. */
+export interface Tick { time: UTC; price: number }
+
+/** Adds an observed price to those seen so far, oldest first, one per moment. Returns the same list when there is nothing new. */
+export function addTick(ticks: readonly Tick[], seen: { time: UTC; price: Money | number } | null | undefined): readonly Tick[] {
+  if (!seen) return ticks
+  const price = Number(seen.price)
+  if (!(price > 0) || !Number.isFinite(seen.time)) return ticks
+  const last = ticks[ticks.length - 1]
+  if (!last || seen.time > last.time) return [...ticks, { time: seen.time, price }]
+  if (ticks.some((t) => t.time === seen.time)) return ticks
+  return [...ticks, { time: seen.time, price }].sort((a, b) => a.time - b.time)
+}
+
+/**
+ * How many seconds the live part of the line covers. It starts at one minute and doubles each
+ * time the newest price nears its end, so the line is redrawn at a new scale seldom and in one step.
+ */
+export function liveSpan(elapsed: number): number {
+  let seconds = 60
+  while (elapsed > seconds * 0.85) seconds *= 2
+  return seconds
+}
+
+/** One order's fills as one mark: where it first filled, and how much of the order has filled so far. */
+export interface FillStamp {
+  key: string
+  time: UTC
+  price: number
+  mode: Mode
+  side: 'buy' | 'sell'
+  /** 0 to 1: the share of the order that has filled. A whole ring is a whole order. */
+  share: number
+  /** How many fills make it up. */
+  parts: number
+}
+
+const WHOLE = new Set(['FILLED', 'CLOSED', 'MONITORING'])
+
+/**
+ * Groups fills by the order they belong to. An order filled in parts is one mark whose ring is
+ * as complete as the order is; the order's own quantity says what whole is, and without it a
+ * fill is taken as whole.
+ */
+export function stampsOf(fills: readonly Fill[], orders: readonly Pick<Order, 'cloid' | 'quantity' | 'status'>[] = []): FillStamp[] {
+  const byOrder = new Map<string, Fill[]>()
+  for (const f of fills) {
+    const key = f.cloid || fillKey(f)
+    byOrder.set(key, [...(byOrder.get(key) ?? []), f])
+  }
+  const out: FillStamp[] = []
+  for (const [key, parts] of byOrder) {
+    const sorted = [...parts].sort((a, b) => a.time - b.time)
+    const first = sorted[0]!
+    const order = orders.find((o) => o.cloid === key)
+    const wanted = Number(order?.quantity)
+    const filled = sorted.reduce((n, f) => n + Number(f.quantity), 0)
+    const share = !order || WHOLE.has(order.status) || !(wanted > 0) ? 1 : Math.min(1, filled / wanted)
+    out.push({ key, time: first.time, price: Number(first.price), mode: first.mode, side: first.side, share: share > 0.999 ? 1 : share, parts: sorted.length })
+  }
+  return out.sort((a, b) => a.time - b.time)
+}
+
+export interface LivePlotInput {
+  /** The end of the replay the strategy was confirmed on, oldest first. */
+  past: readonly Tick[]
+  /** Prices observed since this screen opened, oldest first. */
+  ticks: readonly Tick[]
+  stamps?: readonly FillStamp[]
+  /** The price the rule waits for, when it waits for a price. */
+  target?: number | null
+  width: number
+  height: number
+}
+
+export interface LivePlot {
+  past: Pt[]
+  live: Pt[]
+  /** The newest observed price: where the pen is. */
+  tip: Pt | null
+  /** Where the live part begins, in x. */
+  split: number
+  /** The rule's line when it is on the drawing, or which way it lies when it is too far to draw to scale. */
+  rule: { y: number; price: number; off: null } | { y: null; price: number; off: 'above' | 'below' } | null
+  stamps: { stamp: FillStamp; x: number; y: number }[]
+  low: number
+  high: number
+  /** Seconds covered by the live part. */
+  span: number
+}
+
+const PLOT_TOP = 18
+const PLOT_BOTTOM = 18
+const PLOT_LEFT = 2
+const PLOT_RIGHT = 22
+const PLOT_GAP = 22
+
+/**
+ * Where everything on the live line sits. Every point is an observed price at its own time,
+ * placed by the same two straight scales: nothing is smoothed and nothing is invented between
+ * points. The replay's end takes the left part and the prices observed on this screen the
+ * right, with a gap between them because nobody was looking in between.
+ */
+export function plotLive({ past, ticks, stamps = [], target = null, width, height }: LivePlotInput): LivePlot {
+  const prices = [...past.map((p) => p.price), ...ticks.map((t) => t.price), ...stamps.map((s) => s.price)]
+  let low = prices.length ? Math.min(...prices) : (target ?? 0)
+  let high = prices.length ? Math.max(...prices) : (target ?? 1)
+  const range = Math.max(high - low, high * 0.0008, 1e-9)
+  let off: 'above' | 'below' | null = null
+  if (target != null && target > 0) {
+    // A line within sight is drawn to scale. One much further off than the prices have moved would
+    // flatten them into a ruler, so it is named at the edge instead.
+    if (target < low - range * 2.5) off = 'below'
+    else if (target > high + range * 2.5) off = 'above'
+    else {
+      low = Math.min(low, target)
+      high = Math.max(high, target)
+    }
+  }
+  const room = Math.max(high - low, high * 0.0008, 1e-9) * 0.16
+  low -= room
+  high += room
+  const y = (price: number) => PLOT_TOP + ((high - price) / (high - low)) * (height - PLOT_TOP - PLOT_BOTTOM)
+
+  const hasPast = past.length > 1
+  const split = hasPast ? Math.round(width * 0.34) : PLOT_LEFT
+  const pastEnd = split - PLOT_GAP
+  const p0 = hasPast ? past[0]!.time : 0
+  const p1 = hasPast ? past[past.length - 1]!.time : 1
+  const pastPts: Pt[] = hasPast ? past.map((p) => [PLOT_LEFT + ((p.time - p0) / (p1 - p0 || 1)) * (pastEnd - PLOT_LEFT), y(p.price)] as Pt) : []
+
+  const start = ticks.length ? ticks[0]!.time : stamps.length ? stamps[0]!.time : 0
+  const newest = Math.max(ticks.length ? ticks[ticks.length - 1]!.time : start, stamps.length ? stamps[stamps.length - 1]!.time : start)
+  const span = liveSpan(newest - start)
+  const x = (time: number) => split + (Math.max(0, time - start) / span) * (width - PLOT_RIGHT - split)
+  const live: Pt[] = ticks.map((t) => [x(t.time), y(t.price)] as Pt)
+
+  return {
+    past: pastPts,
+    live,
+    tip: live.length ? live[live.length - 1]! : null,
+    split,
+    rule: target != null && target > 0 ? (off ? { y: null, price: target, off } : { y: y(target), price: target, off: null }) : null,
+    // A fill from before anybody was looking sits in the gap, at its own price.
+    stamps: stamps.map((stamp) => ({ stamp, x: stamp.time < start && hasPast ? split - PLOT_GAP / 2 : x(stamp.time), y: y(stamp.price) })),
+    low,
+    high,
+    span,
+  }
 }
 
 // ── Distance to the trigger ─────────────────────────────────────────────────

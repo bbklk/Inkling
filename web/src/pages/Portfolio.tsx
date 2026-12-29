@@ -7,7 +7,7 @@ import { keys, useHome } from '@/api/queries'
 import type { Strategy, StrategyBundle } from '@/api/types'
 import { Mark } from '@/components/Mark'
 import { Counted, distanceLine, isSettled, Quantity, Receipt, runningHeadline, useArrivals, useLedger, useNow } from '@/components/Running'
-import { ago, fillKey, glance, money, stamp } from '@/lib/execution'
+import { ago, checkingText, fillKey, glance, isChecking, money, stamp } from '@/lib/execution'
 import { usd, utcClock, utcStamp } from '@/lib/format'
 import { exitText, planText } from '@/lib/plan'
 import { modeMark, modeName, statusView } from '@/lib/status'
@@ -69,7 +69,7 @@ function OrderRow({ order }: { order: Order }) {
         {order.reduce_only ? 'Closing order: ' : ''}{order.side === 'buy' ? 'Buy' : 'Sell'} {order.reduce_only && order.quantity ? `${order.quantity} ${order.symbol}` : `${usd(order.amount, 0)} of ${order.symbol}`}
       </Link>
       <dl className="exec-pairs">
-        <div><dt>State</dt><dd>{statusView(order.status, order.mode).label}</dd></div>
+        <div><dt>State</dt><dd>{isChecking(order) ? `Checking with the venue. ${checkingText(order)}` : statusView(order.status, order.mode).label}</dd></div>
         <div><dt>Sent</dt><dd>{stamp(order.time)}</dd></div>
         <div><dt>Client order id</dt><dd className="exec-id">{order.cloid}</dd></div>
       </dl>
@@ -103,7 +103,7 @@ function LedgerColumn({ mode, account, positions, orders, fills, arrived, opened
       {account ? (
         <>
           <p className="exec-money num">
-            <Counted value={Number(account.cash)} format={(n) => (sim ? usd(n) : money(n))} />
+            <Counted value={Number(account.cash)} wait={fills.some((f) => arrived.has(fillKey(f))) ? 1500 : 0} format={(n) => (sim ? usd(n) : money(n))} />
             {sim ? ' in cash' : ' net from your testnet fills'}
           </p>
           <dl className="exec-pairs">
@@ -178,7 +178,7 @@ export function PortfolioPage() {
   const of = (mode: Mode) => ({
     account: data?.accounts.find((a) => a.mode === mode),
     positions: data?.positions.filter((p) => p.open && p.mode === mode) ?? [],
-    orders: data?.orders.filter((o) => o.mode === mode && OPEN_ORDER.has(o.status)) ?? [],
+    orders: data?.orders.filter((o) => o.mode === mode && (OPEN_ORDER.has(o.status) || isChecking(o))) ?? [],
     fills: data?.fills.filter((f) => f.mode === mode) ?? [],
     running: running.filter((s) => s.plan.mode === mode).length,
   })
