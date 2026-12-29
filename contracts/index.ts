@@ -13,3 +13,6 @@ export interface Idea {idea_id: string; request_id: string; text: string; intent
 export interface VersionRequest {request_id: string; strategy_id: string; version: number}
 export interface Activation extends VersionRequest {confirmed_version: number; idempotency_key: string}
 export interface Readiness {ready: boolean; reason_code: 'READY'|'CONFIG_PENDING'|'AUTH_INVALID'|'LEVERAGE_PENDING'|'INSUFFICIENT_MARGIN'|'VENUE_UNAVAILABLE'; leverage: number|null; checked_at: UTC}
+export interface Activity {cursor: number; time: UTC; type: string; strategy_id?: string; version?: number; [field: string]: unknown}
+export interface Portfolio {accounts: {mode: Mode; cash: Money; fees: Money; realized: Money}[]; positions: unknown[]; fills: unknown[]; orders: unknown[]}
+export interface Home extends Session {profile: Record<string, unknown>; portfolio: Portfolio; ideas: Idea[]; strategies: unknown[]; since_last_visit: Activity[]}
