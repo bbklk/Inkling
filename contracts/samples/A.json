@@ -15,6 +15,7 @@
       "drop_pct": null,
       "side": null,
       "today": false,
+      "testnet_eligible": false,
       "source": "Rules",
       "thesis": "I think Anthropic is overvalued."
     },

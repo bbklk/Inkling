@@ -48,6 +48,14 @@ class PersonaResponse(BaseModel):
 
 
 class ActivityEvent(BaseModel, extra="allow"):
+    symbol: str | None = None
+    side: Literal["buy", "sell"] | None = None
+    action: str | None = None
+    quantity: str | None = None
+    price: str | None = None
+    fee: str | None = None
+    fill_count: int | None = None
+    reduce_only: bool | None = None
     cursor: int
     time: int
     type: str
@@ -159,6 +167,10 @@ class HomeResponse(SessionResponse):
 
 
 class ReplaySummary(BaseModel):
+    replay_version: int | None = None
+    closed_trade_count: int | None = None
+    fees: str | None = None
+    slippage: str | None = None
     total_return_pct: float
     max_drawdown_pct: float
     source: str
@@ -250,6 +262,8 @@ class ReplayTrade(BaseModel, extra="allow"):
 
 
 class CommunityReplay(ReplaySummary, extra="allow"):
+    profit_loss_exact: str | None = None
+    benchmark_price_return_pct: float | None = None
     """The community detail route returns the raw replay for the public plan."""
 
     label: str

@@ -179,6 +179,25 @@ def interpret(text, profile):
     )
 
 
+def _unsupported_claim(text, evidence):
+    """Research prose cannot certify a trade or introduce unobserved market figures."""
+    if re.search(
+        r"\b(?:filled|executed|traded|bought|sold|guaranteed|guarantees|risk.free)\b"
+        r"|\b(?:order|trade) (?:has been |was |is )?(?:placed|confirmed|submitted|complete)"
+        r"|已(?:买入|卖出|成交|下单|执行)|保证(?:收益|盈利)|稳赚|无风险",
+        text,
+        re.I,
+    ):
+        return True
+    figures = re.findall(
+        r"(?:[$€£]\s*\d[\d,.]*|\d[\d,.]*\s*(?:%|倍|美元|bps|USD))", text, re.I
+    )
+    observed = re.findall(
+        r"(?:[$€£]\s*\d[\d,.]*|\d[\d,.]*\s*(?:%|倍|美元|bps|USD))", evidence, re.I
+    )
+    return bool({x.rstrip(".,") for x in figures} - {x.rstrip(".,") for x in observed})
+
+
 def guided_review(profile, **context):
     review = assessment(profile, **context)
     if not review:
@@ -202,7 +221,15 @@ def guided_review(profile, **context):
             ],
             payload,
         )
-        if note and note.research_question.strip() and note.counterargument.strip():
+        if (
+            note
+            and note.research_question.strip()
+            and note.counterargument.strip()
+            and not _unsupported_claim(
+                note.research_question + " " + note.counterargument,
+                json.dumps(payload, ensure_ascii=False),
+            )
+        ):
             review.update(
                 source="Agno",
                 question=note.research_question[:300],
@@ -215,8 +242,19 @@ def guided_review(profile, **context):
     return review
 
 
-def analyze(text, profile):
+def _normalize(text):
     t = unicodedata.normalize("NFKC", text).lower()
+    # Remove only well-formed thousands separators. A comma between clauses
+    # or a malformed number must not create a different dollar amount.
+    return re.sub(
+        r"(?<![\d.,])\d{1,3}(?:,\d{3})+(?!\d|,\d)",
+        lambda m: m[0].replace(",", ""),
+        t,
+    )
+
+
+def analyze(text, profile):
+    t = _normalize(text)
     model = None
     try:
         model = interpret(text, profile)
@@ -225,54 +263,78 @@ def analyze(text, profile):
     except Exception as exc:
         logging.getLogger(__name__).warning("Model unavailable: %s", type(exc).__name__)
 
+    u = _understand(t)
+    thesis = model.thesis.strip() if model else ""
+    # A model can summarize an idea, but it cannot add trading terms to the
+    # displayed interpretation or select an executable portfolio template.
+    if thesis:
+        summary = _normalize(thesis)
+        terms = (u["symbol"], u["side"], u["amount"], u["drop_pct"])
+        if (
+            _unsupported_claim(summary, t)
+            or any(x is not None and x != y for x, y in zip(_terms(summary), terms))
+            or (
+                set(re.findall(r"\d+(?:\.\d+)?", summary))
+                - set(re.findall(r"\d+(?:\.\d+)?", t))
+            )
+        ):
+            thesis = ""
+    return dict(**u, source="Agno" if model else "Rules", thesis=thesis or text)
+
+
+def _understand(t):
     def has(pattern):
         return re.search(pattern, t)
 
     ticker, side, amount, drop = _terms(t)
     phrase = expressions.match(t)
     theme = themes.match(t)
-    intent = model.intent if model else "Market Opinion"
-    if has("anthropic"):
+    intent = "Market Opinion"
+    if has(r"(?<![a-z])(?:rsi|sma|volume)(?![a-z])|moving average|均线|成交量"):
+        intent = "Quantitative Strategy"
+    elif phrase:
+        intent = "Metaphor"
+    elif ticker and not theme:
+        if has(r"\b(if|when|drops?|falls?|below|above)\b|跌|回落|低于|高于|如果|当"):
+            intent = "Conditional Order"
+        elif side in ("buy", "sell"):
+            intent = "Direct Order"
+    elif side in ("buy", "sell"):
+        intent = "Direct Order"
+    elif has("anthropic"):
         intent = "Company Opinion"
     elif has("biotech|bio-tech|生物科|生物医|生技|生物制药"):
         intent = "Sector Thesis"
-    elif phrase:
-        intent = "Metaphor"
     elif has(
         "nervous|anxious|worried|scared|uneasy|afraid|market jitters|担心|焦虑|紧张|不安|怕大盘|怕跌|心慌"
     ):
         intent = "Emotional"
     elif theme:
         intent = "Macro Thesis" if theme.startswith("rate_") else "Market Opinion"
-    elif has("rsi|sma|moving average|均线|成交量"):
-        intent = "Quantitative Strategy"
     elif has("portfolio|组合|仓位"):
         intent = "Portfolio Management"
     elif has("interest rate|利率"):
         intent = "Macro Thesis"
     elif has("if |when |跌|回落|drop|falls|below|above|低于|高于"):
         intent = "Conditional Order"
-    elif has("buy|sell|买|卖"):
-        intent = "Direct Order"
-    return dict(
-        intent=intent,
-        expression=phrase if intent == "Metaphor" else None,
-        theme=theme if intent in ("Macro Thesis", "Market Opinion") else None,
-        symbol=ticker,
-        amount=amount,
-        drop_pct=drop,
-        side=side,
-        today=bool(has("today|今天|今日")),
-        source="Agno" if model else "Rules",
-        thesis=model.thesis if model else text,
-    )
+    return {
+        "intent": intent,
+        "expression": phrase if intent == "Metaphor" else None,
+        "theme": theme if intent in ("Macro Thesis", "Market Opinion") else None,
+        "symbol": ticker,
+        "amount": amount,
+        "drop_pct": drop,
+        "side": side,
+        "today": bool(has("today|今天|今日")),
+        "testnet_eligible": intent_guard.testnet_eligible(t),
+    }
 
 
 def _watch_only(text):
     return bool(
         re.search(
             r"\b(?:watch|observe|monitor|alert|notify|research only|no trades?|no orders?)\b"
-            r"|\b(?:not|never|don['’]?t|avoid|without|no)\b[^.?!]{0,40}\b(?:buy|sell|short|trad|invest|order|execut|purchas)\w*"
+            r"|\b(?:not|never|[a-z]+n['’]t|dont|wont|cannot|cant|avoid|without|no)\b[^.?!]{0,60}\b(?:buy|sell|short|trad|invest|order|execut|purchas)\w*"
             r"|观察|观望|监控|提醒|只看|仅看|只研究|仅研究|(?:不|别|禁止|无需|避免|勿)[^。！？]{0,12}(?:买|卖|下单|交易|操作|开仓|做多|做空|执行)",
             text,
             re.I,
@@ -309,19 +371,8 @@ def _terms(text):
         text,
         flags=re.I,
     )
-    amounts = re.findall(
-        r"(?:\$|usd)\s*(\d+(?:\.\d+)?)(?!\d|[.,]\d|[a-z])"
-        r"|(?<![\d.,-])(\d+(?:\.\d+)?)\s*(?:美元|usd|刀)",
-        without_limits,
-        re.I,
-    )
-    amount = "".join(amounts[0]) if len(amounts) == 1 else None
-    pct = re.search(r"(\d+(?:\.\d+)?)\s*[%％]", text)
-    drop = (
-        float(pct[1])
-        if pct and re.search("drop|falls|跌|回落|回调|pullback", text, re.I)
-        else None
-    )
+    amount = intent_guard.dollar_amount(without_limits)
+    drop = intent_guard.drop_threshold(text)
     return symbol, _side(text), amount, drop
 
 
@@ -333,6 +384,17 @@ def question(u, a):
             return dict(field=field, question=prompt, options=options)
 
     if u.get("side") == "watch" or any(_watch_only(value) for value in a.values()):
+        if not (
+            u["symbol"] or a.get("symbol") or u.get("theme") or u.get("expression")
+        ) and intent not in (
+            "Company Opinion",
+            "Sector Thesis",
+            "Emotional",
+            "Portfolio Management",
+        ):
+            return ask(
+                "symbol", "Which asset should we watch?", "ETH", "BTC", "SPY", "QQQ"
+            )
         return None
     if u.get("theme"):
         choices = themes.choices(u["theme"])
@@ -426,6 +488,12 @@ def question(u, a):
     if not u["amount"] and not a.get("amount"):
         return ask("amount", "How much simulated capital?", "$20", "$50", "$100")
     if not a.get("mode"):
+        raw_amount = str(a.get("amount") or u["amount"]).strip()
+        budget = re.fullmatch(
+            r"(?:\$|usd)?\s*(\d+(?:\.\d+)?)\s*(?:美元|usd|刀)?",
+            raw_amount,
+            re.IGNORECASE,
+        )
         return ask(
             "mode",
             "Where should it run?",
@@ -433,6 +501,11 @@ def question(u, a):
                 ["Testnet", "Simulation", "Watch"]
                 if (a.get("symbol") or u["symbol"] or "").upper() == "ETH"
                 and not u.get("theme")
+                and not u.get("expression")
+                and u.get("testnet_eligible", True)
+                and intent in ("Market Opinion", "Direct Order", "Conditional Order")
+                and budget
+                and 15 <= float(budget[1]) <= 100
                 and (a.get("side") or u["side"])
                 else ["Simulation", "Watch"]
             ),
@@ -453,12 +526,12 @@ def question(u, a):
 
 
 def suggestions(idea):
-    u = idea["understood"]
     a = idea["answers"]
-    t = unicodedata.normalize("NFKC", idea["text"]).lower()
+    t = _normalize(idea["text"])
     # Reparse older drafts too. Their stored interpretation may have used
     # model-supplied defaults without distinguishing those from user input.
-    symbol, side, amount, drop = _terms(t)
+    u = _understand(t)
+    symbol, side, amount, drop = u["symbol"], u["side"], u["amount"], u["drop_pct"]
     if "symbol" in a:
         symbol = a["symbol"].strip().upper()
     if "side" in a and side != "watch":
@@ -466,8 +539,9 @@ def suggestions(idea):
     waiting = "pullback" in a.get("side", "").lower()
     if waiting and not drop:
         threshold = re.fullmatch(r"\s*(\d+(?:\.\d+)?)\s*[%％]\s*", a.get("entry", ""))
-        if threshold:
-            drop = float(threshold[1])
+        if not threshold:
+            raise ValueError("Confirm a pullback threshold before generating a plan")
+        drop = float(threshold[1])
     if "amount" in a:
         match = re.fullmatch(
             r"\s*(?:\$|usd)?\s*(\d+(?:\.\d+)?)\s*(?:美元|usd|刀)?\s*",
@@ -481,10 +555,10 @@ def suggestions(idea):
     if side == "watch" or any(_watch_only(value) for value in a.values()):
         mode = "Watch"
     if mode == "Testnet":
+        if u.get("expression") or u.get("theme"):
+            raise ValueError("Use an explicit ETH order for Testnet")
         if not symbol or side not in ("buy", "sell") or not amount:
             raise ValueError("Confirm asset, direction and amount before Testnet")
-        if waiting and not drop:
-            raise ValueError("Confirm a pullback threshold before Testnet")
         if drop and a.get("basis") not in ("UTC open", "Instruction price"):
             raise ValueError("Confirm the reference price before Testnet")
     if re.search(
@@ -525,7 +599,7 @@ def suggestions(idea):
             if side in ("buy", "sell"):
                 overrides["side"] = side
             add(title, why, **overrides)
-    elif "anthropic" in t:
+    elif u["intent"] == "Company Opinion":
         add(
             "Valuation watch",
             "Watch AMZN for a 3% decline from its session open. No direct valuation signal is available here.",
@@ -545,7 +619,7 @@ def suggestions(idea):
                 side=side if side in ("buy", "sell") else "sell",
                 mode="Simulation",
             )
-    elif re.search("biotech|bio-tech|生物科|生物医|生技|生物制药", t):
+    elif u["intent"] == "Sector Thesis":
         add(
             "Broad ETF",
             "Diversified biotechnology exposure with sector risk.",
@@ -603,6 +677,8 @@ def suggestions(idea):
     elif u["intent"] == "Quantitative Strategy":
         if not explicit_symbol:
             raise ValueError("Choose an asset for the indicator")
+        if not side:
+            basic["mode"] = "Watch"
         add(
             "Indicator signal",
             "Review each proposed threshold before enabling.",
@@ -619,12 +695,11 @@ def suggestions(idea):
             raise ValueError("Choose an asset to test this idea")
         if not side:
             basic["mode"] = "Watch"
-        pct = drop or (5 if waiting else None)
-        entry = Condition(op="drop", value=pct) if pct else Condition(op="now")
+        entry = Condition(op="drop", value=drop) if drop else Condition(op="now")
         if (
             u["intent"] == "Conditional Order"
             or re.search(r"pullback|回调|下跌|跌至|涨至|\bat\s*\$?\d|\blimit\b", t)
-        ) and not pct:
+        ) and not drop:
             limit = re.search(
                 r"(below|above|低于|高于)\s*\$?(\d+(?:\.\d+)?)(?!\d|,\d)", t
             )
@@ -643,6 +718,8 @@ def suggestions(idea):
             )
         if len(re.findall(r"below|above|高于|低于", t)) > 1:
             raise ValueError("Use a structured rule for multiple price bounds")
+        if basic["mode"] != "Watch":
+            intent_guard.check_order(t, entry)
         add(
             basic["symbol"] + " " + basic["side"],
             "Proposed interpretation. Verify amount, entry and exit.",

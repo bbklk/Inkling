@@ -59,8 +59,36 @@ def transition(db, s, state, **details):
         strategy_id=s["strategy_id"],
         version=s["version"],
         mode=s["plan"]["mode"],
+        symbol=s["plan"]["symbol"],
+        side=details.pop("side", s["plan"]["side"]),
         **details,
     )
+
+
+def _position_matches(position, s, plan):
+    return (
+        position["version"] == s["version"]
+        and position["mode"] == plan.mode
+        and position.get("strategy_id", s["strategy_id"]) == s["strategy_id"]
+        and position.get("symbol", plan.symbol) == plan.symbol
+        and position.get("side", plan.side) == plan.side
+        and D(position["quantity"]) > 0
+        and D(position["price"]) > 0
+    )
+
+
+def _check_wallet(db, s, *, opening=False):
+    # Keep the account binding private. It must outlive the signer process
+    # and must not appear in public strategy, order or position responses.
+    account = venue.account_reference()
+    if not account:
+        return  # The signer itself refuses missing account configuration.
+    key = f"wallet:{s['strategy_id']}:{s['version']}"
+    binding = get(db, "agent_messages", s["user_id"], key, None)
+    if binding is not None and binding["account"] != account:
+        raise ValueError("Testnet account changed")
+    if opening and binding is None:
+        put(db, "agent_messages", s["user_id"], key, {"account": account}, create=True)
 
 
 def book(db, s, order, fills, outcome):
@@ -68,6 +96,10 @@ def book(db, s, order, fills, outcome):
     sid = s["strategy_id"]
     plan = Plan(**s["plan"])
     position = get(db, "positions", user, sid, None)
+    if position and position["open"] and not _position_matches(position, s, plan):
+        raise ValueError("Position mismatch")
+    new_fills = 0
+    new_size = new_value = new_fees = D(0)
     account = get(
         db,
         "portfolios",
@@ -76,10 +108,11 @@ def book(db, s, order, fills, outcome):
         dict(mode=plan.mode, cash="0", realized="0", fees="0"),
         lock=True,
     )
-    for f in fills:
+    for f in sorted(fills, key=lambda row: row["time"]):
         key = order["cloid"] + ":" + f["trade_id"]
         if get(db, "fills", user, key, None):
             continue
+        new_fills += 1
         fill = dict(
             **f,
             strategy_id=sid,
@@ -93,7 +126,14 @@ def book(db, s, order, fills, outcome):
         size = D(f["quantity"])
         px = D(f["price"])
         fee = D(f["fee"])
+        if not all(v.is_finite() for v in (size, px, fee)) or size <= 0 or px <= 0:
+            raise ValueError("Invalid execution amounts")
+        new_size += size
+        new_value += px * size
+        new_fees += fee
         if position is None or not position["open"]:
+            if order["reduce_only"]:
+                raise ValueError("No matching position to close")
             position = dict(
                 open=True,
                 strategy_id=sid,
@@ -132,9 +172,25 @@ def book(db, s, order, fills, outcome):
             dict(**account, time=f["time"], strategy_id=sid),
             create=True,
         )
+    if not new_fills:
+        return
+    if not position["open"]:
+        s.pop("position_mismatch", None)
     put(db, "positions", user, sid, position)
     put(db, "portfolios", user, plan.mode, account)
-    transition(db, s, outcome, cloid=order["cloid"], reason=order["reason"])
+    transition(
+        db,
+        s,
+        outcome,
+        cloid=order["cloid"],
+        reason=order["reason"],
+        side=order["side"],
+        quantity=str(new_size),
+        price=str(new_value / new_size),
+        fee=str(new_fees),
+        fill_count=new_fills,
+        reduce_only=order["reduce_only"],
+    )
     if not order["reduce_only"]:
         s["entries"] = s.get("entries", 0) + 1
     if position["open"] and order["reduce_only"]:
@@ -145,9 +201,65 @@ def book(db, s, order, fills, outcome):
     put(db, "orders", user, order["cloid"], order)
 
 
+def _open_positions():
+    t = tables["positions"].c
+    return select(t.user_id, t.key, t.body).where(
+        t.body["mode"].as_string() == "Testnet",
+        t.body["open"].as_boolean().is_(True),
+    )
+
+
+def audit_positions(wallet_positions):
+    """Compare settled positions using the existing readiness snapshot.
+
+    Never assign an external position to a user. Emit only state changes,
+    with no wallet quantities or other account information in user events.
+    """
+    actual = [D(pos["szi"]) for pos in wallet_positions if pos["coin"] == "ETH"]
+    with Session(engine) as db, db.begin():
+        tracked = db.execute(_open_positions()).all()
+        for user, sid, pos in tracked:
+            s = get(db, "strategies", user, sid, None, lock=True)
+            if not s or s["status"] not in ("MONITORING", "CLOSING"):
+                continue
+            expected = D(pos["quantity"]) * (1 if pos["side"] == "buy" else -1)
+            mismatch = len(tracked) != 1 or actual != [expected]
+            try:
+                _check_wallet(db, s)
+            except ValueError:
+                mismatch = True
+            if mismatch == s.get("position_mismatch", False):
+                continue
+            s["position_mismatch"] = mismatch
+            put(db, "strategies", user, sid, s)
+            record(
+                db,
+                user,
+                "POSITION_MISMATCH" if mismatch else "POSITION_RECONCILED",
+                strategy_id=sid,
+                version=s["version"],
+                mode="Testnet",
+            )
+
+
 def capacity(db, amount):
+    # The wallet is shared. A stranded position or an uncertain submission
+    # blocks entries even if the strategy row itself is no longer active.
+    if db.get_bind().dialect.name == "postgresql":
+        db.execute(text("SELECT pg_advisory_xact_lock(1873622)"))
+    if db.scalar(_open_positions().limit(1)):
+        return False
     t = tables["orders"]
-    recent = list(db.scalars(select(t.c.body).where(t.c.time >= now() // DAY * DAY)))
+    if db.scalar(
+        select(t.c.id)
+        .where(
+            t.c.body["mode"].as_string() == "Testnet",
+            t.c.body["status"].as_string().in_(("ORDER_SUBMITTED", "RECONCILING")),
+        )
+        .limit(1)
+    ):
+        return False
+    recent = db.scalars(select(t.c.body).where(t.c.time >= now() // DAY * DAY))
     opens = [
         o
         for o in recent
@@ -180,6 +292,7 @@ def process(db, s):
         or s["confirmation"]["strategy_id"] != sid
         or s["confirmation"]["plan"] != s["plan"]
         or s["confirmation"]["version"] != s["version"]
+        or s["confirmation"].get("confirmed_version", s["version"]) != s["version"]
     ):
         raise ValueError("Version mismatch")
     if s["status"] in ("ORDER_SUBMITTED", "RECONCILING"):
@@ -188,14 +301,24 @@ def process(db, s):
             o["strategy_id"] != sid
             or o["version"] != s["version"]
             or o["cloid"] != s["cloid"]
+            or o["mode"] != p.mode
+            or p.mode != "Testnet"
+            or o["symbol"] != p.symbol
+            or D(o["amount"]) != D(p.amount)
+            or not isinstance(o["reduce_only"], bool)
+            or o["side"]
+            != (("sell" if p.side == "buy" else "buy") if o["reduce_only"] else p.side)
         ):
             raise ValueError("Order mismatch")
+        _check_wallet(db, s)
         result, fills = venue.reconcile(o)
-        if fills:
+        if fills and result in ("FILLED", "PARTIALLY_FILLED"):
             book(db, s, o, fills, result)
         elif result == "REJECTED":
             o["status"] = result
             put(db, "orders", user, s["cloid"], o)
+            if o["reduce_only"]:
+                s["retry_after"] = now() + 20
             transition(
                 db,
                 s,
@@ -207,6 +330,12 @@ def process(db, s):
         return
     pos = get(db, "positions", user, sid, None)
     holding = bool(pos and pos["open"])
+    if not holding and (
+        s["status"] != "ACTIVE"
+        or s.get("entries")
+        or (pos and pos["version"] == s["version"])
+    ):
+        raise ValueError("Missing position for a previously triggered strategy")
     if not holding and p.expires_at and now() >= p.expires_at:
         transition(db, s, "EXPIRED")
         return
@@ -221,18 +350,17 @@ def process(db, s):
         return
     if halted and not holding:
         return
-    if holding and (pos["version"] != s["version"] or pos["mode"] != p.mode):
+    if holding and not _position_matches(pos, s, p):
         raise ValueError("Position mismatch")
-    if s["status"] == "CLOSING" and not holding:
-        raise ValueError("No position to close")
     if holding and p.mode == "Testnet":
+        _check_wallet(db, s)
         # Protective exits need a fresh quote, not the historical candle feed.
         px, stamp = D(info("allMids")[p.symbol]), now()
         base = D(s.get("last_check", {}).get("reference", str(px)))
     else:
         px, bars, opening, stamp = feed(p.symbol, now() // 5)
         base = D(p.reference) if p.basis == "instruction" else opening
-    if px <= 0 or base <= 0:
+    if not px.is_finite() or not base.is_finite() or px <= 0 or base <= 0:
         raise ValueError("Invalid price")
     s["last_check"] = dict(
         time=now(), price=str(px), market_time=stamp, reference=str(base)
@@ -273,7 +401,9 @@ def process(db, s):
     elif not matches(p.entry, bars, len(bars) - 1, float(base), float(px)):
         return
     if p.mode == "Watch":
-        transition(db, s, "CLOSED", reason="Alert triggered", price=str(px))
+        transition(
+            db, s, "CLOSED", reason="Alert triggered", action="alert", price=str(px)
+        )
         return
     if p.mode == "Testnet" and not close and not capacity(db, p.amount):
         transition(db, s, "REJECTED", reason="Shared wallet capacity")
@@ -299,7 +429,6 @@ def process(db, s):
         time=now(),
         reason=reason,
     )
-    transition(db, s, "TRIGGERED", reason=reason, price=str(px))
     if p.mode == "Simulation":
         price = px * (D("1.0005") if side == "buy" else D("0.9995"))
         unit = {"ETH": "0.0001", "BTC": "0.00001"}.get(p.symbol, "0.000001")
@@ -322,8 +451,20 @@ def process(db, s):
             if not size or reserved + price * size + fee > 10000 + D(
                 account["realized"]
             ) - D(account["fees"]):
-                transition(db, s, "REJECTED", reason="Simulation budget")
+                if holding:
+                    if not s.get("installment_deferred"):
+                        s["installment_deferred"] = True
+                        transition(
+                            db,
+                            s,
+                            "MONITORING",
+                            reason="Installment deferred by simulation budget",
+                        )
+                else:
+                    transition(db, s, "REJECTED", reason="Simulation budget")
                 return
+        s.pop("installment_deferred", None)
+        transition(db, s, "TRIGGERED", reason=reason, price=str(px))
         book(
             db,
             s,
@@ -341,9 +482,14 @@ def process(db, s):
             "FILLED",
         )
         return
+    if not close:
+        _check_wallet(db, s, opening=True)
+        if p.entry.op == "drop":
+            order["drop_target"] = s["last_check"]["target"]
+    transition(db, s, "TRIGGERED", reason=reason, price=str(px))
     s["cloid"] = cloid
     put(db, "orders", user, cloid, order, create=True)
-    transition(db, s, "ORDER_SUBMITTED", cloid=cloid)
+    transition(db, s, "ORDER_SUBMITTED", cloid=cloid, side=side, reduce_only=close)
     return order
 
 
@@ -382,13 +528,26 @@ def tick():
                 if s.get("retry_after", 0) > now():
                     continue
                 order = process(db, s)
+                if order and order["reduce_only"]:
+                    owners = [
+                        (u, key) for u, key, _ in db.execute(_open_positions().limit(2))
+                    ]
+                    if owners != [(user, sid)]:
+                        raise ValueError("Ambiguous position ownership")
                 put(db, "strategies", user, sid, s)
             if order:
-                outcome = venue.send(order)
+                try:
+                    outcome = venue.send(order)
+                except Exception as exc:
+                    logging.warning("Uncertain venue response: %s", type(exc).__name__)
+                    outcome = "RECONCILING"
                 with Session(engine) as db, db.begin():
                     s = get(db, "strategies", user, sid, lock=True)
                     if s["cloid"] != order["cloid"] or s["version"] != order["version"]:
                         raise ValueError("Submission mismatch")
+                    if s["status"] != "ORDER_SUBMITTED":
+                        # A new worker may have already reconciled this CLOID.
+                        continue
                     order["status"] = outcome
                     put(db, "orders", user, order["cloid"], order)
                     if outcome in ("REJECTED", "PRECHECK_FAILED"):
@@ -416,7 +575,7 @@ def main():
             conn.commit()
             if now() >= refresh:
                 try:
-                    venue.pulse()
+                    venue.pulse(audit_positions)
                 except Exception as exc:
                     logging.warning("Readiness unavailable: %s", type(exc).__name__)
                 refresh = now() + 20

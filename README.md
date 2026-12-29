@@ -65,3 +65,9 @@ The chart starts with $10,000. The passive benchmark invests the same dollar bud
 | 以太坊接飞刀 | RSI recovery | Compare a rebound, RSI crossing 30 and a trend with volume. Decide whether to watch or simulate. |
 
 The same workflow supports market themes such as interest rates, utility demand from data centers, semiconductor demand, gold and Bitcoin adoption. The parser recognizes a limited vocabulary in English and Chinese. A signal is a testable interpretation of a phrase. For example, volume can flag unusual activity but cannot identify a news event. Unverified event timing and unspecified holdings lead to watch proposals. Check each assumption before confirming.
+
+## Reproducing the recovery audit
+
+Run `uv run --frozen pytest -q` for the offline suite. With Docker and a local `postgres:16-alpine` image, run `uv run --frozen python -m tests.postgres_recovery` from the repository root. It creates a disposable database, races eight HTTP confirmations, interrupts the process after the durable submission record, restarts PostgreSQL and verifies a partial fill in a fresh process. The venue is simulated. The test needs no signing key or model credentials.
+
+See the [replay and order evidence](contracts/README.md#replay-and-order-evidence) for denominators, fee assumptions and recovery semantics. If the exchange cannot resolve an order ID, investigate the exchange record before considering another order. A missing acknowledgement does not establish rejection.

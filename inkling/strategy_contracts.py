@@ -45,6 +45,7 @@ class UnderstoodIdea(BaseModel, extra="allow"):
     today: bool
     expression: str | None = None
     theme: str | None = None
+    testnet_eligible: bool | None = None
 
 
 class IdeaResponse(SavedIdea):
@@ -88,6 +89,14 @@ class Exposure(BaseModel):
 
 
 class ComparisonRow(BaseModel, extra="allow"):
+    replay_version: int | None = None
+    closed_trade_count: int | None = None
+    fees: str | None = None
+    slippage: str | None = None
+    profit_loss_exact: str | None = None
+    benchmark_price_return_pct: float | None = None
+    allocation_return_pct: float | None = None
+    benchmark_return_pct: float | None = None
     """Unavailable histories carry an error and omit the replay statistics."""
 
     title: str
@@ -134,7 +143,16 @@ class ExecutionReadiness(BaseModel, extra="allow"):
     checked_at: int
 
 
+class ConfirmationReplay(BaseModel):
+    request_id: str
+    data_version: str
+    start: int
+    end: int
+    replay_version: int
+
+
 class Confirmation(RevisionResponse):
+    replay: ConfirmationReplay | None = None
     confirmed_version: int
     idempotency_key: str = Field(repr=False)
     user_id: str
@@ -212,7 +230,15 @@ class StrategyDetailResponse(BaseModel):
 
 
 class StrategyEvent(BaseModel, extra="allow"):
-    """The per-strategy audit trail has no activity cursor."""
+    cursor: int | None = None
+    symbol: str | None = None
+    side: Literal["buy", "sell"] | None = None
+    action: str | None = None
+    quantity: str | None = None
+    price: str | None = None
+    fee: str | None = None
+    fill_count: int | None = None
+    reduce_only: bool | None = None
 
     time: int
     type: str

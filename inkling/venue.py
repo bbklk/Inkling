@@ -1,5 +1,6 @@
 """Only the demo worker has credentials. No alternative trading host."""
 
+import hashlib
 import json
 import os
 from decimal import ROUND_DOWN
@@ -38,7 +39,13 @@ def status(side, amount):
         return readiness("VENUE_UNAVAILABLE")
 
 
-def check_account():
+def account_reference():
+    """Identify a wallet across worker restarts without storing its address."""
+    master = os.getenv("HL_ACCOUNT_ADDRESS", "").strip().lower()
+    return hashlib.sha256(master.encode()).hexdigest() if master else None
+
+
+def check_account(*, closing=False):
     if os.getenv("INKLING_SIGNER") != "demo":
         return readiness(), None, {}
     from eth_account import Account
@@ -68,6 +75,17 @@ def check_account():
     unified = info("userAbstraction", user=master)
     if unified != "unifiedAccount":
         return readiness("CONFIG_PENDING"), None, {}
+    meta = next(x for x in info("meta")["universe"] if x["name"] == "ETH")
+    pos = info("clearinghouseState", user=master)["assetPositions"]
+    orders = info("openOrders", user=master)
+    details = dict(
+        size=meta["szDecimals"],
+        positions=[x["position"] for x in pos if D(x["position"]["szi"])],
+        orders=orders,
+    )
+    if closing:
+        # A reduce-only exit does not require available entry margin.
+        return readiness(), wallet, details
     spot = info("spotClearinghouseState", user=master)
     usdc = next(b for b in spot["balances"] if b["coin"] == "USDC")
     free = min(
@@ -76,17 +94,11 @@ def check_account():
     )
     active = info("activeAssetData", user=master, coin="ETH")
     leverage = int(active["leverage"]["value"])
-    meta = next(x for x in info("meta")["universe"] if x["name"] == "ETH")
-    pos = info("clearinghouseState", user=master)["assetPositions"]
-    orders = info("openOrders", user=master)
-    details = dict(
+    details.update(
         buy=str(min(free, D(active["availableToTrade"][0]))),
         sell=str(min(free, D(active["availableToTrade"][1]))),
-        size=meta["szDecimals"],
-        positions=[x["position"] for x in pos if D(x["position"]["szi"])],
-        orders=orders,
     )
-    if leverage != 1:
+    if leverage != 1 or active["leverage"].get("type") != "cross":
         code = "LEVERAGE_PENDING"
     elif orders or details["positions"]:
         code = "CONFIG_PENDING"
@@ -97,11 +109,13 @@ def check_account():
     return readiness(code, leverage), wallet, details
 
 
-def pulse():
+def pulse(audit_positions=None):
     try:
         check, _, details = check_account()
     except Exception:
         check, details = readiness("VENUE_UNAVAILABLE"), {}
+    if audit_positions and "positions" in details:
+        audit_positions(details["positions"])
     if os.getenv("REDIS_URL"):
         cache().setex(
             "inkling:venue",
@@ -126,6 +140,8 @@ def send(order):
     if prepared is None:
         return "PRECHECK_FAILED"
     exchange, arguments = prepared
+    if "sz" in arguments:
+        order["quantity"] = str(arguments["sz"])
     reply = exchange.order(**arguments)
     if reply["status"] == "err":
         return "REJECTED"
@@ -144,8 +160,10 @@ def _prepare(order):
         or order["side"] not in ("buy", "sell")
     ):
         return None
-    check, wallet, d = check_account()
     closing = order["reduce_only"]
+    if not isinstance(closing, bool):
+        return None
+    check, wallet, d = check_account(closing=True) if closing else check_account()
     if wallet is None or not d:
         return None
     buy = order["side"] == "buy"
@@ -178,7 +196,9 @@ def _prepare(order):
         or (order["expiry"] and now() >= order["expiry"])
     ):
         return None
-    if qty <= 0 or mid <= 0:
+    if not closing and "drop_target" in order and mid > D(order["drop_target"]):
+        return None
+    if not qty.is_finite() or not mid.is_finite() or qty <= 0 or mid <= 0 or limit <= 0:
         return None
     if not closing and order["expiry"]:
         exchange.set_expires_after(1000 * order["expiry"] - 1)
@@ -200,33 +220,57 @@ def reconcile(order):
         return "RECONCILING", []
     state = reply["order"]
     raw = state["order"]
-    if raw.get("coin") != "ETH" or raw.get("cloid") != order["cloid"]:
+    side = {"buy": "B", "sell": "A"}.get(order.get("side"))
+    if (
+        raw.get("coin") != "ETH"
+        or raw.get("cloid") != order["cloid"]
+        or (side and raw.get("side") != side)
+        or ("reduceOnly" in raw and raw["reduceOnly"] != order.get("reduce_only"))
+        or state["status"] == "open"
+    ):
+        return "RECONCILING", []
+    original = D(raw["origSz"])
+    remaining = D(raw["sz"])
+    if (
+        not original.is_finite()
+        or not remaining.is_finite()
+        or original <= 0
+        or not 0 <= remaining <= original
+        or (order.get("quantity") is not None and original != D(order["quantity"]))
+    ):
         return "RECONCILING", []
     fills = [
         f
         for f in info("userFills", user=master)
         if f["oid"] == raw["oid"] and f["coin"] == "ETH"
     ]
-    if state["status"] == "open":
-        return "RECONCILING", []
-    expected = D(raw["origSz"]) - D(raw["sz"])
-    # An IOC can be canceled after a partial fill. A lagging fill feed
-    # must not turn a physical position into a rejected strategy.
-    if not fills and expected != 0:
-        return "RECONCILING", []
+    expected = original - remaining
+    # A canceled IOC can still have fills. Wait for the complete set before
+    # changing the ledger or trying to close any residual position.
     if not fills:
-        return (
-            "REJECTED"
-            if state["status"]
-            in ("rejected", "canceled", "iocCancel", "marginCanceled")
-            else "RECONCILING"
-        ), []
-    size = sum(D(f["sz"]) for f in fills)
-    if len({f["tid"] for f in fills}) != len(fills):
+        if expected == 0 and state["status"] in (
+            "rejected",
+            "canceled",
+            "iocCancel",
+            "marginCanceled",
+        ):
+            return "REJECTED", []
         return "RECONCILING", []
-    if size != expected or (state["status"] == "filled" and size != D(raw["origSz"])):
+    if (
+        len({str(f["tid"]) for f in fills}) != len(fills)
+        or any(
+            (side and f.get("side") != side)
+            or (f.get("cloid") and f["cloid"] != order["cloid"])
+            or not all(D(f[k]).is_finite() for k in ("sz", "px", "fee"))
+            or D(f["sz"]) <= 0
+            or D(f["px"]) <= 0
+            for f in fills
+        )
+        or sum(D(f["sz"]) for f in fills) != expected
+        or (state["status"] == "filled" and remaining)
+    ):
         return "RECONCILING", []
-    return ("FILLED" if size == D(raw["origSz"]) else "PARTIALLY_FILLED"), [
+    return ("FILLED" if not remaining else "PARTIALLY_FILLED"), [
         dict(
             oid=str(f["oid"]),
             trade_id=str(f["tid"]),
@@ -235,5 +279,5 @@ def reconcile(order):
             price=f["px"],
             fee=f["fee"],
         )
-        for f in fills
+        for f in sorted(fills, key=lambda row: row["time"])
     ]

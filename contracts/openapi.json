@@ -894,7 +894,7 @@
           "content": {
             "application/json": {
               "schema": {
-                "$ref": "#/components/schemas/Revision"
+                "$ref": "#/components/schemas/ExplainRequest"
               }
             }
           }
@@ -1641,6 +1641,23 @@
               "title": "Drop Pct"
             },
             "description": "Percentage below each UTC day's open, measured against the bar low."
+          },
+          {
+            "name": "exit_minutes",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "enum": [
+                5,
+                60,
+                1440
+              ],
+              "type": "integer",
+              "description": "Simulated holding limit in minutes. Five minutes rounds up to one 15-minute bar.",
+              "default": 5,
+              "title": "Exit Minutes"
+            },
+            "description": "Simulated holding limit in minutes. Five minutes rounds up to one 15-minute bar."
           }
         ],
         "responses": {
@@ -1731,6 +1748,98 @@
       },
       "ActivityEvent": {
         "properties": {
+          "symbol": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Symbol"
+          },
+          "side": {
+            "anyOf": [
+              {
+                "type": "string",
+                "enum": [
+                  "buy",
+                  "sell"
+                ]
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Side"
+          },
+          "action": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Action"
+          },
+          "quantity": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Quantity"
+          },
+          "price": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Price"
+          },
+          "fee": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Fee"
+          },
+          "fill_count": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Fill Count"
+          },
+          "reduce_only": {
+            "anyOf": [
+              {
+                "type": "boolean"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Reduce Only"
+          },
           "cursor": {
             "type": "integer",
             "title": "Cursor"
@@ -1876,6 +1985,50 @@
       },
       "BacktestResponse": {
         "properties": {
+          "replay_version": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Replay Version"
+          },
+          "closed_trade_count": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Closed Trade Count"
+          },
+          "fees": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Fees"
+          },
+          "slippage": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Slippage"
+          },
           "total_return_pct": {
             "type": "number",
             "title": "Total Return Pct"
@@ -1936,6 +2089,28 @@
               }
             ],
             "title": "Allocation Return Pct"
+          },
+          "profit_loss_exact": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Profit Loss Exact"
+          },
+          "benchmark_price_return_pct": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Benchmark Price Return Pct"
           },
           "label": {
             "type": "string",
@@ -2304,6 +2479,50 @@
       },
       "CommunityReplay": {
         "properties": {
+          "replay_version": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Replay Version"
+          },
+          "closed_trade_count": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Closed Trade Count"
+          },
+          "fees": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Fees"
+          },
+          "slippage": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Slippage"
+          },
           "total_return_pct": {
             "type": "number",
             "title": "Total Return Pct"
@@ -2364,6 +2583,28 @@
               }
             ],
             "title": "Allocation Return Pct"
+          },
+          "profit_loss_exact": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Profit Loss Exact"
+          },
+          "benchmark_price_return_pct": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Benchmark Price Return Pct"
           },
           "label": {
             "type": "string",
@@ -2509,8 +2750,7 @@
           "trades",
           "assumptions"
         ],
-        "title": "CommunityReplay",
-        "description": "The community detail route returns the raw replay for the public plan."
+        "title": "CommunityReplay"
       },
       "Comparison": {
         "properties": {
@@ -2537,6 +2777,94 @@
       },
       "ComparisonRow": {
         "properties": {
+          "replay_version": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Replay Version"
+          },
+          "closed_trade_count": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Closed Trade Count"
+          },
+          "fees": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Fees"
+          },
+          "slippage": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Slippage"
+          },
+          "profit_loss_exact": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Profit Loss Exact"
+          },
+          "benchmark_price_return_pct": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Benchmark Price Return Pct"
+          },
+          "allocation_return_pct": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Allocation Return Pct"
+          },
+          "benchmark_return_pct": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Benchmark Return Pct"
+          },
           "title": {
             "type": "string",
             "title": "Title"
@@ -2738,8 +3066,7 @@
           "version",
           "error"
         ],
-        "title": "ComparisonRow",
-        "description": "Unavailable histories carry an error and omit the replay statistics."
+        "title": "ComparisonRow"
       },
       "Condition": {
         "properties": {
@@ -2808,6 +3135,16 @@
             "type": "integer",
             "title": "Version"
           },
+          "replay": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/ConfirmationReplay"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
           "confirmed_version": {
             "type": "integer",
             "title": "Confirmed Version"
@@ -2846,6 +3183,39 @@
           "leverage"
         ],
         "title": "Confirmation"
+      },
+      "ConfirmationReplay": {
+        "properties": {
+          "request_id": {
+            "type": "string",
+            "title": "Request Id"
+          },
+          "data_version": {
+            "type": "string",
+            "title": "Data Version"
+          },
+          "start": {
+            "type": "integer",
+            "title": "Start"
+          },
+          "end": {
+            "type": "integer",
+            "title": "End"
+          },
+          "replay_version": {
+            "type": "integer",
+            "title": "Replay Version"
+          }
+        },
+        "type": "object",
+        "required": [
+          "request_id",
+          "data_version",
+          "start",
+          "end",
+          "replay_version"
+        ],
+        "title": "ConfirmationReplay"
       },
       "CouncilResponse": {
         "properties": {
@@ -3694,6 +4064,44 @@
           "checked_at"
         ],
         "title": "ExecutionReadiness"
+      },
+      "ExplainRequest": {
+        "properties": {
+          "request_id": {
+            "type": "string",
+            "maxLength": 100,
+            "minLength": 1,
+            "title": "Request Id"
+          },
+          "strategy_id": {
+            "type": "string",
+            "title": "Strategy Id"
+          },
+          "version": {
+            "type": "integer",
+            "minimum": 1.0,
+            "title": "Version"
+          },
+          "question": {
+            "anyOf": [
+              {
+                "type": "string",
+                "maxLength": 500
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Question"
+          }
+        },
+        "type": "object",
+        "required": [
+          "request_id",
+          "strategy_id",
+          "version"
+        ],
+        "title": "ExplainRequest"
       },
       "ExplanationResponse": {
         "properties": {
@@ -5602,6 +6010,50 @@
       },
       "ReplaySummary": {
         "properties": {
+          "replay_version": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Replay Version"
+          },
+          "closed_trade_count": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Closed Trade Count"
+          },
+          "fees": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Fees"
+          },
+          "slippage": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Slippage"
+          },
           "total_return_pct": {
             "type": "number",
             "title": "Total Return Pct"
@@ -6080,6 +6532,50 @@
       },
       "StoredBacktest": {
         "properties": {
+          "replay_version": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Replay Version"
+          },
+          "closed_trade_count": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Closed Trade Count"
+          },
+          "fees": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Fees"
+          },
+          "slippage": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Slippage"
+          },
           "total_return_pct": {
             "type": "number",
             "title": "Total Return Pct"
@@ -6140,6 +6636,28 @@
               }
             ],
             "title": "Allocation Return Pct"
+          },
+          "profit_loss_exact": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Profit Loss Exact"
+          },
+          "benchmark_price_return_pct": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Benchmark Price Return Pct"
           },
           "label": {
             "type": "string",
@@ -6493,6 +7011,109 @@
       },
       "StrategyEvent": {
         "properties": {
+          "cursor": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Cursor"
+          },
+          "symbol": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Symbol"
+          },
+          "side": {
+            "anyOf": [
+              {
+                "type": "string",
+                "enum": [
+                  "buy",
+                  "sell"
+                ]
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Side"
+          },
+          "action": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Action"
+          },
+          "quantity": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Quantity"
+          },
+          "price": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Price"
+          },
+          "fee": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Fee"
+          },
+          "fill_count": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Fill Count"
+          },
+          "reduce_only": {
+            "anyOf": [
+              {
+                "type": "boolean"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Reduce Only"
+          },
           "time": {
             "type": "integer",
             "title": "Time"
@@ -6551,8 +7172,7 @@
           "type",
           "strategy_id"
         ],
-        "title": "StrategyEvent",
-        "description": "The per-strategy audit trail has no activity cursor."
+        "title": "StrategyEvent"
       },
       "StrategyResponse": {
         "properties": {
@@ -7055,6 +7675,17 @@
               }
             ],
             "title": "Theme"
+          },
+          "testnet_eligible": {
+            "anyOf": [
+              {
+                "type": "boolean"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Testnet Eligible"
           }
         },
         "additionalProperties": true,
@@ -7301,6 +7932,83 @@
       },
       "WelcomeReplay": {
         "properties": {
+          "replay_version": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Replay Version"
+          },
+          "closed_trade_count": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Closed Trade Count"
+          },
+          "fees": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Fees"
+          },
+          "slippage": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Slippage"
+          },
+          "profit_loss_exact": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Profit Loss Exact"
+          },
+          "benchmark_price_return_pct": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Benchmark Price Return Pct"
+          },
+          "allocation_return_pct": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Allocation Return Pct"
+          },
           "label": {
             "type": "string",
             "title": "Label"
@@ -7372,6 +8080,11 @@
           },
           "exit_minutes": {
             "type": "integer",
+            "enum": [
+              5,
+              60,
+              1440
+            ],
             "title": "Exit Minutes"
           },
           "initial_capital": {

@@ -15,6 +15,7 @@
       "drop_pct": 3.0,
       "side": "buy",
       "today": true,
+      "testnet_eligible": true,
       "source": "Rules",
       "thesis": "If ETH drops 3% today, buy $100 of it."
     },

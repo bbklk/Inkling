@@ -119,6 +119,11 @@ def test_no_hit_is_a_valid_simulation(feed):
         "drop_pct=100",
         "drop_pct=nan",
         "drop_pct=inf",
+        "exit_minutes=0",
+        "exit_minutes=15",
+        "exit_minutes=60.5",
+        "exit_minutes=1441",
+        "exit_minutes=tomorrow",
         "amount=100",
         "mode=Testnet",
     ],
@@ -150,6 +155,9 @@ def test_openapi_exposes_the_public_result_and_only_get(feed):
     schema = client.get("/openapi.json").json()
     path = schema["paths"][URL]
     assert set(path) == {"get"}
+    parameters = {p["name"]: p["schema"] for p in path["get"]["parameters"]}
+    assert parameters["exit_minutes"]["enum"] == [5, 60, 1440]
+    assert parameters["exit_minutes"]["default"] == 5
     result = path["get"]["responses"]["200"]["content"]["application/json"]["schema"]
     assert result["$ref"].endswith("/WelcomeReplay")
     props = schema["components"]["schemas"]["WelcomeReplay"]["properties"]
@@ -185,3 +193,55 @@ def test_invalid_history_rejected_as_unavailable(feed, monkeypatch):
     monkeypatch.setattr(history, "candles", invalid)
     assert client.get(URL).status_code == 503
     assert welcome._replay.cache_info().currsize == 0
+
+
+def test_holding_limits_isolate_replays_and_reuse_candles(feed, monkeypatch):
+    client, requests, _ = feed
+    engine = history.replay
+    calls = []
+
+    def inspect(plan, **kwargs):
+        calls.append(plan)
+        return engine(plan, **kwargs)
+
+    monkeypatch.setattr(history, "replay", inspect)
+    params = {"days": 2, "symbol": "BTC", "drop_pct": 2.5}
+    default = client.get(URL, params=params).json()
+    for minutes, seconds in [(5, 900), (60, 3600), (1440, 86400), (60, 3600)]:
+        response = client.get(URL, params={**params, "exit_minutes": minutes})
+        assert response.status_code == 200
+        data = response.json()
+        assert data["exit_minutes"] == minutes
+        if minutes == 5:
+            assert data == default
+        buy, sell = data["trades"]
+        assert sell["time"] - buy["time"] == seconds
+        assert sell["reason"] == "Holding limit"
+        for field in [
+            "daily_first_hits",
+            "data_version",
+            "fees",
+            "slippage",
+            "amount",
+            "mode",
+            "execution_enabled",
+        ]:
+            assert data[field] == default[field]
+    assert calls == [
+        Plan(
+            symbol="BTC",
+            amount="100",
+            entry=Condition(op="drop", value=2.5),
+            exit_minutes=minutes,
+        )
+        for minutes in (5, 60, 1440)
+    ]
+    assert len(requests) == 1
+
+
+def test_full_day_hold_has_no_forced_exit_at_sample_end(feed):
+    client, _, _ = feed
+    data = client.get(URL + "?exit_minutes=1440").json()
+    assert data["trade_count"] == 1 and data["closed_trade_count"] == 0
+    assert data["trades"][0]["side"] == "buy"
+    assert data["execution_enabled"] is False

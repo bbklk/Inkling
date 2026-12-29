@@ -3,15 +3,98 @@
 import re
 from unicodedata import normalize
 
-from .rules import Condition
+from .rules import Asset, Condition
 
 _DOLLARS = r"(?:\$\s*\d+(?:\.\d+)?|usd\s*\d+(?:\.\d+)?|\d+(?:\.\d+)?\s*(?:usd|美元|刀))"
+_BUDGET = re.compile(
+    r"(?<![-−\d.,])(?:(?:\$|usd)\s*(\d+(?:\.\d+)?)(?!\d|[.,]\d|[a-z])"
+    r"|(\d+(?:\.\d+)?)\s*(?:美元|usd\b|刀))",
+    re.IGNORECASE,
+)
 _ETH = r"(?:eth|ethereum|以太坊|以太)"
 _ACTION = rf"(?:(?:buy|sell|买入?|卖出?)\s*(?:(?:{_DOLLARS})\s*(?:of|的)?\s*(?:{_ETH}|it)?|{_ETH}(?:\s*(?:for\s*)?{_DOLLARS})?))"
 _DROP = rf"(?:if|when|如果|当)?\s*(?:{_ETH}|it)?\s*(?:drops?|falls?|跌|下跌|回落)\s*\d+(?:\.\d+)?%\s*(?:today|今天|今日|时)?"
 _ORDERS = re.compile(
     rf"(?:please\s+)?(?:today |今天|今日)?(?:{_ACTION}(?:\s*(?:now|立即|现在|today))?|{_DROP}[\s,]*{_ACTION}|{_ACTION}[\s,]*{_DROP})"
 )
+_ETH_VIEW = re.compile(
+    rf"{_ETH}\s*(?:(?:is |looks |is getting )?(?:too )?expensive|太贵了?)?"
+)
+_PERCENT = r"(?<![\d.,-])(\d+(?:\.\d+)?)\s*%"
+_MOVE = r"(?:\bdrops?\b|\bfalls?\b|\bpullback\b|下?跌|回落|回调)"
+_DROP_TERM = re.compile(rf"(?:{_MOVE}\s*(?:by |of )?{_PERCENT}|{_PERCENT}\s*{_MOVE})")
+_SYMBOL = re.compile(
+    r"(?<![a-z0-9])(?:"
+    + "|".join(Asset.__args__)
+    + r"|ethereum|bitcoin)(?![a-z0-9])|以太坊?|比特币",
+    re.IGNORECASE,
+)
+
+
+def drop_threshold(text):
+    matches = list(_DROP_TERM.finditer(text))
+    if len(matches) == 1:
+        value = float(matches[0][1] or matches[0][2])
+        if 0 < value < 100:
+            return value
+    return None
+
+
+def dollar_amount(text):
+    amounts = _BUDGET.findall(text)
+    return "".join(amounts[0]) if len(amounts) == 1 else None
+
+
+def testnet_eligible(text):
+    t = text.strip().rstrip(".。!！").strip()
+    return bool(_ORDERS.fullmatch(t) or _ETH_VIEW.fullmatch(t)) and (
+        "%" not in t or drop_threshold(t) is not None
+    )
+
+
+def _check_clause(text, *, drop=False, friday=False, limit=False, conditional=True):
+    """Reject leftover constraints instead of silently simplifying an order."""
+    if drop:
+        text = _DROP_TERM.sub(" ", text, count=1)
+    if friday:
+        text = re.sub(r"\bfriday\b|周五", " ", text)
+    if limit:
+        text = re.sub(r"(below|above|低于|高于)\s*\$?\d+(?:\.\d+)?", " ", text, count=1)
+    text = _BUDGET.sub(" ", text, count=1)
+    if re.search(r"[\d$%<>≤≥]|\busd\b|美元", text):
+        raise ValueError("Specify one USD budget and only supported entry conditions")
+    # A second instrument, an unsupported condition or a negation cannot be
+    # discarded just because one part of a compound instruction was parsed.
+    if not conditional and _ETH_VIEW.fullmatch(text.strip(" .。")):
+        return
+    # Only a narrow, non-conditional rationale may follow an immediate order.
+    if not conditional:
+        text = re.sub(
+            r"\bbecause (?:biotech|technology|ai|the market) (?:will|may) (?:boom|grow|rise|fall)[.!]?$",
+            "",
+            text,
+        )
+    rest = _SYMBOL.sub(" ", text)
+    rest = re.sub(
+        r"\b(?:please|i|want|to|buy|sell|short|of|for|it|now|today|if|when|is|its|price|and|on|only|the|a|with)\b"
+        r"|买入?|卖出?|做多|做空|现在|今天|今日|如果|当|时|则|且|价格|的|在|立即",
+        " ",
+        rest,
+    )
+    if re.search(r"[^\s,.!。、]", rest):
+        raise ValueError("Specify one asset and supported entry conditions only")
+
+
+def check_order(text, entry):
+    terms = entry.children if entry.op == "all" else [entry]
+    ops = {term.op for term in terms}
+    _check_clause(
+        text,
+        drop="drop" in ops,
+        friday="friday" in ops,
+        limit=bool(ops & {"below", "above"}),
+        conditional=entry.op != "now" and not _ETH_VIEW.fullmatch(text.strip(" .。")),
+    )
 
 
 def check_origin(text, answers, drop):
@@ -43,9 +126,7 @@ def check_origin(text, answers, drop):
         if "%" in t and not drop:
             raise ValueError("Missing drop threshold")
         return
-    if re.fullmatch(
-        rf"{_ETH}\s*(?:(?:is |looks |is getting )?(?:too )?expensive|太贵了?)?", t
-    ) and answers.get("side"):
+    if _ETH_VIEW.fullmatch(t) and answers.get("side"):
         return
     raise ValueError(
         "Testnet needs an explicit ETH order or percentage drop. Review other conditions in Simulation."
@@ -75,6 +156,7 @@ def indicators(text, drop):
             else "rsi_below"
         )
         terms.append(Condition(op=op, period=int(m[1] or 14), value=float(m[3])))
+        text = text[: m.start()] + " " + text[m.end() :]
     if re.search(
         r"(?:price|eth|btc|价格)\s*(?:is\s*)?(?:above|below|低于|高于)\s*[$]?[0-9]+(?![.0-9])(?!(?:\s*)(?:sma|period|day|日|均线|moving average))",
         text,
@@ -84,7 +166,7 @@ def indicators(text, drop):
         )
     if re.search("average|sma|均线", text):
         m = re.search(
-            r"(?:sma\s*(\d+)|(\d+)\s*(?:(?:period|day|日|周期)\s*)?(?:sma|moving average|均线))",
+            r"(?:above|高于|>)\s*(?:its\s*)?(?:sma\s*(\d+)|(\d+)\s*(?:(?:period|day|日|周期)\s*)?(?:sma|moving average|均线))",
             text,
         )
         if not m:
@@ -97,13 +179,20 @@ def indicators(text, drop):
                 "Use a structured rule for a moving average downside signal"
             )
         terms.append(Condition(op="above_sma", period=int(m[1] or m[2])))
+        text = text[: m.start()] + " " + text[m.end() :]
     if re.search("volume|成交量", text):
-        m = re.search(r"(\d+(?:\.\d+)?)\s*(?:x|×|times|倍)", text)
-        if not m and not re.search("double|翻倍|两倍", text):
+        m = re.search(
+            r"(?:volume|成交量)\s*(?:is\s*)?(?:above|高于|超过|>)?\s*"
+            r"(?:(\d+(?:\.\d+)?)\s*(?:x|×|times|倍)|doubles?|翻倍|两倍)",
+            text,
+        )
+        if not m:
             raise ValueError("Specify a volume multiple")
-        terms.append(Condition(op="volume", period=20, value=float(m[1]) if m else 2))
+        terms.append(Condition(op="volume", period=20, value=float(m[1] or 2)))
+        text = text[: m.start()] + " " + text[m.end() :]
     if re.search(r"friday|周五", text):
         terms.append(Condition(op="friday"))
     if not terms:
         raise ValueError("Specify an entry condition")
+    _check_clause(text, drop=bool(drop), friday=any(t.op == "friday" for t in terms))
     return Condition(op="all", children=terms)

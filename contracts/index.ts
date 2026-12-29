@@ -55,11 +55,21 @@ export interface LogoutResponse {ok: true}
 export interface RequestId {request_id: string}
 export interface IdeaInput {text: string; request_id: string}
 export interface Question {field: string; question: string; options: string[]}
-export interface Idea {analysis?: Analysis | null; idea_id: string; request_id: string; text: string; intent: string; understood: Record<string,unknown>; question: Question | null; answers?: Record<string,string>; quote?: Money|null; created_at?: UTC}
+export interface Idea {analysis?: Analysis | null; idea_id: string; request_id: string; text: string; intent: string; understood: Record<string,unknown> & {testnet_eligible?: boolean}; question: Question | null; answers?: Record<string,string>; quote?: Money|null; created_at?: UTC}
 export interface VersionRequest {request_id: string; strategy_id: string; version: number}
 export interface Activation extends VersionRequest {confirmed_version: number; idempotency_key: string}
 export interface Readiness {ready: boolean; reason_code: 'READY'|'CONFIG_PENDING'|'AUTH_INVALID'|'LEVERAGE_PENDING'|'INSUFFICIENT_MARGIN'|'VENUE_UNAVAILABLE'; leverage: number|null; checked_at: UTC}
-export interface Activity {cursor: number; time: UTC; type: string; strategy_id?: string; version?: number; [field: string]: unknown}
+export interface ExecutionEventFields {
+  symbol?: string
+  side?: 'buy' | 'sell'
+  action?: string
+  quantity?: Money
+  price?: Money
+  fee?: Money
+  fill_count?: number
+  reduce_only?: boolean
+}
+export interface Activity extends ExecutionEventFields {cursor: number; time: UTC; type: string; strategy_id?: string; version?: number; [field: string]: unknown}
 export interface Account { mode: Mode; cash: Money; fees: Money; realized: Money }
 export interface Execution {
   strategy_id: string
@@ -130,7 +140,7 @@ export interface Strategy extends VersionRequest {
   plan: Plan
   assumptions: string[]
   data_sources: string[]
-  confirmation: Activation | null
+  confirmation: (Activation & {user_id: string; confirmed_at: UTC; plan: Plan; leverage: number; replay?: {request_id: string; data_version: string; start: UTC; end: UTC; replay_version: number} | null}) | null
   execution_readiness: Readiness | null
   created_at?: UTC
   last_check?: LastCheck | null
@@ -138,7 +148,18 @@ export interface Strategy extends VersionRequest {
   diff?: Partial<Record<keyof Plan, [unknown, unknown]>>
 }
 export interface DailyRange {date: string; open: number; low: number}
-export interface Backtest extends VersionRequest {
+export interface ReplayCosts {
+  replay_version?: number | null
+  fees?: Money | null
+  slippage?: Money | null
+  closed_trade_count?: number | null
+}
+export interface ReplayMetrics extends ReplayCosts {
+  profit_loss_exact?: Money | null
+  allocation_return_pct?: number | null
+  benchmark_price_return_pct?: number | null
+}
+export interface Backtest extends VersionRequest, ReplayMetrics {
   status?: string
   analysis?: Analysis | null
   label: string
@@ -180,7 +201,8 @@ export interface Backtest extends VersionRequest {
 export interface Headline {title:string;source:string;url:string;published_at:UTC;topic:string}
 export interface BriefResponse {news: Headline[]}
 
-export interface ComparisonRow {
+export interface ComparisonRow extends ReplayMetrics {
+  benchmark_return_pct?: number | null
   title: string
   rationale: string
   strategy_id: string | null
@@ -217,8 +239,8 @@ export interface IdeaComparison {
 }
 
 // Public example. The daily signal uses the UTC open and the bar low.
-export interface WelcomeQuery extends PreviewQuery {drop_pct?: number}
-export interface WelcomeReplay {
+export interface WelcomeQuery extends PreviewQuery {drop_pct?: number; exit_minutes?: 5 | 60 | 1440}
+export interface WelcomeReplay extends ReplayMetrics {
   label: string
   source: string
   data_version: string
@@ -288,8 +310,9 @@ export interface StrategyDetailResponse {
   versions: StrategyVersion[]
   backtest: StoredBacktest | null
 }
-/** Explanations contain the strategy history without the activity stream cursor. */
-export interface StrategyEvent {
+export interface ExplainRequest extends VersionRequest {question?: string | null}
+export interface StrategyEvent extends ExecutionEventFields {
+  cursor?: number
   time: UTC
   type: string
   strategy_id: string
@@ -347,7 +370,7 @@ export interface CouncilView extends Analysis {
 export interface CouncilResponse extends VersionRequest {label: string; views: CouncilView[]}
 
 // Community
-export interface ReplaySummary {
+export interface ReplaySummary extends ReplayCosts {
   total_return_pct: number
   max_drawdown_pct: number
   source: string

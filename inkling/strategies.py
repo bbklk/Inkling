@@ -15,7 +15,7 @@ from .personas import SKILLS, assessment, rank
 from .planner import analyze, guided_review, question, suggestions
 from .research import brief
 from .rules import Asset, Plan, Spec
-from .schema1 import tables, users
+from .schema1 import events, tables, users
 from .strategy_contracts import schemas
 
 router = APIRouter(prefix="/api")
@@ -42,6 +42,10 @@ class Comparison(RequestId):
 class Revision(RequestId):
     strategy_id: str
     version: int = Field(ge=1)
+
+
+class ExplainRequest(Revision):
+    question: str | None = Field(default=None, max_length=500)
 
 
 class Edit(Revision):
@@ -73,7 +77,14 @@ BUSY = {
 
 
 def lock_user(db, user):
-    db.scalar(select(users.c.id).where(users.c.id == user).with_for_update())
+    if db.get_bind().dialect.name == "sqlite":
+        db.execute(
+            users.update().where(users.c.id == user).values(username=users.c.username)
+        )
+    else:
+        db.scalar(
+            select(users.c.id).where(users.c.id == user).with_for_update(key_share=True)
+        )
 
 
 def current(db, user, id, body, *, lock=True):
@@ -156,6 +167,25 @@ def open_idea(id: str, user: User, db: DB):
 
 def checked_answer(idea, field, value):
     value = unicodedata.normalize("NFKC", value).strip()
+    if field in {"risk", "frequency", "horizon", "timing"}:
+        raise HTTPException(422, "Use a typed plan edit for risk, schedule or expiry")
+    if field == "side":
+        choices = {
+            "buy": "Buy",
+            "sell": "Sell",
+            "watch": "Watch",
+            "wait for a pullback": "Wait for a pullback",
+            "买": "Buy",
+            "买入": "Buy",
+            "卖": "Sell",
+            "卖出": "Sell",
+            "观察": "Watch",
+            "仅观察": "Watch",
+            "等待回调": "Wait for a pullback",
+        }
+        if value.casefold() not in choices:
+            raise HTTPException(422, "Choose Buy, Sell, Watch or Wait for a pullback")
+        value = choices[value.casefold()]
     if field == "symbol":
         value = value.upper()
         if value not in Asset.__args__:
@@ -175,8 +205,29 @@ def checked_answer(idea, field, value):
     u = idea["understood"]
     a = idea["answers"] | {field: value}
     symbol = a.get("symbol") or u.get("symbol")
+    if field == "entry" and (
+        a.get("side") != "Wait for a pullback" or u.get("drop_pct")
+    ):
+        raise HTTPException(
+            422,
+            "Edit the drop threshold on the strategy or choose Wait for a pullback first",
+        )
+    if (
+        field == "basis"
+        and value == "Instruction price"
+        and (not idea.get("quote") or symbol != u.get("symbol"))
+    ):
+        raise HTTPException(
+            422,
+            "No instruction quote for this symbol. Use the UTC open or submit a new idea.",
+        )
     if a.get("mode") == "Testnet":
-        if symbol != "ETH" or u.get("theme") or u.get("expression"):
+        if (
+            symbol != "ETH"
+            or u.get("theme")
+            or u.get("expression")
+            or not u.get("testnet_eligible", True)
+        ):
             raise HTTPException(422, "Use an explicit ETH order for Testnet")
         amount = a.get("amount") or u.get("amount")
         if amount and not 15 <= D(re.sub(r"[^\d.]", "", amount)) <= 100:
@@ -224,6 +275,10 @@ def answer(id: str, body: Answer, user: User, db: DB):
         if (prev in CRYPTO) != (body.answer in CRYPTO):
             idea["answers"].pop("exit", None)
         if body.answer != idea["understood"].get("symbol"):
+            idea["answers"].pop("basis", None)
+    if body.field == "side" and body.answer != "Wait for a pullback":
+        idea["answers"].pop("entry", None)
+        if not idea["understood"].get("drop_pct"):
             idea["answers"].pop("basis", None)
     idea["answers"][body.field] = body.answer
     idea.update(
@@ -385,6 +440,18 @@ def compare_idea(id: str, body: Comparison, user: User, db: DB):
                 "trading_costs",
             ):
                 row[field] = report[field]
+            for field in (
+                "fees",
+                "slippage",
+                "closed_trade_count",
+                "replay_version",
+                "profit_loss_exact",
+                "allocation_return_pct",
+                "benchmark_price_return_pct",
+                "benchmark_return_pct",
+            ):
+                if field in report:
+                    row[field] = report[field]
         except HTTPException as exc:
             row["error"] = exc.detail
         reports.append(row)
@@ -499,6 +566,7 @@ def details(id: str, user: User, db: DB):
     s = get(db, "strategies", user, id)
     history = get(db, "backtest_runs", user, f"{id}:{s['version']}:30", None)
     if history:
+        history.pop("reviewed_plan", None)
         history = dict(
             history,
             strategy_id=id,
@@ -523,12 +591,19 @@ def details(id: str, user: User, db: DB):
 )
 def edit(id: str, body: Edit, user: User, db: DB):
     s = current(db, user, id, body)
-    if s["status"] in BUSY:
+    position = get(db, "positions", user, id, None)
+    if s["status"] in BUSY or (position and position["open"]):
         raise HTTPException(
             409, "Pause and close or cancel before replacing a running version"
         )
     orig = s["plan"]
     p = orig.copy()
+    if body.restore_version is not None and (
+        not 1 <= body.restore_version <= s["version"] or body.patch
+    ):
+        raise HTTPException(
+            422, "Choose one existing version to restore without a patch"
+        )
     if body.restore_version:
         p = get(db, "strategy_versions", user, f"{id}:{body.restore_version}")["plan"]
     t = unicodedata.normalize("NFKC", body.instruction).lower().rstrip(".。!！").strip()
@@ -570,8 +645,10 @@ def edit(id: str, body: Edit, user: User, db: DB):
         raise HTTPException(
             422, "Specify asset, side, amount and entry to switch to Testnet"
         )
-    if p.get("symbol") != orig["symbol"] and p["basis"] == "instruction":
-        raise HTTPException(422, "New instruction required")
+    if p.get("symbol") != orig["symbol"]:
+        if p.get("basis") == "instruction":
+            raise HTTPException(422, "New instruction required")
+        p.update(reference=None, reference_time=None)
     try:
         plan = Plan.model_validate(p)
     except ValidationError:
@@ -581,6 +658,10 @@ def edit(id: str, body: Edit, user: User, db: DB):
             if p.get("mode") == "Testnet"
             else "Invalid plan fields or conditions",
         ) from None
+    if plan.symbol not in CRYPTO and plan.exit_minutes < 1440 and plan.mode != "Watch":
+        raise HTTPException(
+            422, "Daily history needs a holding period of at least one day"
+        )
     if plan.mode == "Testnet" and (
         orig["mode"] != "Testnet" or not s.get("validated_testnet_origin")
     ):
@@ -618,8 +699,30 @@ def edit(id: str, body: Edit, user: User, db: DB):
 def backtest(id: str, body: Replay, user: User, db: DB):
     s = current(db, user, id, body)
     key = f"{id}:{body.version}:{body.days}"
-    result = replay(Plan(**s["plan"]), body.days)
-    put(db, "backtest_runs", user, key, result | body.model_dump())
+    saved = (
+        get(db, "backtest_runs", user, key, None)
+        if body.days == 30 and s.get("confirmation")
+        else None
+    )
+    if body.days == 30 and s.get("confirmation") and not saved:
+        raise HTTPException(409, "Original confirmation replay unavailable")
+    if saved:
+        # The replay reviewed at activation is immutable. /compare runs current windows.
+        result = {
+            k: v
+            for k, v in saved.items()
+            if k
+            not in {"reviewed_plan", "days", "request_id", "strategy_id", "version"}
+        }
+    else:
+        result = replay(Plan(**s["plan"]), body.days)
+        put(
+            db,
+            "backtest_runs",
+            user,
+            key,
+            result | body.model_dump() | {"reviewed_plan": s["plan"]},
+        )
     if body.days == 30 and s["status"] == "READY":
         s["status"] = "AWAITING_CONFIRMATION"
         put(db, "strategies", user, id, s)
@@ -650,6 +753,24 @@ def activate(id: str, body: Activation, user: User, db: DB):
         return present(s, body.request_id)
     if s["status"] != "AWAITING_CONFIRMATION" or body.confirmed_version != body.version:
         raise HTTPException(409, "Replay and confirm this version")
+    audit = get(db, "backtest_runs", user, f"{id}:{body.version}:30", None)
+    snapshot = get(db, "strategy_versions", user, f"{id}:{body.version}", None)
+    if (
+        not audit
+        or not snapshot
+        or snapshot.get("plan") != s["plan"]
+        or audit.get("reviewed_plan") != s["plan"]
+        or audit.get("version") != body.version
+        or audit.get("strategy_id") != id
+        or audit.get("days") != 30
+        or not audit.get("data_version")
+        or not audit.get("request_id")
+        or audit.get("replay_version") != 2
+        or not isinstance(audit.get("end"), int)
+        or not isinstance(audit.get("start"), int)
+        or audit["end"] - audit["start"] != 30 * DAY
+    ):
+        raise HTTPException(409, "Replay the exact current plan before activation")
     p = Plan(**s["plan"])
     if p.expires_at and p.expires_at <= now():
         raise HTTPException(409, "Expired")
@@ -681,6 +802,13 @@ def activate(id: str, body: Activation, user: User, db: DB):
             confirmed_at=now(),
             plan=s["plan"],
             leverage=1,
+            replay=dict(
+                request_id=audit["request_id"],
+                data_version=audit["data_version"],
+                start=audit["start"],
+                end=audit["end"],
+                replay_version=audit.get("replay_version", 1),
+            ),
         ),
     )
     put(
@@ -692,7 +820,17 @@ def activate(id: str, body: Activation, user: User, db: DB):
         create=True,
     )
     put(db, "strategies", user, id, s)
-    record(db, user, "ACTIVE", strategy_id=id, version=s["version"], mode=p.mode)
+    record(
+        db,
+        user,
+        "ACTIVE",
+        strategy_id=id,
+        version=s["version"],
+        mode=p.mode,
+        symbol=p.symbol,
+        side=p.side,
+        action="confirm",
+    )
     return present(s, body.request_id)
 
 
@@ -700,29 +838,89 @@ def activate(id: str, body: Activation, user: User, db: DB):
     "/strategies/{id}/explain",
     responses={200: {"model": schemas["/strategies/{id}/explain"]}},
 )
-def explain(id: str, body: Revision, user: User, db: DB):
-    from .schema1 import events
-
+def explain(id: str, body: ExplainRequest, user: User, db: DB):
     s = current(db, user, id, body, lock=False)
     trail = [
-        dict(time=r.time, **r.body)
+        dict(time=r.time, cursor=r.cursor, **r.body)
         for r in db.execute(
             select(events)
             .where(
-                events.c.user_id == user, events.c.body["strategy_id"].as_string() == id
+                events.c.user_id == user,
+                events.c.body["strategy_id"].as_string() == id,
+                events.c.body["version"].as_integer() == body.version,
             )
             .order_by(events.c.cursor)
         )
     ]
-    fills = [
-        f
-        for f in rows(db, "fills", user)
-        if f["strategy_id"] == id and f["version"] == body.version
-    ]
+    t = tables["fills"]
+    fills = list(
+        db.scalars(
+            select(t.c.body)
+            .where(
+                t.c.user_id == user,
+                t.c.body["strategy_id"].as_string() == id,
+                t.c.body["version"].as_integer() == body.version,
+            )
+            .order_by(t.c.time, t.c.id)
+        )
+    )
+    # A simulated entry and exit can occur in the same Unix second.
+    sequence = {
+        e["cloid"]: e["cursor"]
+        for e in trail
+        if e.get("cloid") and e["type"] in {"FILLED", "PARTIALLY_FILLED"}
+    }
+    fills.sort(key=lambda fill: (fill["time"], sequence.get(fill.get("cloid"), 0)))
+    evidence = next(
+        (event["reason"] for event in reversed(trail) if event.get("reason")), None
+    )
+    q = (body.question or "").casefold()
+    wants_buy = bool(re.search(r"\b(?:buy|bought)\b|买", q))
+    wants_sell = bool(re.search(r"\b(?:sell|sold)\b|卖", q))
+    requested = ("buy" if wants_buy else "sell") if wants_buy != wants_sell else None
+    relevant = [f for f in fills if not requested or f["side"] == requested]
+    if relevant:
+        last = relevant[-1]
+        reason = next(
+            (
+                e["reason"]
+                for e in reversed(trail)
+                if e["type"] in {"FILLED", "PARTIALLY_FILLED"}
+                and e.get("cloid")
+                and e["cloid"] == last.get("cloid")
+                and e.get("reason")
+            ),
+            None,
+        )
+        evidence = (
+            f"Latest {last['side']} fill was {last['quantity']} {s['plan']['symbol']} at ${last['price']}, fee ${last['fee']}."
+            + (f" Recorded reason was {reason}." if reason else "")
+        )
+    elif fills:
+        evidence = f"No {requested} fill is recorded for this version."
+    elif s["status"] in {"ORDER_SUBMITTED", "RECONCILING"}:
+        evidence = (
+            "The order is awaiting exchange reconciliation. No fill has been verified."
+        )
+    elif s["status"] == "ACTIVE" and (check := s.get("last_check")):
+        evidence = f"The last check saw ${check['price']}."
+        if check.get("target"):
+            evidence += f" The entry threshold was ${check['target']}."
+    elif s["status"] == "CLOSED" and s["plan"]["mode"] == "Watch":
+        evidence = "The alert fired. Watch mode cannot submit an order."
+    if not evidence:
+        evidence = {
+            "ACTIVE": "Waiting for the worker to evaluate the entry.",
+            "PAUSED": "Paused by the user.",
+            "CANCELLED": "Cancelled before entry.",
+            "EXPIRED": "The entry deadline passed.",
+            "AWAITING_CONFIRMATION": "Waiting for version confirmation.",
+            "READY": "Review and replay this version.",
+        }.get(s["status"], "No confirmed execution reason is available.")
     return dict(
-        **body.model_dump(),
+        **body.model_dump(exclude={"question"}),
         status=s["status"],
-        reason=s["assumptions"][0],
+        reason=evidence,
         entry=s["plan"]["entry"],
         last_check=s.get("last_check"),
         events=trail,
@@ -733,14 +931,31 @@ def explain(id: str, body: Revision, user: User, db: DB):
             replay=get(db, "backtest_runs", user, f"{id}:{body.version}:30", None),
             fills=fills,
         ),
-        summary=f"{s['status']} · {len(fills)} recorded fills in {s['plan']['mode']}. "
-        + s["assumptions"][0],
+        summary=(
+            f"Version {body.version} in {s['plan']['mode']} has "
+            f"{len(fills)} recorded {'fill' if len(fills) == 1 else 'fills'}. {evidence}"
+        ),
     )
 
 
 def command(action):
     def run(id: str, body: Revision, user: User, db: DB):
         s = current(db, user, id, body)
+        if action == "resume":
+            plan = Plan(**s["plan"])
+            if plan.expires_at and plan.expires_at <= now():
+                raise HTTPException(409, "Expired")
+            if (preferences(db, user).get("cooldown_until") or 0) > now():
+                raise HTTPException(409, "Cooldown active")
+            if plan.mode == "Testnet":
+                if not s.get("validated_testnet_origin") or (
+                    plan.entry.op == "now"
+                    and now() - s["confirmation"]["confirmed_at"] > 60
+                ):
+                    raise HTTPException(409, "Create a fresh Testnet proposal")
+                readiness = venue.status(plan.side, plan.amount)
+                if not readiness["ready"]:
+                    raise HTTPException(409, dict(execution_readiness=readiness))
         transitions = {
             "pause": {"ACTIVE": "PAUSED"},
             "resume": {"PAUSED": "ACTIVE"},
@@ -751,7 +966,17 @@ def command(action):
         if not state:
             raise HTTPException(409, "Action unavailable in current state")
         s["status"] = state
-        record(db, user, state, strategy_id=id, version=body.version)
+        record(
+            db,
+            user,
+            state,
+            strategy_id=id,
+            version=body.version,
+            mode=s["plan"]["mode"],
+            symbol=s["plan"]["symbol"],
+            side=s["plan"]["side"],
+            action=action,
+        )
         return present(put(db, "strategies", user, id, s), body.request_id)
 
     return run

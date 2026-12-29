@@ -1,13 +1,36 @@
-from conftest import signup
-from inkling.history import MarketDataProvider, replay, DAY
-from inkling.market import Bar
-from inkling.rules import Plan
-from inkling import strategies
-from inkling.planner import analyze, question, suggestions
 import pytest
+from conftest import signup
+
+from inkling import strategies
+from inkling.history import DAY, MarketDataProvider, replay
+from inkling.market import Bar
+from inkling.planner import analyze, question, suggestions
+from inkling.rules import Plan
 
 
 def candles(symbol, days, end):
+    if symbol not in {"ETH", "BTC"}:
+        from datetime import UTC, datetime
+        from zoneinfo import ZoneInfo
+
+        sessions = []
+        for t in range(end - (days + 330) * DAY, end, DAY):
+            date = datetime.fromtimestamp(t, UTC)
+            if date.weekday() < 5:
+                opening = date.replace(
+                    hour=9, minute=30, tzinfo=ZoneInfo("America/New_York")
+                )
+                sessions.append(
+                    Bar(
+                        time=int(opening.timestamp()),
+                        open=100,
+                        close=100,
+                        low=94,
+                        high=101,
+                        volume=10,
+                    )
+                )
+        return sessions, "fixture"
     return [
         Bar(
             time=end - days * DAY + 900 * i,
@@ -113,8 +136,9 @@ def test_closed_gate(monkeypatch):
 
 
 def test_worker(monkeypatch):
-    from inkling import worker
     from decimal import Decimal
+
+    from inkling import worker
 
     a = signup("Alex")
     path, body = prepare(a, monkeypatch)
@@ -137,3 +161,16 @@ def test_worker(monkeypatch):
     worker.tick()
     assert a.get("/api/portfolio").json()["positions"] == []
     assert a.post(path + "/explain", json=body).json()["status"] == "CLOSED"
+    bought = a.post(path + "/explain", json=body | {"question": "为什么买入？"}).json()
+    sold = a.post(
+        path + "/explain", json=body | {"question": "Why did you sell?"}
+    ).json()
+    assert "buy fill" in bought["reason"] and "Requested close" not in bought["reason"]
+    assert "sell fill" in sold["reason"] and "Requested close" in sold["reason"]
+    receipts = [event for event in sold["events"] if event["type"] == "FILLED"]
+    assert [(e["symbol"], e["side"], e["reduce_only"]) for e in receipts] == [
+        ("ETH", "buy", False),
+        ("ETH", "sell", True),
+    ]
+    assert receipts[0]["cursor"] < receipts[1]["cursor"]
+    assert all(e["quantity"] and e["fee"] and e["fill_count"] == 1 for e in receipts)

@@ -35,7 +35,9 @@ def test_publish_remix_and_follow_counts(monkeypatch):
     replay = post["replay"]
     assert replay["initial_capital"] == "10000.00"
     assert replay["benchmark_return_pct"] == 0
-    assert replay["allocation_return_pct"] == 100 * float(replay["profit_loss"]) / 40
+    # Flat $100 market, one open lot. Calculate the loss before cent rounding.
+    cost = Decimal("0.3998") * (Decimal("0.05") + Decimal("100.05") * Decimal("0.00045"))
+    assert replay["allocation_return_pct"] == round(float(-100 * cost / 40), 8)
     assert "user_id" not in post and "original_idea" not in post
     own = creator.post(path + "/join", json=JOIN)
     stale = reader.post(path + "/join", json=JOIN | {"confirmed_version": 1})

@@ -4,13 +4,14 @@ from functools import lru_cache
 from typing import Annotated, Literal
 
 from fastapi import APIRouter, HTTPException, Query
-from pydantic import BaseModel, Field
+from pydantic import BaseModel, Field, field_validator
 
 from . import history, market
 from .rules import Condition, Plan
 
 router = APIRouter()
 Symbol = Literal["ETH", "BTC"]
+ExitMinutes = Literal[5, 60, 1440]
 
 
 class WelcomeQuery(BaseModel, extra="forbid"):
@@ -23,6 +24,16 @@ class WelcomeQuery(BaseModel, extra="forbid"):
         allow_inf_nan=False,
         description="Percentage below each UTC day's open, measured against the bar low.",
     )
+    exit_minutes: ExitMinutes = Field(
+        default=5,
+        description="Simulated holding limit in minutes. Five minutes rounds up to one 15-minute bar.",
+    )
+
+    @field_validator("exit_minutes", mode="before")
+    @classmethod
+    def parse_exit_minutes(cls, value):
+        # Query parameters arrive as strings. Preserve an integer enum in OpenAPI.
+        return int(value) if isinstance(value, str) and value.isdecimal() else value
 
 
 class WelcomePoint(BaseModel):
@@ -58,6 +69,14 @@ class WelcomeFill(BaseModel):
 class WelcomeReplay(BaseModel):
     """Only public example fields, including an allowlist per nested object."""
 
+    replay_version: int | None = None
+    closed_trade_count: int | None = None
+    fees: str | None = None
+    slippage: str | None = None
+    profit_loss_exact: str | None = None
+    benchmark_price_return_pct: float | None = None
+    allocation_return_pct: float | None = None
+
     label: str
     source: str
     data_version: str
@@ -73,7 +92,7 @@ class WelcomeReplay(BaseModel):
     amount: str
     basis: Literal["utc_open"]
     drop_pct: float
-    exit_minutes: int
+    exit_minutes: ExitMinutes
     initial_capital: str
     final_value: str
     profit_loss: str
@@ -94,7 +113,9 @@ class WelcomeReplay(BaseModel):
 
 
 @lru_cache(maxsize=16)
-def _replay(symbol: Symbol, days: int, drop_pct: float, end: int) -> WelcomeReplay:
+def _replay(
+    symbol: Symbol, days: int, drop_pct: float, end: int, exit_minutes: ExitMinutes = 5
+) -> WelcomeReplay:
     plan = Plan(
         symbol=symbol,
         mode="Simulation",
@@ -102,7 +123,7 @@ def _replay(symbol: Symbol, days: int, drop_pct: float, end: int) -> WelcomeRepl
         amount="100",
         basis="utc_open",
         entry=Condition(op="drop", value=drop_pct),
-        exit_minutes=5,
+        exit_minutes=exit_minutes,
     )
     try:
         result = history.replay(plan, days=days, end=end)
@@ -137,4 +158,4 @@ def welcome_replay(query: Annotated[WelcomeQuery, Query()]) -> WelcomeReplay:
     The end timestamp is exclusive. Timestamps are Unix seconds in UTC.
     """
     end = market.now() // history.DAY * history.DAY
-    return _replay(query.symbol, query.days, query.drop_pct, end)
+    return _replay(query.symbol, query.days, query.drop_pct, end, query.exit_minutes)

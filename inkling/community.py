@@ -60,6 +60,18 @@ def summary(result, amount):
         "initial_capital",
         "benchmark_return_pct",
     )
+    if result.get("allocation_return_pct") is not None:
+        return {
+            key: result.get(key)
+            for key in (
+                *fields,
+                "allocation_return_pct",
+                "replay_version",
+                "fees",
+                "slippage",
+                "closed_trade_count",
+            )
+        }
     return {key: result.get(key) for key in fields} | {
         "allocation_return_pct": (
             round(float(100 * D(result["profit_loss"]) / D(amount)), 6)

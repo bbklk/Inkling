@@ -200,7 +200,7 @@ def history(user: User, db: DB, after: int = 0):
 def portfolio(user: User, db: DB):
     return dict(
         accounts=rows(db, "portfolios", user),
-        positions=[p for p in rows(db, "positions", user) if p["open"]],
+        positions=[p for p in rows(db, "positions", user, limit=None) if p["open"]],
         fills=rows(db, "fills", user),
         orders=rows(db, "orders", user),
     )
