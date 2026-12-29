@@ -1,0 +1,416 @@
+from decimal import Decimal as D
+import re
+from fastapi import APIRouter, HTTPException
+from pydantic import BaseModel, Field, ValidationError
+from sqlalchemy import select
+from . import venue
+from .auth import DB, User
+from .db import get, put, record, rows, uid
+from .schema1 import users
+from .history import replay, MarketDataProvider, DAY, CRYPTO
+from .market import now, info
+from .planner import analyze, question, suggestions, SKILLS
+from .rules import Plan, Spec
+
+router = APIRouter(prefix="/api")
+
+
+class RequestId(BaseModel):
+    request_id: str = Field(min_length=1, max_length=100)
+
+
+class Input(RequestId):
+    text: str = Field(min_length=1, max_length=1500)
+
+
+class Answer(RequestId):
+    field: str
+    answer: str = Field(min_length=1, max_length=200)
+
+
+class Revision(RequestId):
+    strategy_id: str
+    version: int = Field(ge=1)
+
+
+class Edit(Revision):
+    patch: dict = Field(default_factory=dict)
+    instruction: str = ""
+    restore_version: int | None = None
+
+
+class Replay(Revision):
+    days: int = Field(default=30, ge=7, le=365)
+
+
+class Activation(Revision):
+    confirmed_version: int
+    idempotency_key: str = Field(min_length=8, max_length=120)
+
+
+BUSY = {
+    "ACTIVE",
+    "PAUSED",
+    "TRIGGERED",
+    "ORDER_SUBMITTED",
+    "RECONCILING",
+    "FILLED",
+    "PARTIALLY_FILLED",
+    "MONITORING",
+    "CLOSING",
+}
+
+
+def lock_user(db, user):
+    db.scalar(select(users.c.id).where(users.c.id == user).with_for_update())
+
+
+def current(db, user, id, body):
+    s = get(db, "strategies", user, id, lock=True)
+    if id != body.strategy_id or s["version"] != body.version:
+        raise HTTPException(409, "Reload the latest version")
+    return s
+
+
+@router.post("/ideas")
+def ideas(body: Input, user: User, db: DB):
+    profile = get(db, "investor_profiles", user, "profile", {})
+    u = analyze(body.text, profile)
+    idea = dict(
+        idea_id=uid(),
+        request_id=body.request_id,
+        text=body.text,
+        created_at=now(),
+        intent=u["intent"],
+        understood=u,
+        answers={},
+        question=question(u, {}),
+    )
+    if u["symbol"] in CRYPTO:
+        try:
+            idea["quote"] = info("allMids")[u["symbol"]]
+        except Exception:
+            idea["quote"] = None
+    return put(db, "ideas", user, idea["idea_id"], idea, create=True)
+
+
+@router.post("/ideas/{id}/answers")
+def answer(id: str, body: Answer, user: User, db: DB):
+    idea = get(db, "ideas", user, id, lock=True)
+    if body.field not in (
+        "focus",
+        "basis",
+        "mode",
+        "amount",
+        "side",
+        "symbol",
+        "exit",
+        "risk",
+        "frequency",
+        "horizon",
+        "entry",
+        "timing",
+    ):
+        raise HTTPException(422, "Unknown field")
+    idea["answers"][body.field] = body.answer
+    idea.update(
+        question=question(idea["understood"], idea["answers"]),
+        request_id=body.request_id,
+    )
+    put(db, "clarifications", user, id + ":" + body.field, body.model_dump())
+    return put(db, "ideas", user, id, idea)
+
+
+def options(idea):
+    try:
+        return suggestions(idea)
+    except (ValidationError, ValueError):
+        raise HTTPException(
+            422, "Check the symbol, amount, conditions and venue"
+        ) from None
+
+
+@router.post("/ideas/{id}/research")
+def research(id: str, body: RequestId, user: User, db: DB):
+    idea = get(db, "ideas", user, id)
+    try:
+        listed = {
+            a["name"] for a in info("meta")["universe"] if not a.get("isDelisted")
+        }
+    except Exception:
+        listed = None
+    assets = []
+    for option in options(idea):
+        symbol = option["plan"]["symbol"]
+        try:
+            data, source = MarketDataProvider.history(symbol, 30, now() // DAY * DAY)
+            coverage = [data[0].time, data[-1].time]
+        except (HTTPException, IndexError):
+            source = None
+            coverage = None
+        assets.append(
+            dict(
+                **option,
+                market_listed=symbol in listed if listed is not None else None,
+                testnet_enabled=symbol == "ETH" and bool(listed and symbol in listed),
+                coverage=coverage,
+                source=source,
+            )
+        )
+    return put(
+        db,
+        "research_results",
+        user,
+        id,
+        dict(
+            request_id=body.request_id,
+            assets=assets,
+            news=[],
+            holdings=[p for p in rows(db, "positions", user) if p["open"]],
+        ),
+    )
+
+
+def save(db, user, text, title, why, plan, id=None, version=1, idea=None):
+    id = id or uid()
+    if plan.basis == "instruction" and plan.reference is None:
+        if (
+            not idea
+            or not idea.get("quote")
+            or idea["understood"]["symbol"] != plan.symbol
+        ):
+            raise HTTPException(422, "Missing instruction snapshot. Submit a new idea.")
+        plan.reference = idea["quote"]
+        plan.reference_time = idea["created_at"]
+    spec = Spec(
+        strategy_id=id,
+        user_id=user,
+        version=version,
+        original_idea=text,
+        thesis=title,
+        plan=plan,
+        assumptions=[
+            why,
+            "One activation. Review all defaults and the timed exit.",
+            "Only testnet ETH can send orders.",
+        ],
+        data_sources=[
+            "Hyperliquid Testnet" if plan.symbol in CRYPTO else "Daily OHLCV"
+        ],
+        created_at=now(),
+    ).model_dump()
+    put(db, "strategy_versions", user, f"{id}:{version}", spec, create=True)
+    s = put(db, "strategies", user, id, dict(**spec, status="READY"))
+    record(db, user, "READY", strategy_id=id, version=version)
+    return s
+
+
+def present(s, request_id):
+    p = s["plan"]
+    check = venue.status(p["side"], p["amount"]) if p["mode"] == "Testnet" else None
+    return dict(**s, request_id=request_id, execution_readiness=check)
+
+
+@router.post("/ideas/{id}/strategies")
+def generate(id: str, body: RequestId, user: User, db: DB):
+    idea = get(db, "ideas", user, id)
+    result = [
+        present(
+            save(
+                db,
+                user,
+                idea["text"],
+                o["title"],
+                o["rationale"],
+                Plan(**o["plan"]),
+                idea=idea,
+            ),
+            body.request_id,
+        )
+        for o in options(idea)
+    ]
+    return dict(request_id=body.request_id, strategies=result)
+
+
+@router.get("/strategies/{id}")
+def details(id: str, user: User, db: DB):
+    s = get(db, "strategies", user, id)
+    return dict(
+        strategy=present(s, uid()),
+        versions=[
+            get(db, "strategy_versions", user, f"{id}:{v}")
+            for v in range(1, s["version"] + 1)
+        ],
+        backtest=get(db, "backtest_runs", user, f"{id}:{s['version']}:30", None),
+    )
+
+
+@router.post("/strategies/{id}/versions")
+def edit(id: str, body: Edit, user: User, db: DB):
+    s = current(db, user, id, body)
+    if s["status"] in BUSY:
+        raise HTTPException(
+            409, "Pause and close or cancel before replacing a running version"
+        )
+    orig = s["plan"]
+    p = orig.copy()
+    if body.restore_version:
+        p = get(db, "strategy_versions", user, f"{id}:{body.restore_version}")["plan"]
+    t = body.instruction.lower()
+    if re.search("safer|安全|稳健", t):
+        p.update(amount=str(max(15, int(D(p["amount"]) / 2))), stop_pct=3)
+    if re.search("double|加倍", t):
+        p["amount"] = str(2 * D(p["amount"]))
+    if re.search("opposite|反向", t):
+        p["side"] = "sell" if p["side"] == "buy" else "buy"
+    if re.search("stop|止损", t):
+        p["stop_pct"] = 3
+    if re.search("friday|周五", t):
+        p["entry"] = dict(op="all", children=[p["entry"], dict(op="friday")])
+    if {"reference", "reference_time"} & body.patch.keys():
+        raise HTTPException(422, "Snapshot is immutable")
+    p.update(body.patch)
+    if p.get("symbol") != orig["symbol"] and p["basis"] == "instruction":
+        raise HTTPException(422, "New instruction required")
+    try:
+        plan = Plan.model_validate(p)
+    except ValidationError:
+        raise HTTPException(422, "Invalid plan or venue limits") from None
+    updated = save(
+        db,
+        user,
+        s["original_idea"],
+        s["thesis"],
+        s["assumptions"][0],
+        plan,
+        id,
+        s["version"] + 1,
+    )
+    return dict(
+        **present(updated, body.request_id),
+        diff={k: [orig[k], v] for k, v in updated["plan"].items() if orig[k] != v},
+    )
+
+
+@router.post("/strategies/{id}/backtest")
+def backtest(id: str, body: Replay, user: User, db: DB):
+    s = current(db, user, id, body)
+    key = f"{id}:{body.version}:{body.days}"
+    result = replay(Plan(**s["plan"]), body.days)
+    put(db, "backtest_runs", user, key, result)
+    if body.days == 30 and s["status"] == "READY":
+        s["status"] = "AWAITING_CONFIRMATION"
+        put(db, "strategies", user, id, s)
+    return dict(
+        **result,
+        **body.model_dump(),
+        execution_readiness=present(s, body.request_id)["execution_readiness"],
+    )
+
+
+@router.post("/strategies/{id}/activate")
+def activate(id: str, body: Activation, user: User, db: DB):
+    lock_user(db, user)
+    s = current(db, user, id, body)
+    prior = get(db, "agent_messages", user, "confirm:" + body.idempotency_key, None)
+    if prior:
+        if prior["strategy_id"] != id or prior["version"] != body.confirmed_version:
+            raise HTTPException(409, "Key already used")
+        return present(s, body.request_id)
+    if s["status"] != "AWAITING_CONFIRMATION" or body.confirmed_version != body.version:
+        raise HTTPException(409, "Replay and confirm this version")
+    p = Plan(**s["plan"])
+    if p.expires_at and p.expires_at <= now():
+        raise HTTPException(409, "Expired")
+    if (
+        get(db, "investor_profiles", user, "profile", {}).get("cooldown_until") or 0
+    ) > now():
+        raise HTTPException(409, "Cooldown active")
+    if p.mode == "Testnet":
+        check = venue.status(p.side, p.amount)
+        if not check["ready"]:
+            raise HTTPException(409, dict(execution_readiness=check))
+        if any(
+            x["status"] in BUSY and x["plan"]["mode"] == "Testnet"
+            for x in rows(db, "strategies", user, limit=None)
+        ):
+            raise HTTPException(409, "Testnet strategy already active")
+    s.update(
+        status="ACTIVE",
+        confirmation=dict(
+            **body.model_dump(),
+            user_id=user,
+            confirmed_at=now(),
+            plan=s["plan"],
+            leverage=1,
+        ),
+    )
+    put(
+        db,
+        "agent_messages",
+        user,
+        "confirm:" + body.idempotency_key,
+        s["confirmation"],
+        create=True,
+    )
+    put(db, "strategies", user, id, s)
+    record(db, user, "ACTIVE", strategy_id=id, version=s["version"], mode=p.mode)
+    return present(s, body.request_id)
+
+
+@router.post("/strategies/{id}/explain")
+def explain(id: str, body: Revision, user: User, db: DB):
+    from .schema1 import events
+
+    s = current(db, user, id, body)
+    trail = [
+        dict(time=r.time, **r.body)
+        for r in db.execute(
+            select(events)
+            .where(
+                events.c.user_id == user, events.c.body["strategy_id"].as_string() == id
+            )
+            .order_by(events.c.cursor)
+        )
+    ]
+    fills = [
+        f
+        for f in rows(db, "fills", user)
+        if f["strategy_id"] == id and f["version"] == body.version
+    ]
+    return dict(
+        **body.model_dump(),
+        status=s["status"],
+        reason=s["assumptions"][0],
+        entry=s["plan"]["entry"],
+        last_check=s.get("last_check"),
+        events=trail,
+        fills=fills,
+        summary=f"{s['status']} · {len(fills)} recorded fills in {s['plan']['mode']}. "
+        + s["assumptions"][0],
+    )
+
+
+def command(action):
+    def run(id: str, body: Revision, user: User, db: DB):
+        s = current(db, user, id, body)
+        transitions = {
+            "pause": {"ACTIVE": "PAUSED"},
+            "resume": {"PAUSED": "ACTIVE"},
+            "cancel": {"ACTIVE": "CANCELLED", "PAUSED": "CANCELLED"},
+            "close": {"MONITORING": "CLOSING", "PARTIALLY_FILLED": "CLOSING"},
+        }
+        state = transitions[action].get(s["status"])
+        if not state:
+            raise HTTPException(409, "Action unavailable in current state")
+        s["status"] = state
+        record(db, user, state, strategy_id=id, version=body.version)
+        return present(put(db, "strategies", user, id, s), body.request_id)
+
+    return run
+
+
+for action in ("pause", "resume", "cancel", "close"):
+    router.add_api_route(
+        "/strategies/{id}/" + action, command(action), methods=["POST"], name=action
+    )

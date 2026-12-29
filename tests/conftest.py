@@ -3,7 +3,7 @@ import tempfile
 import pytest
 from fastapi.testclient import TestClient
 
-tmp = tempfile.TemporaryDirectory()
+tmp = tempfile.TemporaryDirectory(dir="/dev/shm" if os.path.isdir("/dev/shm") else None)
 os.environ["DATABASE_URL"] = "sqlite:///" + tmp.name + "/test.db"
 for name in [
     "PUBLIC_ORIGIN",

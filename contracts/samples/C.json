@@ -1,11 +1,134 @@
 {
   "request": {
-    "text": "I\u2019m nervous about the market this month.",
+    "text": "I’m nervous about the market this month.",
     "request_id": "example-2"
   },
-  "intent": "Emotional",
-  "options": [
-    "My portfolio",
-    "Hypothetical portfolio"
+  "response": {
+    "text": "I’m nervous about the market this month.",
+    "request_id": "example-2",
+    "understood": {
+      "intent": "Emotional",
+      "symbol": null,
+      "amount": null,
+      "drop_pct": null,
+      "side": null,
+      "today": false,
+      "source": "Rules",
+      "thesis": "I’m nervous about the market this month."
+    },
+    "answers": {},
+    "intent": "Emotional",
+    "question": {
+      "field": "focus",
+      "question": "Which holdings should we assess?",
+      "options": [
+        "My portfolio",
+        "Hypothetical portfolio"
+      ]
+    },
+    "created_at": 1798502400,
+    "idea_id": "example"
+  },
+  "proposals": [
+    {
+      "title": "Keep exposure",
+      "rationale": "Illustrative broad market exposure.",
+      "plan": {
+        "symbol": "SPY",
+        "side": "buy",
+        "amount": "100",
+        "mode": "Simulation",
+        "entry": {
+          "op": "now",
+          "value": 0,
+          "period": 14,
+          "children": []
+        },
+        "basis": "utc_open",
+        "reference": null,
+        "reference_time": null,
+        "expires_at": null,
+        "exit_minutes": 43200,
+        "stop_pct": null,
+        "take_pct": null,
+        "installments": 1,
+        "interval_days": 7
+      }
+    },
+    {
+      "title": "Hold half in cash",
+      "rationale": "Illustrative smaller position limits loss and upside.",
+      "plan": {
+        "symbol": "SPY",
+        "side": "buy",
+        "amount": "50",
+        "mode": "Simulation",
+        "entry": {
+          "op": "now",
+          "value": 0,
+          "period": 14,
+          "children": []
+        },
+        "basis": "utc_open",
+        "reference": null,
+        "reference_time": null,
+        "expires_at": null,
+        "exit_minutes": 43200,
+        "stop_pct": null,
+        "take_pct": null,
+        "installments": 1,
+        "interval_days": 7
+      }
+    },
+    {
+      "title": "Protect the downside",
+      "rationale": "Stops can gap through the threshold.",
+      "plan": {
+        "symbol": "SPY",
+        "side": "buy",
+        "amount": "100",
+        "mode": "Simulation",
+        "entry": {
+          "op": "now",
+          "value": 0,
+          "period": 14,
+          "children": []
+        },
+        "basis": "utc_open",
+        "reference": null,
+        "reference_time": null,
+        "expires_at": null,
+        "exit_minutes": 43200,
+        "stop_pct": 3.0,
+        "take_pct": null,
+        "installments": 1,
+        "interval_days": 7
+      }
+    },
+    {
+      "title": "Watch for weakness",
+      "rationale": "Alert on a 3% intraday drop.",
+      "plan": {
+        "symbol": "SPY",
+        "side": "buy",
+        "amount": "100",
+        "mode": "Watch",
+        "entry": {
+          "op": "drop",
+          "value": 3.0,
+          "period": 14,
+          "children": []
+        },
+        "basis": "utc_open",
+        "reference": null,
+        "reference_time": null,
+        "expires_at": null,
+        "exit_minutes": 43200,
+        "stop_pct": null,
+        "take_pct": null,
+        "installments": 1,
+        "interval_days": 7
+      }
+    }
   ]
 }

@@ -3,9 +3,57 @@
     "text": "If ETH drops 3% today, buy $100 of it.",
     "request_id": "example-3"
   },
-  "intent": "Conditional Order",
-  "options": [
-    "UTC open",
-    "Instruction price"
+  "response": {
+    "text": "If ETH drops 3% today, buy $100 of it.",
+    "request_id": "example-3",
+    "understood": {
+      "intent": "Conditional Order",
+      "symbol": "ETH",
+      "amount": "100",
+      "drop_pct": 3.0,
+      "side": "buy",
+      "today": true,
+      "source": "Rules",
+      "thesis": "If ETH drops 3% today, buy $100 of it."
+    },
+    "answers": {},
+    "intent": "Conditional Order",
+    "question": {
+      "field": "basis",
+      "question": "Measure the drop from which price?",
+      "options": [
+        "UTC open",
+        "Instruction price"
+      ]
+    },
+    "created_at": 1798502400,
+    "idea_id": "example"
+  },
+  "proposals": [
+    {
+      "title": "ETH buy",
+      "rationale": "Proposed interpretation. Verify amount, entry and exit.",
+      "plan": {
+        "symbol": "ETH",
+        "side": "buy",
+        "amount": "100",
+        "mode": "Simulation",
+        "entry": {
+          "op": "drop",
+          "value": 3.0,
+          "period": 14,
+          "children": []
+        },
+        "basis": "utc_open",
+        "reference": null,
+        "reference_time": null,
+        "expires_at": 1798588800,
+        "exit_minutes": 43200,
+        "stop_pct": null,
+        "take_pct": null,
+        "installments": 1,
+        "interval_days": 7
+      }
+    }
   ]
 }

@@ -3,11 +3,134 @@
     "text": "Biotech is going to be massive.",
     "request_id": "example-1"
   },
-  "intent": "Sector Thesis",
-  "options": [
-    "Broad ETF",
-    "Focused growth",
-    "Momentum",
-    "Gradual entry"
+  "response": {
+    "text": "Biotech is going to be massive.",
+    "request_id": "example-1",
+    "understood": {
+      "intent": "Sector Thesis",
+      "symbol": null,
+      "amount": null,
+      "drop_pct": null,
+      "side": null,
+      "today": false,
+      "source": "Rules",
+      "thesis": "Biotech is going to be massive."
+    },
+    "answers": {},
+    "intent": "Sector Thesis",
+    "question": {
+      "field": "focus",
+      "question": "How would you like exposure?",
+      "options": [
+        "Broad ETF",
+        "Focused growth",
+        "Momentum",
+        "Gradual entry"
+      ]
+    },
+    "created_at": 1798502400,
+    "idea_id": "example"
+  },
+  "proposals": [
+    {
+      "title": "Broad ETF",
+      "rationale": "Diversified biotechnology exposure with sector risk.",
+      "plan": {
+        "symbol": "XBI",
+        "side": "buy",
+        "amount": "100",
+        "mode": "Simulation",
+        "entry": {
+          "op": "now",
+          "value": 0,
+          "period": 14,
+          "children": []
+        },
+        "basis": "utc_open",
+        "reference": null,
+        "reference_time": null,
+        "expires_at": null,
+        "exit_minutes": 43200,
+        "stop_pct": null,
+        "take_pct": null,
+        "installments": 1,
+        "interval_days": 7
+      }
+    },
+    {
+      "title": "Focused growth",
+      "rationale": "Single-company exposure carries clinical trial risk.",
+      "plan": {
+        "symbol": "VRTX",
+        "side": "buy",
+        "amount": "100",
+        "mode": "Simulation",
+        "entry": {
+          "op": "now",
+          "value": 0,
+          "period": 14,
+          "children": []
+        },
+        "basis": "utc_open",
+        "reference": null,
+        "reference_time": null,
+        "expires_at": null,
+        "exit_minutes": 43200,
+        "stop_pct": null,
+        "take_pct": null,
+        "installments": 1,
+        "interval_days": 7
+      }
+    },
+    {
+      "title": "Momentum",
+      "rationale": "Wait for a close above 20 prior highs. Breakouts can fail.",
+      "plan": {
+        "symbol": "IBB",
+        "side": "buy",
+        "amount": "100",
+        "mode": "Simulation",
+        "entry": {
+          "op": "breakout",
+          "value": 0,
+          "period": 20,
+          "children": []
+        },
+        "basis": "utc_open",
+        "reference": null,
+        "reference_time": null,
+        "expires_at": null,
+        "exit_minutes": 43200,
+        "stop_pct": null,
+        "take_pct": null,
+        "installments": 1,
+        "interval_days": 7
+      }
+    },
+    {
+      "title": "Gradual entry",
+      "rationale": "Split the allocation across four weekly entries.",
+      "plan": {
+        "symbol": "XBI",
+        "side": "buy",
+        "amount": "100",
+        "mode": "Simulation",
+        "entry": {
+          "op": "now",
+          "value": 0,
+          "period": 14,
+          "children": []
+        },
+        "basis": "utc_open",
+        "reference": null,
+        "reference_time": null,
+        "expires_at": null,
+        "exit_minutes": 43200,
+        "stop_pct": null,
+        "take_pct": null,
+        "installments": 4,
+        "interval_days": 7
+      }
+    }
   ]
 }

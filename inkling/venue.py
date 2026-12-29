@@ -1,0 +1,203 @@
+"""Only the demo worker has credentials. No alternative trading host."""
+
+from decimal import Decimal as D, ROUND_DOWN
+import json
+import os
+import redis
+from .market import TESTNET, now, info
+
+
+def readiness(code="CONFIG_PENDING", leverage=None):
+    return dict(
+        ready=code == "READY", reason_code=code, leverage=leverage, checked_at=now()
+    )
+
+
+def cache():
+    return redis.Redis.from_url(
+        os.environ["REDIS_URL"], socket_timeout=2, socket_connect_timeout=2
+    )
+
+
+def status(side, amount):
+    if not os.getenv("REDIS_URL"):
+        return readiness()
+    try:
+        raw = cache().get("inkling:venue")
+        if not raw:
+            return readiness()
+        data = json.loads(raw)
+        check = data["check"]
+        if check["ready"] and D(data[side]) < D(amount) * 2:
+            return readiness("INSUFFICIENT_MARGIN", check["leverage"])
+        return check
+    except redis.RedisError:
+        return readiness("VENUE_UNAVAILABLE")
+
+
+def check_account():
+    if os.getenv("INKLING_SIGNER") != "demo":
+        return readiness(), None, {}
+    from eth_account import Account
+
+    master = os.getenv("HL_ACCOUNT_ADDRESS", "").lower()
+    agent = os.getenv("HL_API_WALLET_ADDRESS", "").lower()
+    key = os.getenv("HL_API_PRIVATE_KEY")
+    if not (master and agent and key):
+        return readiness(), None, {}
+    try:
+        wallet = Account.from_key(key)
+    except ValueError:
+        return readiness("AUTH_INVALID"), None, {}
+    if wallet.address.lower() != agent or master == agent:
+        return readiness("AUTH_INVALID"), None, {}
+    role = info("userRole", user=agent)
+    agents = info("extraAgents", user=master)
+    if (
+        role.get("role") != "agent"
+        or role["data"]["user"].lower() != master
+        or not any(
+            a["address"].lower() == agent and a["validUntil"] > now() * 1000
+            for a in agents
+        )
+    ):
+        return readiness("AUTH_INVALID"), None, {}
+    unified = info("userAbstraction", user=master)
+    if unified != "unifiedAccount":
+        return readiness("CONFIG_PENDING"), None, {}
+    spot = info("spotClearinghouseState", user=master)
+    usdc = next(b for b in spot["balances"] if b["coin"] == "USDC")
+    free = min(
+        D(usdc["total"]) - D(usdc["hold"]),
+        D(dict(spot["tokenToAvailableAfterMaintenance"])[usdc["token"]]),
+    )
+    active = info("activeAssetData", user=master, coin="ETH")
+    leverage = int(active["leverage"]["value"])
+    meta = next(x for x in info("meta")["universe"] if x["name"] == "ETH")
+    pos = info("clearinghouseState", user=master)["assetPositions"]
+    orders = info("openOrders", user=master)
+    details = dict(
+        buy=str(min(free, D(active["availableToTrade"][0]))),
+        sell=str(min(free, D(active["availableToTrade"][1]))),
+        size=meta["szDecimals"],
+        positions=[x["position"] for x in pos if D(x["position"]["szi"])],
+        orders=orders,
+    )
+    if leverage != 1:
+        code = "LEVERAGE_PENDING"
+    elif orders or details["positions"]:
+        code = "CONFIG_PENDING"
+    elif free < 30:
+        code = "INSUFFICIENT_MARGIN"
+    else:
+        code = "READY"
+    return readiness(code, leverage), wallet, details
+
+
+def pulse():
+    try:
+        check, _, details = check_account()
+    except Exception:
+        check, details = readiness("VENUE_UNAVAILABLE"), {}
+    if os.getenv("REDIS_URL"):
+        cache().setex(
+            "inkling:venue",
+            45,
+            json.dumps(
+                dict(
+                    check=check,
+                    buy=details.get("buy", "0"),
+                    sell=details.get("sell", "0"),
+                )
+            ),
+        )
+    return check
+
+
+def send(order):
+    from hyperliquid.exchange import Exchange
+    from hyperliquid.utils.types import Cloid
+
+    check, wallet, d = check_account()
+    closing = order["reduce_only"]
+    if wallet is None or not d:
+        return "REJECTED"
+    buy = order["side"] == "buy"
+    master = os.environ["HL_ACCOUNT_ADDRESS"]
+    if closing:
+        pos = next((D(x["szi"]) for x in d["positions"] if x["coin"] == "ETH"), D(0))
+        qty = D(order["quantity"])
+        if (pos < 0) != buy or abs(pos) != qty or d["orders"]:
+            return "RECONCILING"
+    else:
+        amount = D(order["amount"])
+        if (
+            not check["ready"]
+            or not 15 <= amount <= 100
+            or amount * 2 > D(d[order["side"]])
+        ):
+            return "REJECTED"
+    exchange = Exchange(wallet, TESTNET, account_address=master, timeout=8)
+    mid = D(info("allMids")["ETH"])
+    limit = round(
+        float(f"{mid * (D('1.005') if buy else D('0.995')):.5g}"), 6 - d["size"]
+    )
+    if not closing:
+        qty = (amount / max(D(str(limit)), mid * D("1.005"))).quantize(
+            D(1).scaleb(-d["size"]), rounding=ROUND_DOWN
+        )
+    if not closing and (
+        os.getenv("PAUSE_NEW") == "1" or (order["expiry"] and now() >= order["expiry"])
+    ):
+        return "REJECTED"
+    reply = exchange.order(
+        "ETH",
+        buy,
+        float(qty),
+        limit,
+        {"limit": {"tif": "Ioc"}},
+        reduce_only=closing,
+        cloid=Cloid.from_str(order["cloid"]),
+    )
+    if reply["status"] == "ok" and "error" in reply["response"]["data"]["statuses"][0]:
+        return "REJECTED"
+    return "RECONCILING"
+
+
+def reconcile(order):
+    master = os.environ["HL_ACCOUNT_ADDRESS"]
+    reply = info("orderStatus", user=master, oid=order["cloid"])
+    if reply["status"] != "order":
+        return "RECONCILING", []
+    state = reply["order"]
+    raw = state["order"]
+    if raw.get("coin") != "ETH" or raw.get("cloid") != order["cloid"]:
+        return "RECONCILING", []
+    fills = [
+        f
+        for f in info("userFills", user=master)
+        if f["oid"] == raw["oid"] and f["coin"] == "ETH"
+    ]
+    if state["status"] == "open":
+        return "RECONCILING", []
+    if not fills:
+        return (
+            "REJECTED"
+            if state["status"]
+            in ("rejected", "canceled", "iocCancel", "marginCanceled")
+            else "RECONCILING"
+        ), []
+    size = sum(D(f["sz"]) for f in fills)
+    if size != D(raw["origSz"]) - D(raw["sz"]):
+        return "RECONCILING", []
+    return ("FILLED" if size == D(raw["origSz"]) else "PARTIALLY_FILLED"), [
+        dict(
+            oid=str(f["oid"]),
+            trade_id=str(f["tid"]),
+            time=f["time"] // 1000,
+            quantity=f["sz"],
+            price=f["px"],
+            fee=f["fee"],
+        )
+        for f in fills
+    ]

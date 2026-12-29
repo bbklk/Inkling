@@ -1,0 +1,261 @@
+"""Completed UTC days, prior bars for warmup, next-open execution."""
+
+from datetime import datetime, UTC
+from functools import lru_cache
+from pathlib import Path
+from zoneinfo import ZoneInfo
+from decimal import Decimal, ROUND_DOWN
+import hashlib
+import os
+import numpy as np
+import polars as pl
+import httpx
+from fastapi import HTTPException
+from .market import Bar, candles, now
+from .rules import Plan, matches, enough
+
+DAY = 86400
+CRYPTO = {"ETH", "BTC"}
+
+
+def money(value):
+    return f"{value:.2f}"
+
+
+def day(t):
+    return datetime.fromtimestamp(t, UTC).date().isoformat()
+
+
+def local_daily(symbol, start, end):
+    root = Path(os.environ["QLIB_ROOT"])
+    calendar = (root / "calendars/day.txt").read_text().splitlines()
+    series = {}
+    for field in ["open", "high", "low", "close", "volume"]:
+        raw = np.fromfile(
+            root / f"features/{symbol.lower()}/{field}.day.bin", dtype="<f4"
+        )
+        series[field] = {i: float(v) for i, v in enumerate(raw[1:], int(raw[0]))}
+    result = []
+    for i, date in enumerate(calendar):
+        if date < day(start) or date >= day(end):
+            continue
+        stamp = int(
+            datetime.fromisoformat(date + "T09:30:00")
+            .replace(tzinfo=ZoneInfo("America/New_York"))
+            .timestamp()
+        )
+        data = {k: v.get(i, float("nan")) for k, v in series.items()}
+        if all(np.isfinite(x) for x in data.values()):
+            result.append(Bar(time=stamp, **data))
+    return result
+
+
+def public_daily(symbol, start, end):
+    r = httpx.get(
+        f"https://query1.finance.yahoo.com/v8/finance/chart/{symbol}",
+        params={"period1": start, "period2": end, "interval": "1d"},
+        headers={"User-Agent": "Mozilla/5.0"},
+        timeout=8,
+    )
+    r.raise_for_status()
+    data = r.json()["chart"]["result"][0]
+    fields = data["indicators"]["quote"][0]
+    return [
+        Bar(time=ts, **{k: v[i] for k, v in fields.items()})
+        for i, ts in enumerate(data["timestamp"])
+        if start <= ts < end and all(v[i] is not None for v in fields.values())
+    ]
+
+
+class MarketDataProvider:
+    @staticmethod
+    @lru_cache(maxsize=32)
+    def history(symbol, days, end):
+        start = end - days * DAY
+        try:
+            if symbol in CRYPTO:
+                if days > 45:
+                    raise HTTPException(
+                        422, "15m feed has limited retention. Select 7 or 30 days."
+                    )
+                data = candles(symbol, start - 210 * 900, end)
+                if [b.time for b in data if b.time >= start] != list(
+                    range(start, end, 900)
+                ):
+                    raise HTTPException(503, "Incomplete 15m series. Retry later.")
+                return data, "Hyperliquid Testnet"
+            if os.getenv("QLIB_ROOT"):
+                try:
+                    data = local_daily(symbol, start - 330 * DAY, end)
+                    if data and data[-1].time >= end - 5 * DAY:
+                        return data, "Local daily OHLCV"
+                except (IndexError, ValueError, OSError):
+                    pass
+            return public_daily(symbol, start - 330 * DAY, end), "Yahoo Finance daily"
+        except (httpx.HTTPError, KeyError, ValueError, TypeError, IndexError):
+            raise HTTPException(503, "Market data temporarily unavailable") from None
+
+
+def replay(plan: Plan, days=30, end=None, series=None):
+    end = end or now() // DAY * DAY
+    start = end - days * DAY
+    bars, source = series or MarketDataProvider.history(plan.symbol, days, end)
+    start_i = next((i for i, b in enumerate(bars) if b.time >= start), len(bars))
+    sample = bars[start_i:]
+    if len(sample) < 2 or not enough(plan.entry, start_i):
+        raise HTTPException(422, "Missing history or indicator warmup")
+    crypto = plan.symbol in CRYPTO
+    fee = 0.00045 if crypto else 0.0001
+    slip = 0.0005
+    unit = Decimal(
+        "0.0001" if plan.symbol == "ETH" else "0.00001" if crypto else "0.000001"
+    )
+    sign = 1 if plan.side == "buy" else -1
+    initial = cash = 10000.0
+    notional = float(plan.amount)
+    first = sample[0].open
+    trades = []
+    curve = []
+    days_hit = set()
+    day_index = {}
+    held = 0
+    costs = 0.0
+    pending = None
+    exit_signal = None
+    lots = []
+    entered = 0
+    next_entry = start
+
+    def trade(b, enter, signal, why, price):
+        nonlocal cash, costs
+        direction = sign if enter else -sign
+        execution = price * (1 + direction * slip)
+        if enter:
+            qty = float(
+                Decimal(str(notional / plan.installments / execution)).quantize(
+                    unit, rounding=ROUND_DOWN
+                )
+            )
+            lots.append((b.time, qty, execution))
+        else:
+            qty = sum(q for _, q, _ in lots)
+        charge = execution * qty * fee
+        costs += charge + qty * abs(price - execution)
+        cash -= direction * qty * execution + charge
+        trades.append(
+            dict(
+                time=b.time,
+                signal_time=signal,
+                side="buy" if direction > 0 else "sell",
+                price=str(round(execution, 8)),
+                quantity=str(qty),
+                fee=str(round(charge, 8)),
+                reason=why,
+            )
+        )
+        if not enter:
+            lots.clear()
+
+    for i, b in enumerate(sample, start_i):
+        d = day(b.time)
+        if d not in day_index:
+            day_index[d] = i - start_i
+            opening = b.open
+        if exit_signal:
+            trade(b, False, *exit_signal, b.open)
+            exit_signal = None
+            pending = None
+            entered = plan.installments
+        if (
+            pending is not None
+            and entered < plan.installments
+            and (not plan.expires_at or day(pending) == d)
+        ):
+            trade(b, True, pending, "Next open after " + plan.entry.op, b.open)
+            entered += 1
+            next_entry = b.time + plan.interval_days * DAY
+        pending = None
+        if lots:
+            held += 1
+            avg = sum(q * p for _, q, p in lots) / max(
+                1e-12, sum(q for _, q, _ in lots)
+            )
+            move = sign * (b.close / avg - 1) * 100
+            if plan.stop_pct and move <= -plan.stop_pct:
+                exit_signal = (b.time, "Stop loss")
+            elif plan.take_pct and move >= plan.take_pct:
+                exit_signal = (b.time, "Take profit")
+            elif (
+                b.time + (900 if crypto else 86400)
+                >= lots[0][0] + 60 * plan.exit_minutes
+            ):
+                exit_signal = (b.time, "Holding limit")
+        base = opening if plan.basis == "utc_open" else first
+        if matches(plan.entry, bars, i, base):
+            days_hit.add(d)
+            if b.time >= next_entry and (not plan.expires_at or d == day(start)):
+                pending = b.time
+        value = cash + sign * sum(q for _, q, _ in lots) * b.close
+        curve.append(
+            dict(
+                time=b.time,
+                price=b.close,
+                equity=money(value),
+                benchmark=money(initial + notional * (b.close / first - 1)),
+            )
+        )
+    frame = pl.DataFrame({"value": [float(x["equity"]) for x in curve]})
+    values = frame["value"].to_numpy()
+    peaks = np.maximum.accumulate(np.r_[initial, values])[1:]
+    drawdowns = 100 * (1 - values / peaks)
+    daily = np.array(
+        [values[j - 1] for j in list(day_index.values())[1:] + [len(values)]]
+    )
+    changes = np.diff(np.r_[initial, daily])
+    pnl = values[-1] - initial
+    digest = hashlib.sha256(
+        "".join(b.model_dump_json() for b in bars).encode()
+    ).hexdigest()
+    closed = bool(trades and not lots)
+    data = dict(
+        label="Historical replay",
+        source=source,
+        data_version=digest,
+        symbol=plan.symbol,
+        start=start,
+        end=end,
+        interval="15m" if crypto else "1d",
+        sample_size=len(sample),
+        initial_capital=money(initial),
+        final_value=money(values[-1]),
+        profit_loss=money(pnl),
+        total_return_pct=round(100 * pnl / initial, 6),
+        max_drawdown_pct=round(float(max(drawdowns)), 6),
+        trade_count=len(trades),
+        trading_costs=money(costs),
+        time_in_market_pct=100 * held / len(sample),
+        benchmark_return_pct=100 * (float(curve[-1]["benchmark"]) / initial - 1),
+        win_rate_pct=(100 if pnl > 0 else 0) if closed else None,
+        best_trade=money(pnl) if closed else None,
+        worst_trade=money(pnl) if closed else None,
+        trigger_days=len(days_hit),
+        trigger_dates=sorted(days_hit),
+        trades=trades,
+        curve=curve,
+        day_index=day_index,
+        worst_day=list(day_index)[int(changes.argmin())],
+        best_day=list(day_index)[int(changes.argmax())],
+        drawdown_time=curve[int(drawdowns.argmax())]["time"],
+        assumptions=[
+            "One hypothetical run. Daily trigger counts are independent of authorization.",
+            "Signals use completed bars. Next-open fills. Time limits round up to bar resolution.",
+            f"{fee * 100:.3f}% fee plus 0.05% slippage per fill. Funding, dividends and borrow excluded.",
+            "Open positions are marked at the final close. Equal-budget passive benchmark before costs.",
+            "Short, selected sample. No statistical significance or future performance inferred.",
+        ],
+    )
+    if plan.basis == "instruction":
+        data["assumptions"].append(
+            "First sample open substitutes for the original instruction price."
+        )
+    return data

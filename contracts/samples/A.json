@@ -3,10 +3,133 @@
     "text": "I think Anthropic is overvalued.",
     "request_id": "example-0"
   },
-  "intent": "Company Opinion",
-  "options": [
-    "Valuation watch",
-    "AI sector decline",
-    "Short-term decline"
+  "response": {
+    "text": "I think Anthropic is overvalued.",
+    "request_id": "example-0",
+    "understood": {
+      "intent": "Company Opinion",
+      "symbol": null,
+      "amount": null,
+      "drop_pct": null,
+      "side": null,
+      "today": false,
+      "source": "Rules",
+      "thesis": "I think Anthropic is overvalued."
+    },
+    "answers": {},
+    "intent": "Company Opinion",
+    "question": {
+      "field": "focus",
+      "question": "What does overvalued mean to you?",
+      "options": [
+        "Valuation watch",
+        "AI sector decline",
+        "Short-term decline"
+      ]
+    },
+    "created_at": 1798502400,
+    "idea_id": "example"
+  },
+  "proposals": [
+    {
+      "title": "Valuation watch",
+      "rationale": "No verified direct instrument here. Watch related public companies for context.",
+      "plan": {
+        "symbol": "AMZN",
+        "side": "buy",
+        "amount": "100",
+        "mode": "Watch",
+        "entry": {
+          "op": "now",
+          "value": 0,
+          "period": 14,
+          "children": []
+        },
+        "basis": "utc_open",
+        "reference": null,
+        "reference_time": null,
+        "expires_at": null,
+        "exit_minutes": 43200,
+        "stop_pct": null,
+        "take_pct": null,
+        "installments": 1,
+        "interval_days": 7
+      }
+    },
+    {
+      "title": "AMZN proxy",
+      "rationale": "Indirect AI exposure. Other businesses and market factors can dominate the result.",
+      "plan": {
+        "symbol": "AMZN",
+        "side": "sell",
+        "amount": "100",
+        "mode": "Simulation",
+        "entry": {
+          "op": "now",
+          "value": 0,
+          "period": 14,
+          "children": []
+        },
+        "basis": "utc_open",
+        "reference": null,
+        "reference_time": null,
+        "expires_at": null,
+        "exit_minutes": 43200,
+        "stop_pct": null,
+        "take_pct": null,
+        "installments": 1,
+        "interval_days": 7
+      }
+    },
+    {
+      "title": "GOOGL proxy",
+      "rationale": "Indirect AI exposure. Other businesses and market factors can dominate the result.",
+      "plan": {
+        "symbol": "GOOGL",
+        "side": "sell",
+        "amount": "100",
+        "mode": "Simulation",
+        "entry": {
+          "op": "now",
+          "value": 0,
+          "period": 14,
+          "children": []
+        },
+        "basis": "utc_open",
+        "reference": null,
+        "reference_time": null,
+        "expires_at": null,
+        "exit_minutes": 43200,
+        "stop_pct": null,
+        "take_pct": null,
+        "installments": 1,
+        "interval_days": 7
+      }
+    },
+    {
+      "title": "QQQ proxy",
+      "rationale": "Indirect AI exposure. Other businesses and market factors can dominate the result.",
+      "plan": {
+        "symbol": "QQQ",
+        "side": "sell",
+        "amount": "100",
+        "mode": "Simulation",
+        "entry": {
+          "op": "now",
+          "value": 0,
+          "period": 14,
+          "children": []
+        },
+        "basis": "utc_open",
+        "reference": null,
+        "reference_time": null,
+        "expires_at": null,
+        "exit_minutes": 43200,
+        "stop_pct": null,
+        "take_pct": null,
+        "installments": 1,
+        "interval_days": 7
+      }
+    }
   ]
 }

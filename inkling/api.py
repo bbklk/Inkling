@@ -4,7 +4,7 @@ from fastapi import FastAPI
 
 from .market import Preview, now, preview
 
-app = FastAPI(title="Inkling", version="0.2.0")
+app = FastAPI(title="Inkling", version="0.3.0")
 
 
 @app.get("/api/health")
@@ -45,3 +45,6 @@ async def guard(req: Request, call_next):
 
 
 app.include_router(router)
+from .strategies import router as strategies
+
+app.include_router(strategies)
