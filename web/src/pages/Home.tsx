@@ -1,20 +1,21 @@
 import { useEffect, useLayoutEffect, useMemo, useRef, useState, type FormEvent, type KeyboardEvent } from 'react'
+import { flushSync } from 'react-dom'
 import { Link, useNavigate, useSearchParams } from 'react-router-dom'
 import { useQuery } from '@tanstack/react-query'
 import { ApiError, get } from '@/api/client'
-import { useCreateIdea, useHome } from '@/api/queries'
+import { acknowledgeVisit, useCreateIdea, useHome } from '@/api/queries'
 import type { Activity, Fill, Home as HomeData, Idea, Strategy } from '@/api/types'
 import { Mark } from '@/components/Mark'
 import { plural, usd, utcStamp } from '@/lib/format'
 import {
-  awayEvents, eventText, EXAMPLE_VIEWS, headlineTitle, MAX_IDEA, unfinishedIdeas, usableHeadlines, type Headline,
+  arrival, eventText, EXAMPLE_VIEWS, headlineTitle, lastWaiting, MAX_IDEA, newsSince, questionParts, unfinishedIdeas, usableHeadlines, voiceSize,
+  type Headline,
 } from '@/lib/ideas'
 import { planText } from '@/lib/plan'
 import { modeName, statusView } from '@/lib/status'
+import { withTransition } from '@/lib/transition'
 import { useSession } from '@/state/session'
 import '@/styles/ideas.css'
-import { withTransition } from '@/lib/transition'
-import { flushSync } from 'react-dom'
 
 /** Public headlines chosen by the server from the reader's own ideas. Never written here. */
 function useBrief() {
@@ -34,6 +35,47 @@ const message = (error: unknown) => {
   return /[.!?]$/.test(text) ? text : `${text}.`
 }
 
+// ── Coming back ──────────────────────────────────────────────────────────────
+// The server keeps every event since the last visit it was told about, and goes on listing them
+// until this page says they were seen. What counts as "while you were away" is whatever was
+// already waiting when the reader arrived: at page load, after logging in, or on coming back to a
+// tab that sat in the background. Events after that happened in front of them.
+
+/** A tab in the background for this long is a reader who left. */
+const AWAY_MS = 60_000
+/** The summary has been read, or at least seen, once it has been on screen this long. */
+const SHOWN_MS = 2_000
+
+const visit = {
+  /** The signed-in session the marks below belong to. */
+  token: '',
+  /** The last event that was waiting on arrival. */
+  upTo: 0,
+  /** The last event the server has been told was seen. */
+  seen: 0,
+  /** When the reader came back to the tab; the next fresh answer from the server sets `upTo` again. */
+  back: 0,
+  hiddenAt: 0,
+  sending: false,
+}
+
+if (typeof document !== 'undefined') {
+  document.addEventListener('visibilitychange', () => {
+    if (document.visibilityState === 'hidden') visit.hiddenAt = Date.now()
+    else if (visit.hiddenAt && Date.now() - visit.hiddenAt >= AWAY_MS) visit.back = Date.now()
+  })
+}
+
+/** Tells the server the reader has seen everything up to `cursor`. A failed call is simply made again on the next visit. */
+function acknowledge(cursor: number) {
+  if (cursor <= visit.seen || visit.sending) return
+  visit.sending = true
+  acknowledgeVisit(cursor)
+    .then(() => { visit.seen = Math.max(visit.seen, cursor) })
+    .catch(() => undefined)
+    .finally(() => { visit.sending = false })
+}
+
 export function Home() {
   const user = useSession((s) => s.user)
   const home = useHome()
@@ -51,20 +93,43 @@ export function Home() {
   const suggested = params.get('idea')
   useEffect(() => { if (suggested) setText(suggested.slice(0, MAX_IDEA)) }, [suggested])
 
+  const size = voiceSize(text)
   // The line grows with what is written, so a long view is never hidden behind a scrollbar.
   useLayoutEffect(() => {
     const el = line.current
     if (!el) return
     el.style.height = 'auto'
     el.style.height = `${el.scrollHeight}px`
-  }, [text])
+  }, [text, size])
 
   const data = home.data ?? null
   const name = user?.username ?? data?.user.username ?? ''
   const headlines = brief.data ?? []
-  const away = useMemo(() => (data ? awayEvents(data.csrf_token, data.since_last_visit) : []), [data])
   const waiting = useMemo(() => (data ? unfinishedIdeas(data.ideas, data.strategies) : []), [data])
+
+  // What was waiting on arrival. The marks are plain values kept for the page load; setting them
+  // again from the same answer gives the same result.
+  const last = data ? lastWaiting(data) : 0
+  if (data && visit.token !== data.csrf_token) Object.assign(visit, { token: data.csrf_token, upTo: last, seen: 0, back: 0 })
+  else if (data && visit.back && home.dataUpdatedAt >= visit.back) Object.assign(visit, { upTo: last, back: 0 })
+  const upTo = visit.upTo
+  const fresh = useMemo(() => (data ? newsSince(data.since_last_visit, visit.seen, upTo) : []), [data, upTo])
+  // Once shown, the summary stays for this visit to the page, also after the server was told it was seen.
+  const [held, setHeld] = useState<Activity[] | null>(null)
+  useEffect(() => { if (fresh.length) setHeld((was) => was ?? fresh) }, [fresh])
+  const away = held ?? fresh
   const returning = away.length > 0
+
+  const shownAt = useRef(0)
+  useEffect(() => {
+    if (!data || last <= visit.seen || visit.back) return
+    const seen = () => { if (document.visibilityState === 'visible') acknowledge(last) }
+    // Nothing to tell: what is waiting happened in front of the reader, or is only the account being opened.
+    if (!returning) return seen()
+    shownAt.current ||= Date.now()
+    const timer = setTimeout(seen, Math.max(0, SHOWN_MS - (Date.now() - shownAt.current)))
+    return () => clearTimeout(timer)
+  }, [data, last, returning])
 
   const focusLine = (value?: string) => {
     if (value !== undefined) setText(value.slice(0, MAX_IDEA))
@@ -83,8 +148,9 @@ export function Home() {
     const value = text.trim()
     if (!ready || create.isPending) return
     create.mutate(value, {
-      // The words travel from the line to the head of their own page.
+      // The words travel from the line to the head of their own page, where they are read.
       onSuccess: (idea) => {
+        arrival.mark(idea.idea_id)
         flushSync(() => setLeaving(true))
         void import('@/pages/Idea').finally(() =>
           withTransition(() => navigate(`/idea/${idea.idea_id}`), () => document.querySelector('[data-travel="thought"]') !== null),
@@ -122,21 +188,20 @@ export function Home() {
   return (
     <main className="page ideas-home">
       {returning && data ? (
-        <Away name={name} data={data} events={away} continueWith={waiting[0]} onNew={() => focusLine()} />
+        <Away name={name} data={data} events={away} continueWith={waiting[0]} onNew={() => focusLine()} onActed={() => acknowledge(last)} />
       ) : (
-        <div className="ask">
-          <h1>Hey, {name}.</h1>
-          <p className="lead">What&rsquo;s your take today?</p>
-        </div>
+        <h1 className="ideas-hello">Hey, {name}. <span>What&rsquo;s your take today?</span></h1>
       )}
 
       <form className="ideas-compose" onSubmit={onSubmit} aria-busy={create.isPending}>
-        {returning && <h2 className="ideas-prompt">What&rsquo;s your take today?</h2>}
+        {returning && <h2 className="ideas-hello">What&rsquo;s your take today?</h2>}
         <label className="sr" htmlFor="ideas-line">Your idea, in your own words</label>
-        <div className="take">
+        <div className="take ideas-line">
           <textarea
             id="ideas-line"
             ref={line}
+            className="ideas-voice"
+            data-size={size}
             data-travel={leaving ? 'thought-from' : undefined}
             rows={1}
             value={text}
@@ -163,11 +228,12 @@ export function Home() {
         </div>
         {create.isError && (
           <p className="notice error" role="alert">
-            Your idea was not saved. {message(create.error)} Your words are still in the line, so you can try again.
+            Your idea was not saved. {message(create.error)} Your words are still in the line, so you can change them and try again.
           </p>
         )}
 
-        <div className="chips ideas-ways" role="group" aria-label="Ways to start">
+        <div className="ideas-ways" role="group" aria-label="Ways to start">
+          <span className="tiny quiet" aria-hidden="true">Or start from</span>
           <button type="button" className="chip" onClick={() => focusLine(text.trim() ? undefined : 'I think ')}>I have an idea</button>
           <button type="button" className="chip" onClick={() => { setSpark(null); focusLine('Buy $20 of ETH now') }}>I want to trade</button>
           <button type="button" className="chip" onClick={() => offer('inspire')}>Inspire me</button>
@@ -195,45 +261,48 @@ export function Home() {
         </div>
       )}
 
-      {data && waiting.length > 0 && (
-        <section className="section" aria-labelledby="ideas-waiting">
-          <h2 id="ideas-waiting">Pick up where you left off</h2>
-          <ul className="rows">
-            {waiting.map((idea) => <li key={idea.idea_id}><WaitingIdea idea={idea} /></li>)}
-          </ul>
-        </section>
-      )}
-
       {data && (
-        <section className="section" aria-labelledby="ideas-strategies">
-          <h2 id="ideas-strategies">Your strategies</h2>
-          {data.strategies.length === 0 ? (
-            <p className="empty">
-              {waiting.length > 0
-                ? 'No strategies yet. Finish an idea above and its strategies appear here.'
-                : 'No strategies yet. Write what you think in the line above and it becomes your first one.'}
-            </p>
-          ) : (
-            <ul className="rows">
-              {data.strategies.map((s) => <li key={s.strategy_id}><StrategyRow strategy={s} /></li>)}
-            </ul>
-          )}
-        </section>
-      )}
+        <div className="ideas-shelf" data-news={headlines.length > 0 ? '' : undefined}>
+          <div>
+            {waiting.length > 0 && (
+              <section className="section" aria-labelledby="ideas-waiting">
+                <h2 id="ideas-waiting">Pick up where you left off</h2>
+                <ul className="rows">
+                  {waiting.map((idea) => <li key={idea.idea_id}><WaitingIdea idea={idea} /></li>)}
+                </ul>
+              </section>
+            )}
+            <section className="section" aria-labelledby="ideas-strategies">
+              <h2 id="ideas-strategies">Your strategies</h2>
+              {data.strategies.length === 0 ? (
+                <p className="empty">
+                  {waiting.length > 0
+                    ? 'No strategies yet. Finish an idea above and its strategies appear here.'
+                    : 'No strategies yet. Write what you think in the line above and it becomes your first one.'}
+                </p>
+              ) : (
+                <ul className="rows">
+                  {data.strategies.map((s) => <li key={s.strategy_id}><StrategyRow strategy={s} /></li>)}
+                </ul>
+              )}
+            </section>
+          </div>
 
-      {headlines.length > 0 && (
-        <section className="section" aria-labelledby="ideas-news">
-          <h2 id="ideas-news">In the news</h2>
-          <ul className="ideas-news">
-            {headlines.slice(0, 5).map((h) => (
-              <li key={h.url}>
-                <a href={h.url} target="_blank" rel="noopener noreferrer">{headlineTitle(h)}</a>
-                <span className="tiny quiet num">{h.source} &middot; {utcStamp(h.published_at)} &middot; opens the original</span>
-              </li>
-            ))}
-          </ul>
-          <p className="tiny quiet ideas-note">Public headlines, listed as published. Inkling did not write or check them.</p>
-        </section>
+          {headlines.length > 0 && (
+            <section className="section ideas-papers" aria-labelledby="ideas-news">
+              <h2 id="ideas-news">In the news</h2>
+              <ul className="ideas-news">
+                {headlines.slice(0, 5).map((h) => (
+                  <li key={h.url}>
+                    <a href={h.url} target="_blank" rel="noopener noreferrer">{headlineTitle(h)}</a>
+                    <span className="tiny quiet num">{h.source} &middot; {utcStamp(h.published_at)} &middot; opens the original</span>
+                  </li>
+                ))}
+              </ul>
+              <p className="tiny quiet ideas-note">Public headlines, listed as published. Inkling did not write or check them.</p>
+            </section>
+          )}
+        </div>
       )}
     </main>
   )
@@ -244,7 +313,7 @@ function WaitingIdea({ idea }: { idea: Idea }) {
     <Link className="row" to={`/idea/${idea.idea_id}`}>
       <span className="title ideas-words">{idea.text}</span>
       <span className="meta">
-        {idea.question ? <>Waiting for your answer: {idea.question.question}</> : 'Ready for strategies'}
+        {idea.question ? <>Waiting for your answer: {questionParts(idea.question.question).ask}</> : 'Ready for strategies'}
         {idea.created_at ? <span className="num ideas-when">Written {utcStamp(idea.created_at)}</span> : null}
       </span>
       <span className="side ideas-go">Continue</span>
@@ -270,8 +339,10 @@ function StrategyRow({ strategy }: { strategy: Strategy }) {
 
 const fillWords = (f: Fill) => `${f.side === 'buy' ? 'Bought' : 'Sold'} ${f.quantity} ${f.symbol} at ${usd(f.price)}`
 
-function Away({ name, data, events, continueWith, onNew }: {
+function Away({ name, data, events, continueWith, onNew, onActed }: {
   name: string; data: HomeData; events: Activity[]; continueWith: Idea | undefined; onNew: () => void
+  /** The reader used the summary, so it has certainly been seen. */
+  onActed: () => void
 }) {
   const sentence = (id: string | undefined) => {
     const s = id ? data.strategies.find((x) => x.strategy_id === id) : undefined
@@ -280,46 +351,52 @@ function Away({ name, data, events, continueWith, onNew }: {
   const since = events.reduce((t, e) => Math.min(t, e.time), Infinity)
   const fills = data.portfolio.fills.filter((f) => f.time >= since)
   // Long absences can hold many events; the newest are the ones worth leading with.
-  const shown = events.slice(-6).reverse()
+  const shown = events.slice(-5).reverse()
 
   return (
-    <div className="ask ideas-away">
-      <h1>Welcome back, {name}.</h1>
-      <p className="lead">Here&rsquo;s what happened while you were away</p>
-      <ul className="timeline ideas-events">
-        {shown.map((e) => (
-          <li key={e.cursor}>
-            <time className="num" dateTime={new Date(e.time * 1000).toISOString()}>{utcStamp(e.time)}</time>
-            <span>
-              {eventText(e)}
-              {e.strategy_id && <>: <Link to={`/strategy/${e.strategy_id}`}>{sentence(e.strategy_id) ?? 'open the strategy'}</Link></>}
-            </span>
-          </li>
-        ))}
-      </ul>
-      {events.length > shown.length && (
-        <p className="tiny quiet ideas-note">Showing the latest {shown.length} of {events.length} events. The rest are under Activity.</p>
-      )}
-      <p className="small ideas-ledger num">
-        {fills.length === 0 ? 'No orders filled in that time.' : `${plural(fills.length, 'order')} filled in that time.`}{' '}
-        {data.portfolio.accounts.map((a) => `${usd(a.cash)} of test money in ${modeName[a.mode] ?? a.mode}`).join(', ')}.
-      </p>
-      {fills.length > 0 && (
-        <ul className="ideas-fills small num">
-          {fills.slice(0, 4).map((f) => (
-            <li key={f.oid}>
-              <Mark kind={f.mode === 'Testnet' ? 'testnet' : 'simulated'} />
-              <span>{fillWords(f)}, {utcStamp(f.time)}</span>
-            </li>
-          ))}
-        </ul>
-      )}
-      <nav className="actions ideas-next" aria-label="What to do next">
-        <Link className="btn line small" to="/activity">See what happened</Link>
-        {continueWith && <Link className="btn line small" to={`/idea/${continueWith.idea_id}`}>Continue my idea</Link>}
-        <Link className="btn line small" to="/portfolio">Check my portfolio</Link>
-        <button type="button" className="btn line small" onClick={onNew}>Start something new</button>
-      </nav>
+    <div className="ideas-away" onClickCapture={onActed}>
+      <h1 className="ideas-back">Welcome back, {name}.</h1>
+      <p className="ideas-back-lead">Here&rsquo;s what happened while you were away</p>
+      <div className="ideas-away-body">
+        <div>
+          <ul className="timeline ideas-events">
+            {shown.map((e) => (
+              <li key={e.cursor}>
+                <time className="num" dateTime={new Date(e.time * 1000).toISOString()}>{utcStamp(e.time)}</time>
+                <span>
+                  {eventText(e)}
+                  {e.strategy_id && <>: <Link to={`/strategy/${e.strategy_id}`}>{sentence(e.strategy_id) ?? 'open the strategy'}</Link></>}
+                </span>
+              </li>
+            ))}
+          </ul>
+          {events.length > shown.length && (
+            <p className="tiny quiet ideas-note">Showing the latest {shown.length} of {events.length} events. The rest are under Activity.</p>
+          )}
+        </div>
+        <div className="ideas-away-side">
+          <p className="small ideas-ledger num">
+            {fills.length === 0 ? 'No orders filled in that time.' : `${plural(fills.length, 'order')} filled in that time.`}{' '}
+            {data.portfolio.accounts.map((a) => `${usd(a.cash)} of test money in ${modeName[a.mode] ?? a.mode}`).join(', ')}.
+          </p>
+          {fills.length > 0 && (
+            <ul className="ideas-fills small num">
+              {fills.slice(0, 4).map((f) => (
+                <li key={f.oid}>
+                  <Mark kind={f.mode === 'Testnet' ? 'testnet' : 'simulated'} />
+                  <span>{fillWords(f)}, {utcStamp(f.time)}</span>
+                </li>
+              ))}
+            </ul>
+          )}
+          <nav className="actions ideas-next" aria-label="What to do next">
+            <Link className="btn line small" to="/activity">See what happened</Link>
+            {continueWith && <Link className="btn line small" to={`/idea/${continueWith.idea_id}`}>Continue my idea</Link>}
+            <Link className="btn line small" to="/portfolio">Check my portfolio</Link>
+            <button type="button" className="btn line small" onClick={onNew}>Start something new</button>
+          </nav>
+        </div>
+      </div>
     </div>
   )
 }

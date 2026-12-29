@@ -1,111 +1,236 @@
 /*
  * Home and the idea page.
  * Ink (cobalt, solid) is what was taken from the reader's words and answers.
- * Pencil (grey, dashed) is whatever is still open, and every stand-in for what they named.
+ * Pencil (grey, dashed) is whatever is still open, every suggestion, and every stand-in for what they named.
+ * Lemon marks the one place the reader writes.
  */
 
+/* ── The reader's own words: the same voice on the line and at the head of their page ───────── */
+.ideas-voice { font-family: var(--serif); font-weight: 400; }
+.ideas-voice[data-size='l'] { font-size: clamp(40px, 4.45vw, 64px); line-height: 1.08; letter-spacing: -0.018em; }
+.ideas-voice[data-size='m'] { font-size: clamp(30px, 2.8vw, 40px); line-height: 1.16; letter-spacing: -0.014em; }
+.ideas-voice[data-size='s'] { font-size: var(--t-26); line-height: 1.27; letter-spacing: -0.008em; }
+
 /* ── Home: the writing line ──────────────────────────────────────────────── */
-.ideas-compose { max-width: 980px; }
-.ideas-compose .take textarea { overflow: hidden; width: 100%; min-width: 0; }
-.ideas-compose .take textarea::placeholder { color: var(--graphite); }
-.ideas-compose .take textarea[readonly] { color: var(--graphite); }
-.ideas-prompt { font-family: var(--serif); font-weight: 400; font-size: var(--t-34); line-height: 1.1; letter-spacing: -0.012em; margin-top: clamp(36px, 7vh, 64px); }
-.ideas-prompt + .sr + .take { margin-top: 14px; }
-.ideas-send { display: flex; flex-wrap: wrap; align-items: center; gap: 10px 16px; margin-top: 14px; min-height: 46px; }
+.ideas-hello { font-family: var(--serif); font-weight: 400; font-size: var(--t-26); line-height: 1.2; letter-spacing: -0.008em; color: var(--graphite); }
+.ideas-hello span, h2.ideas-hello { color: var(--ink); }
+.ideas-compose { margin-top: clamp(14px, 2.6vh, 24px); }
+.ideas-line { margin-top: 0; padding-bottom: 14px; border-bottom-width: 3px; }
+.ideas-compose h2.ideas-hello + .sr + .ideas-line { margin-top: clamp(14px, 2.6vh, 24px); }
+.ideas-line textarea { overflow: hidden; width: 100%; min-width: 0; }
+.ideas-line textarea::placeholder { color: var(--graphite); opacity: 1; }
+.ideas-line textarea[readonly] { color: var(--graphite); }
+/* An empty line is marked where the writing starts. The mark is a flat band, the same one the workbench puts behind a value being changed. */
+.ideas-line textarea:placeholder-shown { background: linear-gradient(var(--lemon), var(--lemon)) no-repeat left 84% / 2.74em 0.4em; }
+.ideas-send { display: flex; flex-wrap: wrap; align-items: center; gap: 10px 16px; margin-top: 16px; min-height: 46px; }
 .ideas-compose > .notice { margin-top: 12px; max-width: 720px; }
-.ideas-ways { margin-top: clamp(18px, 3vh, 28px); }
-.ideas-ways .chip { min-height: 44px; }
+.ideas-ways { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; margin-top: clamp(14px, 2.4vh, 22px); }
+.ideas-ways > span { margin-right: 4px; }
+.ideas-ways .chip { min-height: 38px; font-size: var(--t-15); }
 .ideas-ways .chip:hover { border-color: var(--ink); }
 .ideas-spark { margin-top: 14px; max-width: 760px; font-size: var(--t-15); }
 .ideas-spark:empty { display: none; }
 .ideas-spark a, .ideas-news a { text-decoration-thickness: 1px; text-decoration-color: var(--pencil); text-underline-offset: 4px; }
 .ideas-spark a:hover, .ideas-news a:hover { text-decoration-color: var(--ink); }
 
-/* ── Home: lists ─────────────────────────────────────────────────────────── */
-.ideas-home .section { max-width: 980px; }
+/* ── Home: what is already there, kept quieter than the line ─────────────── */
+.ideas-shelf { display: grid; grid-template-columns: minmax(0, 1fr); gap: 0 clamp(40px, 5vw, 80px); align-items: start; margin-top: clamp(30px, 5.5vh, 56px); }
+.ideas-shelf[data-news] { grid-template-columns: minmax(0, 1.9fr) minmax(260px, 1fr); }
+.ideas-shelf .section { margin-top: clamp(26px, 4.5vh, 44px); }
+.ideas-shelf > :first-child > .section:first-child, .ideas-shelf > .section { margin-top: 0; }
 .ideas-words::before { content: '\201C'; }
 .ideas-words::after { content: '\201D'; }
-.ideas-home .row { min-height: 44px; }
-.ideas-home .row .title { overflow-wrap: anywhere; }
+.ideas-home .row { min-height: 44px; padding: 13px 0; }
+.ideas-home .row .title { font-size: 1.375rem; overflow-wrap: anywhere; }
+.ideas-home .row .ideas-words { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; line-clamp: 2; overflow: hidden; }
 .ideas-go { font-size: var(--t-15); font-weight: 600; text-decoration: underline; text-decoration-thickness: 1.5px; text-underline-offset: 4px; }
 .ideas-meta { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 14px; }
 .ideas-meta .mark { font-size: var(--t-13); }
 .ideas-from { max-width: 36ch; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.ideas-news > li { display: grid; gap: 3px; padding: 12px 0; border-top: 1px solid var(--rule); }
+.ideas-news > li { display: grid; gap: 3px; padding: 11px 0; border-top: 1px solid var(--rule); }
 .ideas-news > li:last-child { border-bottom: 1px solid var(--rule); }
-.ideas-news a { overflow-wrap: anywhere; }
+.ideas-news a { overflow-wrap: anywhere; font-size: var(--t-15); line-height: 1.4; }
 .ideas-when::before { content: ' \00b7  '; white-space: pre; }
 .ideas-note { margin-top: 10px; }
 
 /* ── Home: welcome back ──────────────────────────────────────────────────── */
-.ideas-away { max-width: 980px; }
-.ideas-events { margin-top: clamp(16px, 3vh, 26px); }
-.ideas-events > li { grid-template-columns: 11.5em minmax(0, 1fr); }
+.ideas-back { font-family: var(--serif); font-weight: 400; font-size: var(--t-34); line-height: 1.1; letter-spacing: -0.015em; }
+.ideas-back-lead { margin-top: 4px; color: var(--graphite); }
+.ideas-away-body { display: grid; grid-template-columns: minmax(0, 1.6fr) minmax(280px, 1fr); gap: 12px clamp(32px, 4.5vw, 72px); align-items: start; margin-top: 14px; }
+.ideas-away + .ideas-compose { margin-top: clamp(26px, 5vh, 48px); }
+.ideas-events > li { grid-template-columns: 11.5em minmax(0, 1fr); padding: 9px 0; }
 .ideas-events time { white-space: nowrap; }
 .ideas-events > li:last-child { border-bottom: 1px solid var(--rule); }
 .ideas-events a { text-decoration-thickness: 1.5px; text-underline-offset: 4px; }
-.ideas-ledger { margin-top: 14px; }
+.ideas-away-side { padding-top: 9px; }
 .ideas-fills { display: grid; gap: 6px; margin-top: 8px; }
 .ideas-fills > li { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 10px; }
-.ideas-next { margin-top: 18px; }
-.ideas-next .btn { min-height: 44px; }
+.ideas-next { margin-top: 14px; }
 
-/* ── Idea: the words and what was understood ─────────────────────────────── */
-.ideas-thought { font-weight: 400; max-width: 20em; overflow-wrap: anywhere; }
-.ideas-thought[data-long] { font-size: var(--t-26); line-height: 1.25; max-width: 34em; }
-.ideas-written { margin-top: 12px; }
-.ideas-read, .ideas-answers { margin-top: clamp(22px, 4vh, 36px); max-width: 860px; }
-.ideas-read > h2, .ideas-answers > h2 { font-size: var(--t-15); font-weight: 600; color: var(--graphite); margin-bottom: 8px; }
-.ideas-answers > h2 { margin-bottom: 2px; }
-.ideas-answers .answered { margin-top: 0; gap: 0; }
-.ideas-slots { margin-top: 12px; gap: 10px 26px; font-size: var(--t-17); }
-.ideas-slots > div { display: inline-flex; align-items: baseline; gap: 7px; white-space: nowrap; }
-.ideas-slots dd { margin: 0; font-weight: 400; white-space: normal; overflow-wrap: anywhere; }
+/* ── Idea: the words, with the parts that were read marked where they stand ─ */
+.ideas-thought { max-width: 21em; overflow-wrap: anywhere; }
+.ideas-thought[data-size='m'] { max-width: 30em; }
+.ideas-thought[data-size='s'] { max-width: 44em; }
+/* Room under each line for the name of a marked part. */
+.ideas-thought[data-glossed][data-size='l'] { line-height: 1.42; }
+.ideas-thought[data-glossed][data-size='m'] { line-height: 1.62; }
+.ideas-part { position: relative; display: inline-block; line-height: 1; white-space: nowrap; }
+.ideas-stroke { position: absolute; left: -0.02em; bottom: -0.07em; width: calc(100% + 0.04em); height: max(0.13em, 5px); overflow: visible; pointer-events: none; }
+.ideas-stroke path { fill: none; stroke: var(--cobalt); stroke-width: 2.3; stroke-linecap: round; }
+.ideas-part[data-label]::after {
+  content: attr(data-label) / '';
+  position: absolute; left: 0; top: calc(100% + 8px);
+  font: 600 var(--t-13) / 1 var(--sans); letter-spacing: 0; white-space: nowrap; color: var(--cobalt);
+}
+.ideas-thought[data-glossed] { padding-bottom: 12px; }
+.ideas-written { margin-top: 10px; }
+
+.ideas-columns { display: grid; grid-template-columns: minmax(0, 1fr) minmax(320px, 400px); gap: 28px clamp(36px, 4.5vw, 72px); align-items: start; margin-top: clamp(18px, 3.2vh, 30px); }
+.ideas-main { min-width: 0; }
+.ideas-reading { font-size: var(--t-17); max-width: 60ch; }
+.ideas-slots { display: flex; flex-wrap: wrap; align-items: baseline; gap: 4px 30px; margin-top: 8px; font-size: var(--t-17); }
+.ideas-slots > div { display: inline-flex; align-items: baseline; gap: 8px; min-height: 36px; }
+.ideas-slots dt { color: var(--graphite); }
+.ideas-slots dd { margin: 0; overflow-wrap: anywhere; }
 .ideas-ink { color: var(--cobalt); font-weight: 600; }
-.ideas-slots .tok.pending, .ideas-key .tok.pending { padding: 0 1px; margin: 0; font-weight: 400; }
-.ideas-key { margin-top: 12px; }
-.ideas-answers .answered button { min-height: 44px; font-size: var(--t-15); }
-.ideas-answers .answered button:disabled { cursor: progress; opacity: 0.6; }
-.ideas-change { margin-left: 10px; color: var(--ink); text-decoration: underline; text-decoration-thickness: 1.5px; text-underline-offset: 4px; }
-.answered button[aria-pressed='true'] .ideas-change { text-decoration: none; color: var(--cobalt); font-weight: 600; }
+.ideas-slots .ideas-ink { display: inline-block; padding-bottom: 1px; border-bottom: 2px solid var(--cobalt); }
+.ideas-blank { display: inline-block; padding: 0 2px 1px; color: var(--graphite); border-bottom: 2px dashed var(--pencil); }
+.ideas-answer { display: inline-flex; align-items: baseline; gap: 10px; min-height: 36px; padding: 0; border: 0; background: none; text-align: left; }
+.ideas-answer:disabled { cursor: progress; opacity: 0.6; }
+.ideas-change { font-size: var(--t-13); color: var(--graphite); text-decoration: underline; text-decoration-thickness: 1px; text-underline-offset: 3px; }
+.ideas-answer:hover .ideas-change { color: var(--ink); }
+.ideas-answer[aria-pressed='true'] .ideas-change { color: var(--cobalt); font-weight: 600; text-decoration: none; }
+.ideas-key { margin-top: 8px; }
+.ideas-key .ideas-ink, .ideas-key .ideas-blank { display: inline; font-weight: 600; padding: 0; border-bottom-width: 1.5px; }
 
 /* ── Idea: one question at a time ────────────────────────────────────────── */
+.ideas-ask { margin-top: clamp(22px, 4vh, 38px); }
+.ideas-ask > h2[data-long] { font-family: var(--sans); font-size: var(--t-17); line-height: 1.5; letter-spacing: 0; }
+.ideas-ask-lead { display: block; max-width: 62ch; }
+.ideas-ask > h2[data-long] .ideas-ask-line { display: block; margin-top: 10px; font-family: var(--serif); font-size: var(--t-34); line-height: 1.15; letter-spacing: -0.012em; }
 .ideas-current { margin-top: 8px; }
 .ideas-current b { color: var(--ink); font-weight: 600; }
+.ideas-option { display: grid; gap: 1px; }
+.ideas-option small { font-size: var(--t-13); font-weight: 400; color: var(--graphite); }
+.ideas-ask .option[data-refused] { border-style: dashed; border-color: var(--coral-ink); }
+.ideas-no { color: var(--coral-ink); font-weight: 600; }
+.ideas-runs { margin-top: 12px; max-width: 66ch; }
+.ideas-runs a, .ideas-refusal a, .ideas-other a, .ideas-refused a, .ideas-panel .notice a, .ideas-panel .empty a, .ideas-checked .notice a { font-weight: 600; text-underline-offset: 3px; }
+.ideas-refusal { margin-top: 14px; }
 .ideas-other { margin-top: 18px; }
 .ideas-other-row { display: flex; gap: 10px; }
 .ideas-other-row input { flex: 1 1 auto; min-width: 0; border-style: dashed; border-color: var(--pencil); }
 .ideas-other-row input:focus { border-style: solid; border-color: var(--ink); }
+.ideas-other-row input[aria-invalid='true'] { border-style: solid; border-color: var(--coral-ink); }
 .ideas-other-row .btn { min-height: 52px; flex: none; }
 .ideas-ask > .notice { margin-top: 14px; }
 .ideas-ask > .ideas-note { margin-top: 14px; }
 .ideas-keep { margin-top: 10px; margin-left: -10px; min-height: 44px; }
 
-/* ── Idea: research and proposals ────────────────────────────────────────── */
-.ideas-panel { margin-top: clamp(36px, 7vh, 64px); max-width: 980px; }
+/* ── Idea: the margin. Advice, evidence and drafts, kept apart from what the reader agrees to ─ */
+.ideas-margin { min-width: 0; padding-left: 24px; border-left: 1.5px dashed var(--pencil); }
+.ideas-margin > section + section { margin-top: 26px; }
+.ideas-margin > section > h2, .ideas-earlier > h3, .ideas-holdings > h3 { font-family: var(--sans); font-size: var(--t-15); font-weight: 600; line-height: 1.4; letter-spacing: 0; color: var(--graphite); margin: 0 0 8px; }
+.ideas-margin .ana { max-width: none; margin-top: 26px; padding: 0; border-left: 0; }
+.ideas-margin > .ana:first-child { margin-top: 0; }
+.ideas-shape-lede { margin-bottom: 6px; }
+.ideas-drafts { display: grid; gap: 16px; }
+.ideas-draft { display: grid; gap: 4px; }
+.ideas-draft-line { font-family: var(--serif); font-size: var(--t-26); line-height: 1.18; letter-spacing: -0.008em; color: var(--graphite); }
+.ideas-draft b { font-weight: 600; }
+.ideas-shape-foot { display: grid; gap: 4px; margin-top: 14px; }
+.ideas-holdings { display: grid; gap: 6px; margin-bottom: 16px; }
+.ideas-holdings > h3 { margin-bottom: 0; }
+.ideas-holdings ul { display: grid; gap: 2px; }
+.ideas-refused { display: grid; gap: 8px; }
 .ideas-gap { margin-bottom: 12px; }
 .ideas-retry { margin-top: 12px; }
-.ideas-assets > li { display: grid; grid-template-columns: 4.6em minmax(0, 1fr) minmax(0, 1.25fr) minmax(0, 1.6fr); gap: 4px 24px; align-items: baseline; padding: 12px 0; border-top: 1px solid var(--rule); font-size: var(--t-15); }
+.ideas-assets > li { display: grid; gap: 1px; padding: 10px 0; border-top: 1px solid var(--rule); font-size: var(--t-15); }
 .ideas-assets > li:last-child { border-bottom: 1px solid var(--rule); }
 .ideas-symbol { font-size: var(--t-17); font-weight: 600; }
 .ideas-date { white-space: nowrap; }
 .ideas-source { display: block; }
-.ideas-related { max-width: 980px; }
+
+/* ── Idea: proposals. Each is a sentence in pencil until the reader takes it to the workbench ─ */
+.ideas-panel { margin-top: clamp(26px, 4.5vh, 44px); }
 .ideas-lede { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 8px; }
-.ideas-stale { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 10px 20px; margin-bottom: 16px; }
+.ideas-rewriting { margin-bottom: 10px; }
+.ideas-panel > .notice { margin-bottom: 12px; }
+.ideas-panel > .ideas-holdings { margin: 16px 0 0; }
 .ideas-proposals { margin-top: 14px; }
-.ideas-proposals > li:last-child .ideas-proposal { border-bottom: 1px solid var(--rule); }
-.ideas-proposal { max-width: 860px; }
-.ideas-proposal .line1 { font-size: clamp(24px, 2.4vw, 32px); letter-spacing: -0.01em; }
+.ideas-proposal { position: relative; display: grid; gap: 12px; padding: 22px 0 26px; }
+.ideas-proposal::before { content: ''; position: absolute; inset: 0 0 auto; border-top: 1.5px dashed var(--pencil); }
+.ideas-sentence { font-family: var(--serif); font-size: clamp(26px, 2.35vw, 34px); line-height: 1.16; letter-spacing: -0.012em; max-width: 24em; }
+.ideas-proposal-body { display: grid; grid-template-columns: minmax(0, 1fr) minmax(250px, 310px); gap: 14px 28px; align-items: start; }
+.ideas-proposal-text { display: grid; gap: 8px; min-width: 0; }
 .ideas-proposal b { font-weight: 600; }
-.ideas-fit { font-size: var(--t-15); padding-left: 12px; border-left: 2px solid var(--cobalt); max-width: 62ch; }
+.ideas-fit { font-size: var(--t-15); padding-left: 12px; border-left: 2px solid var(--cobalt); }
 .ideas-proposal[data-fit='proxy'] .ideas-fit, .ideas-proposal[data-fit='watch'] .ideas-fit { border-left: 2px dashed var(--pencil); }
 .ideas-ready { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 10px; }
 .ideas-assume { display: grid; gap: 2px; }
 .ideas-assume > li { padding-left: 14px; position: relative; }
 .ideas-assume > li::before { content: ''; position: absolute; left: 0; top: 0.72em; width: 7px; border-top: 1.5px solid var(--pencil); }
-.ideas-proposal .actions { margin-top: 4px; }
+.ideas-figures { min-width: 0; padding-left: 16px; border-left: 1.5px dashed var(--pencil); }
+.ideas-figures dl { display: grid; grid-template-columns: 6.6em minmax(0, 1fr); gap: 6px 12px; align-items: baseline; margin-top: 10px; font-size: var(--t-15); line-height: 1.4; }
+.ideas-figures dt { font-size: var(--t-13); color: var(--graphite); }
+.ideas-figures dd { margin: 0; }
+.ideas-figures dd b { display: block; font-size: var(--t-20); line-height: 1.2; }
+.ideas-figures dd span { display: block; font-size: var(--t-13); color: var(--graphite); }
+.ideas-figures .busy, .ideas-figures > p.small { margin-top: 8px; }
+.ideas-holding { margin-top: 8px; }
+.ideas-again { padding: 0; border: 0; background: none; font-weight: 600; text-decoration: underline; text-underline-offset: 3px; }
+.ideas-open { margin-top: 2px; gap: 10px 16px; }
+.ideas-open .btn[aria-disabled='true'] { pointer-events: none; opacity: 0.45; }
+.ideas-window { margin-top: 4px; padding-top: 14px; border-top: 1px solid var(--rule); max-width: 78ch; }
+.ideas-earlier { margin-top: clamp(26px, 4.5vh, 44px); }
+.ideas-earlier .row .title { font-size: 1.375rem; }
 .ideas-title { font-family: var(--serif); font-weight: 400; font-size: clamp(34px, 5vw, 56px); line-height: 1.05; letter-spacing: -0.018em; margin-bottom: 14px; }
+
+/*
+ * Motion. Two verbs, each tied to what the page is doing; whatever they belong to fades in with them.
+ *   ink     a part of the reader's sentence was understood: one stroke, drawn from its start to its end
+ *   sketch  something is offered or still open: a pencil line comes in along its length
+ * The arrival plays once, on the page the reader has just sent their words to (`data-arrival`), and
+ * stops the moment they touch anything. Every rule below only adds a way in: without it, and with
+ * reduced motion, the page is simply in its finished state.
+ */
+@media (prefers-reduced-motion: no-preference) {
+  /* The words land first (about half a second), then each part is inked in the server's order. */
+  [data-arrival] .ideas-stroke path {
+    stroke-dasharray: 1;
+    animation: ideas-ink 380ms var(--m-ease) both;
+    animation-delay: calc(var(--ideas-landing) + var(--i, 0) * var(--ideas-step));
+  }
+  [data-arrival] .ideas-part::after { animation: ideas-show 180ms linear both; animation-delay: calc(var(--ideas-landing) + var(--i, 0) * var(--ideas-step) + 220ms); }
+  [data-arrival] .ideas-written, [data-arrival] .ideas-reading { animation: ideas-show 220ms linear both; animation-delay: var(--ideas-landing); }
+  /* A part whose words could not be found in the sentence is inked in the list instead, at its turn. */
+  [data-arrival] .ideas-slots > [data-from='words'] { animation: ideas-show 120ms linear both; animation-delay: calc(var(--ideas-landing) + var(--i, 0) * var(--ideas-step)); }
+  [data-arrival] .ideas-slots > [data-from='words'] .ideas-ink { animation: ideas-write 380ms var(--m-ease) both; animation-delay: calc(var(--ideas-landing) + var(--i, 0) * var(--ideas-step)); }
+  /* Then what is still open is pencilled in, and the question about it follows. */
+  [data-arrival] .ideas-slots > [data-state='open'], [data-arrival] .ideas-slots > [data-from='answer'], [data-arrival] .ideas-key { animation: ideas-show 160ms linear both; animation-delay: var(--ideas-after); }
+  [data-arrival] .ideas-slots > [data-state='open'] .ideas-blank { animation: ideas-write 320ms var(--m-ease) both; animation-delay: var(--ideas-after); }
+  [data-arrival] .ideas-ask, [data-arrival] .ideas-margin, [data-arrival] .ideas-panel { animation: ideas-rise 320ms var(--m-ease) both; animation-delay: calc(var(--ideas-after) + 180ms); }
+
+  /* An answer inks its part where it stands; the next open part is pencilled in. */
+  .ideas-inking { animation: ideas-write 420ms var(--m-ease) both; }
+  .ideas-sketching { animation: ideas-write 320ms var(--m-ease) both; }
+
+  /* Proposals written while the reader watches are sketched in, one after another. */
+  .ideas-proposal[data-sketched]::before { animation: ideas-write 480ms var(--m-ease) both; animation-delay: calc(var(--i, 0) * 110ms); }
+  .ideas-proposal[data-sketched] > * { animation: ideas-rise 320ms var(--m-ease) both; animation-delay: calc(var(--i, 0) * 110ms + 140ms); }
+
+  @keyframes ideas-ink { from { stroke-dashoffset: 1; } to { stroke-dashoffset: 0; } }
+  @keyframes ideas-write { from { clip-path: inset(-0.4em 100% -0.4em -0.1em); } to { clip-path: inset(-0.4em -0.1em -0.4em -0.1em); } }
+  @keyframes ideas-show { from { opacity: 0; } }
+  @keyframes ideas-rise { from { opacity: 0; transform: translateY(8px); } }
+}
+
+@media (max-width: 1000px) {
+  .ideas-columns { grid-template-columns: minmax(0, 1fr); }
+  .ideas-margin { padding: 22px 0 0; border-left: 0; border-top: 1.5px dashed var(--pencil); }
+  .ideas-shelf[data-news], .ideas-away-body { grid-template-columns: minmax(0, 1fr); }
+  .ideas-shelf > .section { margin-top: clamp(26px, 4.5vh, 44px); }
+}
 
 @media (max-width: 700px) {
   .ideas-send .btn { width: 100%; }
@@ -115,10 +240,10 @@
   .ideas-from { max-width: 100%; }
   .ideas-when { display: block; }
   .ideas-when::before { content: none; }
-  .ideas-news a { font-size: var(--t-15); }
-  .ideas-assets > li { grid-template-columns: minmax(0, 1fr); }
   .ideas-other-row { flex-wrap: wrap; }
   .ideas-other-row .btn { width: 100%; }
-  .ideas-next .btn { flex: 1 1 46%; }
-  .ideas-proposal .actions .btn { width: 100%; }
+  .ideas-next .btn { flex: 1 1 46%; min-height: 44px; }
+  .ideas-proposal-body { grid-template-columns: minmax(0, 1fr); }
+  .ideas-figures { padding: 12px 0 0; border-left: 0; border-top: 1.5px dashed var(--pencil); }
+  .ideas-open .btn { width: 100%; }
 }
