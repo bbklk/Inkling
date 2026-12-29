@@ -463,6 +463,8 @@ function Workbench({ id }: { id: string }) {
   const bring = (id: Layer, from: HTMLElement | null) => {
     if (layer === id) { putAway(); return }
     if (layer === null) opener.current = from
+    // What is about to be agreed to is read without the replay running behind it.
+    if (id === 'review') stage.current?.stop()
     setLayer(id)
   }
 

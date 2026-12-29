@@ -64,6 +64,8 @@ export interface ReplayProps {
 export interface ReplayHandle {
   /** Run the replay on screen from its first bar. */
   play(): void
+  /** Let a running replay come to rest. */
+  stop(): void
 }
 
 const NUDGE_SETTLE = 550
@@ -222,7 +224,7 @@ export const Replay = forwardRef<ReplayHandle, ReplayProps>(function Replay(prop
     machine.current?.scrub(pos, done)
   }, [hand])
 
-  useImperativeHandle(ref, () => ({ play: () => machine.current?.playFromStart() }), [])
+  useImperativeHandle(ref, () => ({ play: () => machine.current?.playFromStart(), stop: () => machine.current?.stop() }), [])
 
   // ── Words and figures that follow the playhead ────────────────────────────
   const label = rangeLabel(view?.days ?? days)

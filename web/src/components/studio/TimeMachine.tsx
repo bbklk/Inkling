@@ -15,6 +15,8 @@ export interface MachineHandle {
   travel(pos: number): void
   /** Run the whole window from its first bar. */
   playFromStart(): void
+  /** Let a running replay come to rest where it is. Nothing happens when it is not running. */
+  stop(): void
 }
 
 export interface TimeMachineProps {
@@ -207,6 +209,12 @@ export const TimeMachine = forwardRef<MachineHandle, TimeMachineProps>(function 
       setPlaying(1)
       publish(true)
       setTurning(true)
+    },
+    stop() {
+      if (!latest.current.playing) return
+      jog.stop()
+      setPlaying(0)
+      go()
     },
   }), [jog, still, travel, publish]) // eslint-disable-line react-hooks/exhaustive-deps
 
