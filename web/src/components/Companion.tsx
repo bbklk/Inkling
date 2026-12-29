@@ -17,6 +17,12 @@ export function nudge(topic: QuoteTopic): void {
   useCompanion.getState().request(topic)
 }
 
+/**
+ * The same request as an event on the window, for code that cannot import this module:
+ * `window.dispatchEvent(new CustomEvent('inkling:nudge', { detail: 'risk' }))`.
+ */
+export const NUDGE_EVENT = 'inkling:nudge'
+
 // ── The pointer ─────────────────────────────────────────────────────────────
 
 /**
@@ -312,6 +318,15 @@ function Present({ username }: { username: string }) {
     refs.investor.current = key
     refs.menuOpen.current = menuOpen
   }, [refs, key, menuOpen])
+
+  useEffect(() => {
+    const onNudge = (event: Event) => {
+      const topic = (event as CustomEvent<unknown>).detail
+      if (typeof topic === 'string') nudge(topic as QuoteTopic)
+    }
+    window.addEventListener(NUDGE_EVENT, onNudge)
+    return () => window.removeEventListener(NUDGE_EVENT, onNudge)
+  }, [])
 
   useEffect(() => {
     useCompanion.getState().load(username)

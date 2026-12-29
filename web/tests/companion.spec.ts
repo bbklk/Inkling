@@ -18,29 +18,9 @@ const card = (page: Page) => page.locator('.cmp-card[data-open]')
 const control = (page: Page) => page.getByRole('button', { name: 'Sayings and cursor settings' })
 const rootCursor = (page: Page) => page.evaluate(() => getComputedStyle(document.documentElement).cursor)
 
-/**
- * Makes sure the companion is on the page. Once the signed-in shell mounts it this does
- * nothing; before that it renders the component into a root of its own, sharing the app's
- * modules so the session and the stores are the same ones.
- */
+/** The signed-in shell mounts the companion; this waits for the shell. */
 async function mount(page: Page) {
   await page.locator('.topbar').waitFor()
-  await page.evaluate(async () => {
-    const text = async (url: string) => (await fetch(url)).text()
-    const shell = (await text('/src/components/Shell.tsx')) + (await text('/src/app.tsx'))
-    if (/Companion/.test(shell) || document.querySelector('[data-cmp-harness]')) return
-    const main = await text('/src/main.tsx')
-    const dep = (file: string) => main.match(new RegExp(`"(/node_modules/\\.vite/deps/${file}\\.js\\?v=[^"]+)"`))![1]!
-    const React = (await import(/* @vite-ignore */ dep('react'))).default
-    const { createRoot } = (await import(/* @vite-ignore */ dep('react-dom_client'))).default
-    const { QueryClient, QueryClientProvider } = await import(/* @vite-ignore */ dep('@tanstack_react-query'))
-    const { Companion } = await import(/* @vite-ignore */ '/src/components/Companion.tsx' as string)
-    const host = document.createElement('div')
-    host.dataset.cmpHarness = ''
-    document.body.append(host)
-    // Strict mode, as in the app, so effects are set up, torn down and set up again.
-    createRoot(host).render(React.createElement(React.StrictMode, null, React.createElement(QueryClientProvider, { client: new QueryClient() }, React.createElement(Companion))))
-  })
 }
 
 async function ensureMounted(page: Page) {
@@ -48,17 +28,9 @@ async function ensureMounted(page: Page) {
   await control(page).waitFor()
 }
 
-/** Calls `nudge` on the very module instance the page is running: the one the shell imported, or the one mounted above. */
+/** Asks for a saying on a topic the way any page can: an event on the window, so it works on a built bundle too. */
 async function nudge(page: Page, topic: string) {
-  await page.evaluate(async (topic) => {
-    let url = '/src/components/Companion.tsx'
-    for (const file of ['/src/app.tsx', '/src/components/Shell.tsx']) {
-      const imported = (await (await fetch(file)).text()).match(/"(\/src\/components\/Companion\.tsx[^"]*)"/)
-      if (imported) url = imported[1]!
-    }
-    const mod = await import(/* @vite-ignore */ url)
-    mod.nudge(topic)
-  }, topic)
+  await page.evaluate((topic) => { window.dispatchEvent(new CustomEvent('inkling:nudge', { detail: topic })) }, topic)
 }
 
 /** A fresh reader with `investor` saved in their profile, on the create page with the companion mounted. */
