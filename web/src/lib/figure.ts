@@ -70,6 +70,8 @@ export interface FigureState {
   s: number
   /** Standing height in pixels. */
   height: number
+  /** Lengthens the step, around 1. Left out, it is 1. */
+  reach?: number
   /** 1 walking, 0 standing still; in between while starting and stopping. */
   gait: number
   /** 1 facing the way `s` grows, -1 the other way; values in between while turning. */
@@ -170,7 +172,7 @@ export function pose(state: FigureState, ground: Ground, look: Look = LOOKS.read
   const H = state.height
   const f = state.facing
   const g = clamp01(state.gait)
-  const cycle = P.cycle * H * look.stride
+  const cycle = P.cycle * H * look.stride * (state.reach ?? 1)
   const thigh = P.thigh * H
   const shin = P.shin * H
   const here = ground(state.s)
@@ -397,6 +399,10 @@ export class Walker {
   s: number
   target: number
   speed = 0
+  /** The pace of the walk under way, set when it starts so that it does not sag on the way. */
+  private pace = 0
+  /** A longer step for a longer way, so the legs do not have to hurry as much. */
+  private reachOut = 1
   private gait = 0
   private facing = 1
   private wantFacing = 1
@@ -428,7 +434,13 @@ export class Walker {
     if (this.still) { this.settle(); return }
     const way = s >= this.s ? 1 : -1
     this.wantFacing = way
-    this.phase = landingPhase(s * way, this.height, this.look.stride)
+    // A walking pace for a short way; brisker, with a longer step, for a long one, so nobody waits for the walk.
+    const H = this.height
+    const far = Math.abs(s - this.s) / H
+    const most = 2.8 + 1.4 * Math.min(1, Math.max(0, (far - 6) / 6))
+    this.pace = H * Math.min(most, Math.max(1.4, far / 1.1))
+    this.reachOut = Math.min(1.3, Math.max(1, this.pace / (1.7 * H)))
+    this.phase = landingPhase(s * way, H, this.look.stride * this.reachOut)
   }
 
   /** How to stand once still. `gaze` is 1 to look ahead, -1 back, 0 out at the viewer. */
@@ -478,10 +490,8 @@ export class Walker {
     }
 
     if (far > 0.4 && Math.abs(this.facing) > 0.55 && Math.sign(this.facing) === Math.sign(left || 1)) {
-      // A walking pace, stretched for a long way so that nobody waits for the walk.
-      const pace = H * Math.min(3.1, Math.max(1.25, far / (H * 1.1)))
       const slowing = Math.min(1, far / (H * 0.3))
-      const want = pace * (0.25 + 0.75 * slowing)
+      const want = this.pace * (0.25 + 0.75 * slowing)
       this.speed += (want - this.speed) * Math.min(1, h * 9)
       const move = Math.min(far, this.speed * h)
       this.s += Math.sign(left) * move
@@ -513,6 +523,7 @@ export class Walker {
     return {
       s: this.s,
       height: this.height,
+      reach: this.reachOut,
       gait: this.gait,
       facing: this.facing,
       phase: this.phase,
