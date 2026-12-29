@@ -1,0 +1,124 @@
+/*
+ * Home and the idea page.
+ * Ink (cobalt, solid) is what was taken from the reader's words and answers.
+ * Pencil (grey, dashed) is whatever is still open, and every stand-in for what they named.
+ */
+
+/* ── Home: the writing line ──────────────────────────────────────────────── */
+.ideas-compose { max-width: 980px; }
+.ideas-compose .take textarea { overflow: hidden; width: 100%; min-width: 0; }
+.ideas-compose .take textarea::placeholder { color: var(--graphite); }
+.ideas-compose .take textarea[readonly] { color: var(--graphite); }
+.ideas-prompt { font-family: var(--serif); font-weight: 400; font-size: var(--t-34); line-height: 1.1; letter-spacing: -0.012em; margin-top: clamp(36px, 7vh, 64px); }
+.ideas-prompt + .sr + .take { margin-top: 14px; }
+.ideas-send { display: flex; flex-wrap: wrap; align-items: center; gap: 10px 16px; margin-top: 14px; min-height: 46px; }
+.ideas-compose > .notice { margin-top: 12px; max-width: 720px; }
+.ideas-ways { margin-top: clamp(18px, 3vh, 28px); }
+.ideas-ways .chip { min-height: 44px; }
+.ideas-ways .chip:hover { border-color: var(--ink); }
+.ideas-spark { margin-top: 14px; max-width: 760px; font-size: var(--t-15); }
+.ideas-spark:empty { display: none; }
+.ideas-spark a, .ideas-news a { text-decoration-thickness: 1px; text-decoration-color: var(--pencil); text-underline-offset: 4px; }
+.ideas-spark a:hover, .ideas-news a:hover { text-decoration-color: var(--ink); }
+
+/* ── Home: lists ─────────────────────────────────────────────────────────── */
+.ideas-home .section { max-width: 980px; }
+.ideas-words::before { content: '\201C'; }
+.ideas-words::after { content: '\201D'; }
+.ideas-home .row { min-height: 44px; }
+.ideas-home .row .title { overflow-wrap: anywhere; }
+.ideas-go { font-size: var(--t-15); font-weight: 600; text-decoration: underline; text-decoration-thickness: 1.5px; text-underline-offset: 4px; }
+.ideas-meta { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 14px; }
+.ideas-meta .mark { font-size: var(--t-13); }
+.ideas-from { max-width: 36ch; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.ideas-news > li { display: grid; gap: 3px; padding: 12px 0; border-top: 1px solid var(--rule); }
+.ideas-news > li:last-child { border-bottom: 1px solid var(--rule); }
+.ideas-news a { overflow-wrap: anywhere; }
+.ideas-when::before { content: ' \00b7  '; white-space: pre; }
+.ideas-note { margin-top: 10px; }
+
+/* ── Home: welcome back ──────────────────────────────────────────────────── */
+.ideas-away { max-width: 980px; }
+.ideas-events { margin-top: clamp(16px, 3vh, 26px); }
+.ideas-events > li { grid-template-columns: 11.5em minmax(0, 1fr); }
+.ideas-events time { white-space: nowrap; }
+.ideas-events > li:last-child { border-bottom: 1px solid var(--rule); }
+.ideas-events a { text-decoration-thickness: 1.5px; text-underline-offset: 4px; }
+.ideas-ledger { margin-top: 14px; }
+.ideas-fills { display: grid; gap: 6px; margin-top: 8px; }
+.ideas-fills > li { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 10px; }
+.ideas-next { margin-top: 18px; }
+.ideas-next .btn { min-height: 44px; }
+
+/* ── Idea: the words and what was understood ─────────────────────────────── */
+.ideas-thought { font-weight: 400; max-width: 20em; overflow-wrap: anywhere; }
+.ideas-thought[data-long] { font-size: var(--t-26); line-height: 1.25; max-width: 34em; }
+.ideas-written { margin-top: 12px; }
+.ideas-read, .ideas-answers { margin-top: clamp(22px, 4vh, 36px); max-width: 860px; }
+.ideas-read > h2, .ideas-answers > h2 { font-size: var(--t-15); font-weight: 600; color: var(--graphite); margin-bottom: 8px; }
+.ideas-answers > h2 { margin-bottom: 2px; }
+.ideas-answers .answered { margin-top: 0; gap: 0; }
+.ideas-slots { margin-top: 12px; gap: 10px 26px; font-size: var(--t-17); }
+.ideas-slots > div { display: inline-flex; align-items: baseline; gap: 7px; white-space: nowrap; }
+.ideas-slots dd { margin: 0; font-weight: 400; white-space: normal; overflow-wrap: anywhere; }
+.ideas-ink { color: var(--cobalt); font-weight: 600; }
+.ideas-slots .tok.pending, .ideas-key .tok.pending { padding: 0 1px; margin: 0; font-weight: 400; }
+.ideas-key { margin-top: 12px; }
+.ideas-answers .answered button { min-height: 44px; font-size: var(--t-15); }
+.ideas-answers .answered button:disabled { cursor: progress; opacity: 0.6; }
+.ideas-change { margin-left: 10px; color: var(--ink); text-decoration: underline; text-decoration-thickness: 1.5px; text-underline-offset: 4px; }
+.answered button[aria-pressed='true'] .ideas-change { text-decoration: none; color: var(--cobalt); font-weight: 600; }
+
+/* ── Idea: one question at a time ────────────────────────────────────────── */
+.ideas-current { margin-top: 8px; }
+.ideas-current b { color: var(--ink); font-weight: 600; }
+.ideas-other { margin-top: 18px; }
+.ideas-other-row { display: flex; gap: 10px; }
+.ideas-other-row input { flex: 1 1 auto; min-width: 0; border-style: dashed; border-color: var(--pencil); }
+.ideas-other-row input:focus { border-style: solid; border-color: var(--ink); }
+.ideas-other-row .btn { min-height: 52px; flex: none; }
+.ideas-ask > .notice { margin-top: 14px; }
+.ideas-ask > .ideas-note { margin-top: 14px; }
+.ideas-keep { margin-top: 10px; margin-left: -10px; min-height: 44px; }
+
+/* ── Idea: research and proposals ────────────────────────────────────────── */
+.ideas-panel { margin-top: clamp(36px, 7vh, 64px); max-width: 980px; }
+.ideas-gap { margin-bottom: 12px; }
+.ideas-retry { margin-top: 12px; }
+.ideas-assets > li { display: grid; grid-template-columns: 4.6em minmax(0, 1fr) minmax(0, 1.25fr) minmax(0, 1.6fr); gap: 4px 24px; align-items: baseline; padding: 12px 0; border-top: 1px solid var(--rule); font-size: var(--t-15); }
+.ideas-assets > li:last-child { border-bottom: 1px solid var(--rule); }
+.ideas-symbol { font-size: var(--t-17); font-weight: 600; }
+.ideas-date { white-space: nowrap; }
+.ideas-source { display: block; }
+.ideas-related { max-width: 980px; }
+.ideas-lede { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 8px; }
+.ideas-stale { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 10px 20px; margin-bottom: 16px; }
+.ideas-proposals { margin-top: 14px; }
+.ideas-proposals > li:last-child .ideas-proposal { border-bottom: 1px solid var(--rule); }
+.ideas-proposal { max-width: 860px; }
+.ideas-proposal .line1 { font-size: clamp(24px, 2.4vw, 32px); letter-spacing: -0.01em; }
+.ideas-proposal b { font-weight: 600; }
+.ideas-fit { font-size: var(--t-15); padding-left: 12px; border-left: 2px solid var(--cobalt); max-width: 62ch; }
+.ideas-proposal[data-fit='proxy'] .ideas-fit, .ideas-proposal[data-fit='watch'] .ideas-fit { border-left: 2px dashed var(--pencil); }
+.ideas-ready { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 10px; }
+.ideas-assume { display: grid; gap: 2px; }
+.ideas-assume > li { padding-left: 14px; position: relative; }
+.ideas-assume > li::before { content: ''; position: absolute; left: 0; top: 0.72em; width: 7px; border-top: 1.5px solid var(--pencil); }
+.ideas-proposal .actions { margin-top: 4px; }
+.ideas-title { font-family: var(--serif); font-weight: 400; font-size: clamp(34px, 5vw, 56px); line-height: 1.05; letter-spacing: -0.018em; margin-bottom: 14px; }
+
+@media (max-width: 700px) {
+  .ideas-send .btn { width: 100%; }
+  .ideas-events > li { grid-template-columns: minmax(0, 1fr); }
+  .ideas-home .row { grid-template-columns: minmax(0, 1fr); }
+  .ideas-home .row .side { grid-row: auto; grid-column: 1; text-align: left; }
+  .ideas-from { max-width: 100%; }
+  .ideas-when { display: block; }
+  .ideas-when::before { content: none; }
+  .ideas-news a { font-size: var(--t-15); }
+  .ideas-assets > li { grid-template-columns: minmax(0, 1fr); }
+  .ideas-other-row { flex-wrap: wrap; }
+  .ideas-other-row .btn { width: 100%; }
+  .ideas-next .btn { flex: 1 1 46%; }
+  .ideas-proposal .actions .btn { width: 100%; }
+}

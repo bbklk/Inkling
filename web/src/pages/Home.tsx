@@ -1,3 +1,313 @@
+import { useEffect, useLayoutEffect, useMemo, useRef, useState, type FormEvent, type KeyboardEvent } from 'react'
+import { Link, useNavigate, useSearchParams } from 'react-router-dom'
+import { useQuery } from '@tanstack/react-query'
+import { ApiError, get } from '@/api/client'
+import { useCreateIdea, useHome } from '@/api/queries'
+import type { Activity, Fill, Home as HomeData, Idea, Strategy } from '@/api/types'
+import { Mark } from '@/components/Mark'
+import { plural, usd, utcStamp } from '@/lib/format'
+import {
+  awayEvents, eventText, EXAMPLE_VIEWS, headlineTitle, MAX_IDEA, unfinishedIdeas, usableHeadlines, type Headline,
+} from '@/lib/ideas'
+import { planText } from '@/lib/plan'
+import { modeName, statusView } from '@/lib/status'
+import { useSession } from '@/state/session'
+import '@/styles/ideas.css'
+
+/** Public headlines chosen by the server from the reader's own ideas. Never written here. */
+function useBrief() {
+  return useQuery({
+    queryKey: ['brief'] as const,
+    queryFn: async () => usableHeadlines((await get<{ news?: unknown }>('/api/me/brief')).news),
+    staleTime: 10 * 60_000,
+    retry: (count, error) => count < 1 && !(error instanceof ApiError && error.status >= 400 && error.status < 500),
+  })
+}
+
+type Spark = { kind: 'headline'; item: Headline } | { kind: 'example' }
+
+/** Server messages come with or without a full stop; shown inside a sentence they always end with one. */
+const message = (error: unknown) => {
+  const text = error instanceof Error && error.message ? error.message.trim() : 'Something went wrong.'
+  return /[.!?]$/.test(text) ? text : `${text}.`
+}
+
 export function Home() {
-  return <main className="page"><p className="quiet">This page is being built.</p></main>
+  const user = useSession((s) => s.user)
+  const home = useHome()
+  const brief = useBrief()
+  const create = useCreateIdea()
+  const navigate = useNavigate()
+  const [params] = useSearchParams()
+  const [text, setText] = useState(() => (params.get('idea') ?? '').slice(0, MAX_IDEA))
+  const [spark, setSpark] = useState<Spark | null>(null)
+  const line = useRef<HTMLTextAreaElement>(null)
+  const turn = useRef({ inspire: 0, interesting: 0 })
+
+  // Another screen can link here with a suggested first idea, also while this page is already open.
+  const suggested = params.get('idea')
+  useEffect(() => { if (suggested) setText(suggested.slice(0, MAX_IDEA)) }, [suggested])
+
+  // The line grows with what is written, so a long view is never hidden behind a scrollbar.
+  useLayoutEffect(() => {
+    const el = line.current
+    if (!el) return
+    el.style.height = 'auto'
+    el.style.height = `${el.scrollHeight}px`
+  }, [text])
+
+  const data = home.data ?? null
+  const name = user?.username ?? data?.user.username ?? ''
+  const headlines = brief.data ?? []
+  const away = useMemo(() => (data ? awayEvents(data.csrf_token, data.since_last_visit) : []), [data])
+  const waiting = useMemo(() => (data ? unfinishedIdeas(data.ideas, data.strategies) : []), [data])
+  const returning = away.length > 0
+
+  const focusLine = (value?: string) => {
+    if (value !== undefined) setText(value.slice(0, MAX_IDEA))
+    const el = line.current
+    if (!el) return
+    el.focus()
+    el.scrollIntoView({ block: 'center', behavior: 'auto' })
+    // The caret goes to the end once the new value has been rendered.
+    requestAnimationFrame(() => el.setSelectionRange(el.value.length, el.value.length))
+  }
+
+  // The seed words alone are not an idea yet.
+  const ready = text.trim().length > 0 && text.trim().toLowerCase() !== 'i think'
+
+  const submit = () => {
+    const value = text.trim()
+    if (!ready || create.isPending) return
+    create.mutate(value, { onSuccess: (idea) => navigate(`/idea/${idea.idea_id}`) })
+  }
+
+  const onSubmit = (e: FormEvent) => { e.preventDefault(); submit() }
+
+  const onKeyDown = (e: KeyboardEvent<HTMLTextAreaElement>) => {
+    // While an input method is composing (pinyin, kana), Enter picks a candidate and must not send.
+    if (e.key !== 'Enter' || e.shiftKey || e.nativeEvent.isComposing || e.keyCode === 229) return
+    e.preventDefault()
+    submit()
+  }
+
+  /** Real headlines when the server has any; otherwise an example view to start from. */
+  const offer = (which: 'inspire' | 'interesting') => {
+    const n = turn.current[which]++
+    if (headlines.length) {
+      // The two buttons walk the same list from opposite ends, so they rarely land on the same story.
+      const index = which === 'inspire' ? n % headlines.length : (headlines.length - 1 - (n % headlines.length))
+      setSpark({ kind: 'headline', item: headlines[index]! })
+      focusLine(text.trim() ? undefined : 'I think ')
+      return
+    }
+    const list = which === 'inspire' ? EXAMPLE_VIEWS : [...EXAMPLE_VIEWS].reverse()
+    setSpark({ kind: 'example' })
+    focusLine(list[n % list.length])
+  }
+
+  const left = MAX_IDEA - text.length
+
+  return (
+    <main className="page ideas-home">
+      {returning && data ? (
+        <Away name={name} data={data} events={away} continueWith={waiting[0]} onNew={() => focusLine()} />
+      ) : (
+        <div className="ask">
+          <h1>Hey, {name}.</h1>
+          <p className="lead">What&rsquo;s your take today?</p>
+        </div>
+      )}
+
+      <form className="ideas-compose" onSubmit={onSubmit} aria-busy={create.isPending}>
+        {returning && <h2 className="ideas-prompt">What&rsquo;s your take today?</h2>}
+        <label className="sr" htmlFor="ideas-line">Your idea, in your own words</label>
+        <div className="take">
+          <textarea
+            id="ideas-line"
+            ref={line}
+            rows={1}
+            value={text}
+            maxLength={MAX_IDEA}
+            placeholder="I think&hellip;"
+            readOnly={create.isPending}
+            onChange={(e) => { setText(e.target.value); if (create.isError) create.reset() }}
+            onKeyDown={onKeyDown}
+            aria-describedby="ideas-line-help"
+            autoCapitalize="sentences"
+            enterKeyHint="send"
+          />
+        </div>
+        <div className="ideas-send">
+          <button className="btn ink" type="submit" disabled={create.isPending || !ready}>Shape it</button>
+          {create.isPending ? (
+            <span className="busy" role="status">Reading your words</span>
+          ) : (
+            <span className="tiny quiet" id="ideas-line-help">
+              English or Chinese. Enter sends it, Shift+Enter starts a new line.
+              {left <= 200 && <span className="num"> {left === 0 ? 'That is the 1,500 character limit.' : `${plural(left, 'character')} left.`}</span>}
+            </span>
+          )}
+        </div>
+        {create.isError && (
+          <p className="notice error" role="alert">
+            Your idea was not saved. {message(create.error)} Your words are still in the line, so you can try again.
+          </p>
+        )}
+
+        <div className="chips ideas-ways" role="group" aria-label="Ways to start">
+          <button type="button" className="chip" onClick={() => focusLine(text.trim() ? undefined : 'I think ')}>I have an idea</button>
+          <button type="button" className="chip" onClick={() => { setSpark(null); focusLine('Buy $20 of ETH now') }}>I want to trade</button>
+          <button type="button" className="chip" onClick={() => offer('inspire')}>Inspire me</button>
+          <button type="button" className="chip" onClick={() => { setSpark(null); focusLine('I\u2019m nervous about the market this month.') }}>I&rsquo;m worried</button>
+          <button type="button" className="chip" onClick={() => offer('interesting')}>Show me something interesting</button>
+        </div>
+        <div className="ideas-spark" aria-live="polite">
+          {spark?.kind === 'headline' && (
+            <p>
+              In the news:{' '}
+              <a href={spark.item.url} target="_blank" rel="noopener noreferrer">{headlineTitle(spark.item)}</a>{' '}
+              <span className="quiet num">{spark.item.source}, {utcStamp(spark.item.published_at)}.</span>{' '}
+              What do you think happens next?
+            </p>
+          )}
+          {spark?.kind === 'example' && <p className="quiet">An example view, not advice. Change it until it says what you think.</p>}
+        </div>
+      </form>
+
+      {home.isPending && <p className="busy section" role="status">Loading your ideas and strategies</p>}
+      {home.isError && (
+        <div className="section">
+          <p className="notice error" role="alert">Your ideas and strategies could not be loaded. {message(home.error)}</p>
+          <button className="btn line small" style={{ marginTop: 12 }} onClick={() => home.refetch()}>Try again</button>
+        </div>
+      )}
+
+      {data && waiting.length > 0 && (
+        <section className="section" aria-labelledby="ideas-waiting">
+          <h2 id="ideas-waiting">Pick up where you left off</h2>
+          <ul className="rows">
+            {waiting.map((idea) => <li key={idea.idea_id}><WaitingIdea idea={idea} /></li>)}
+          </ul>
+        </section>
+      )}
+
+      {data && (
+        <section className="section" aria-labelledby="ideas-strategies">
+          <h2 id="ideas-strategies">Your strategies</h2>
+          {data.strategies.length === 0 ? (
+            <p className="empty">
+              {waiting.length > 0
+                ? 'No strategies yet. Finish an idea above and its strategies appear here.'
+                : 'No strategies yet. Write what you think in the line above and it becomes your first one.'}
+            </p>
+          ) : (
+            <ul className="rows">
+              {data.strategies.map((s) => <li key={s.strategy_id}><StrategyRow strategy={s} /></li>)}
+            </ul>
+          )}
+        </section>
+      )}
+
+      {headlines.length > 0 && (
+        <section className="section" aria-labelledby="ideas-news">
+          <h2 id="ideas-news">In the news</h2>
+          <ul className="ideas-news">
+            {headlines.slice(0, 5).map((h) => (
+              <li key={h.url}>
+                <a href={h.url} target="_blank" rel="noopener noreferrer">{headlineTitle(h)}</a>
+                <span className="tiny quiet num">{h.source} &middot; {utcStamp(h.published_at)} &middot; opens the original</span>
+              </li>
+            ))}
+          </ul>
+          <p className="tiny quiet ideas-note">Public headlines, listed as published. Inkling did not write or check them.</p>
+        </section>
+      )}
+    </main>
+  )
+}
+
+function WaitingIdea({ idea }: { idea: Idea }) {
+  return (
+    <Link className="row" to={`/idea/${idea.idea_id}`}>
+      <span className="title ideas-words">{idea.text}</span>
+      <span className="meta">
+        {idea.question ? <>Waiting for your answer: {idea.question.question}</> : 'Ready for strategies'}
+        {idea.created_at ? <span className="num ideas-when">Written {utcStamp(idea.created_at)}</span> : null}
+      </span>
+      <span className="side ideas-go">Continue</span>
+    </Link>
+  )
+}
+
+function StrategyRow({ strategy }: { strategy: Strategy }) {
+  const view = statusView(strategy.status, strategy.plan.mode)
+  return (
+    <Link className="row" to={`/strategy/${strategy.strategy_id}`}>
+      <span className="title">{planText(strategy.plan)}</span>
+      <span className="meta ideas-meta">
+        <Mark kind={view.kind}>{view.label}</Mark>
+        <span className="num">Version {strategy.version}</span>
+        <span>{modeName[strategy.plan.mode]}</span>
+        <span className="ideas-from">From &ldquo;{strategy.original_idea}&rdquo;</span>
+      </span>
+      <span className="side ideas-go">Open</span>
+    </Link>
+  )
+}
+
+const fillWords = (f: Fill) => `${f.side === 'buy' ? 'Bought' : 'Sold'} ${f.quantity} ${f.symbol} at ${usd(f.price)}`
+
+function Away({ name, data, events, continueWith, onNew }: {
+  name: string; data: HomeData; events: Activity[]; continueWith: Idea | undefined; onNew: () => void
+}) {
+  const sentence = (id: string | undefined) => {
+    const s = id ? data.strategies.find((x) => x.strategy_id === id) : undefined
+    return s ? planText(s.plan) : null
+  }
+  const since = events.reduce((t, e) => Math.min(t, e.time), Infinity)
+  const fills = data.portfolio.fills.filter((f) => f.time >= since)
+  // Long absences can hold many events; the newest are the ones worth leading with.
+  const shown = events.slice(-6).reverse()
+
+  return (
+    <div className="ask ideas-away">
+      <h1>Welcome back, {name}.</h1>
+      <p className="lead">Here&rsquo;s what happened while you were away</p>
+      <ul className="timeline ideas-events">
+        {shown.map((e) => (
+          <li key={e.cursor}>
+            <time className="num" dateTime={new Date(e.time * 1000).toISOString()}>{utcStamp(e.time)}</time>
+            <span>
+              {eventText(e)}
+              {e.strategy_id && <>: <Link to={`/strategy/${e.strategy_id}`}>{sentence(e.strategy_id) ?? 'open the strategy'}</Link></>}
+            </span>
+          </li>
+        ))}
+      </ul>
+      {events.length > shown.length && (
+        <p className="tiny quiet ideas-note">Showing the latest {shown.length} of {events.length} events. The rest are under Activity.</p>
+      )}
+      <p className="small ideas-ledger num">
+        {fills.length === 0 ? 'No orders filled in that time.' : `${plural(fills.length, 'order')} filled in that time.`}{' '}
+        {data.portfolio.accounts.map((a) => `${usd(a.cash)} of test money in ${modeName[a.mode] ?? a.mode}`).join(', ')}.
+      </p>
+      {fills.length > 0 && (
+        <ul className="ideas-fills small num">
+          {fills.slice(0, 4).map((f) => (
+            <li key={f.oid}>
+              <Mark kind={f.mode === 'Testnet' ? 'testnet' : 'simulated'} />
+              <span>{fillWords(f)}, {utcStamp(f.time)}</span>
+            </li>
+          ))}
+        </ul>
+      )}
+      <nav className="actions ideas-next" aria-label="What to do next">
+        <Link className="btn line small" to="/activity">See what happened</Link>
+        {continueWith && <Link className="btn line small" to={`/idea/${continueWith.idea_id}`}>Continue my idea</Link>}
+        <Link className="btn line small" to="/portfolio">Check my portfolio</Link>
+        <button type="button" className="btn line small" onClick={onNew}>Start something new</button>
+      </nav>
+    </div>
+  )
 }

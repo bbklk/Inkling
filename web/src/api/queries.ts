@@ -6,6 +6,7 @@ import type {
 } from './types'
 import { newId } from '@/lib/format'
 import { useSession } from '@/state/session'
+import { awayEvents } from '@/lib/ideas'
 
 export const keys = {
   health: ['health'] as const,
@@ -39,6 +40,7 @@ export function useHome(enabled = true) {
         session.signIn(home.user)
         const last = home.since_last_visit.reduce((m, e) => Math.max(m, e.cursor ?? 0), 0)
         if (last) session.seedCursor(last)
+        awayEvents(home.csrf_token, home.since_last_visit)
         return home
       } catch (error) {
         if (error instanceof ApiError && error.status === 401) {

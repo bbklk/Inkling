@@ -20,7 +20,7 @@ describe('plan wording', () => {
 
   it('joins grouped conditions with the right word', () => {
     const both = { op: 'all' as const, children: [{ op: 'drop' as const, value: 3 }, { op: 'rsi_below' as const, value: 30, period: 14 }] }
-    expect(conditionText(both, 'instruction')).toBe('if it drops 3% from the price when you confirm and if RSI(14) is below 30')
+    expect(conditionText(both, 'instruction')).toBe('if it drops 3% from the price when you wrote the idea and if RSI(14) is below 30')
     expect(conditionText({ ...both, op: 'any' }, 'utc_open')).toContain(' or ')
   })
 

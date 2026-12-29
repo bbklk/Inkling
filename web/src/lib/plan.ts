@@ -5,7 +5,7 @@ export type Op = Condition['op']
 
 export const basisText: Record<Plan['basis'], string> = {
   utc_open: 'today\u2019s UTC open',
-  instruction: 'the price when you confirm',
+  instruction: 'the price when you wrote the idea',
 }
 
 /** Sliders offered for each condition. Anything absent is shown as plain words. */
