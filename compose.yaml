@@ -1,6 +1,5 @@
 x-app: &app
   image: ${COMPOSE_PROJECT_NAME:-inkling}-server
-  build: .
   restart: unless-stopped
   depends_on:
     postgres: {condition: service_healthy}
@@ -31,6 +30,7 @@ services:
       timeout: 3s
       retries: 20
   api:
+    build: .
     <<: *app
     environment:
       <<: *common
@@ -45,6 +45,7 @@ services:
       timeout: 4s
       retries: 15
   worker:
+    pull_policy: never
     <<: *app
     depends_on:
       api: {condition: service_healthy}
