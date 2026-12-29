@@ -141,6 +141,9 @@ export interface LastCheck {
   distance_pct?: number
 }
 export interface Strategy extends VersionRequest {
+  source_post_id?: string | null
+  source_creator?: string | null
+  source_demo?: boolean | null
   idea_id?: string
   analysis?: Analysis | null
   original_idea: string
@@ -399,6 +402,7 @@ export interface CouncilResponse extends VersionRequest {label: string; views: C
 
 // Community
 export interface ReplaySummary extends ReplayCosts {
+  data_version?: string | null
   trigger_days?: number | null
   total_return_pct: number
   max_drawdown_pct: number
@@ -411,7 +415,13 @@ export interface ReplaySummary extends ReplayCosts {
   benchmark_return_pct: number | null
   allocation_return_pct: number | null
 }
+export interface CreatorAvatar {initials: string; color: string; background: string; motif: string}
+export interface CreatorProfile {username: string; personality: string; bio: string; avatar: CreatorAvatar}
+export interface RegisteredActivity {follower_count: number; following_amount: Money; remix_count: number}
 export interface Post {
+  activity_label: string
+  simulated_activity: boolean
+  registered_activity: RegisteredActivity
   id: string
   creator: string
   title: string
@@ -431,12 +441,27 @@ export interface Post {
   replay?: ReplaySummary | null
   replay_error?: string | null
 }
-export interface PublishedPost extends Post {demo: false; thesis: string; replay: ReplaySummary}
-export interface DemoPost extends Post {demo: true; thesis: string; replay: ReplaySummary | null; replay_error: string | null}
+export interface PublishedPost extends Post {demo: false; simulated_activity: false; thesis: string; replay: ReplaySummary}
+/** Only the audience and fee fields are simulated. Never sum these with registered_activity. */
+export interface DemoPost extends Post {
+  demo: true
+  simulated_activity: true
+  activity_as_of: UTC
+  creator_profile: CreatorProfile
+  follower_count: number
+  following_amount: Money
+  remix_count: number
+  creator_earnings: Money
+  thesis: string
+  replay: ReplaySummary | null
+  replay_error: string | null
+}
 export interface PublishInput extends VersionRequest {title: string; thesis: string; fee_pct?: string}
 export interface RemixInput extends RequestId {amount?: Money | null}
 export interface JoinInput extends RequestId {amount: Money; confirmed_version: number}
 export interface Subscription {
+  source_demo?: boolean
+  fee_recipient?: 'registered_creator' | 'simulated_creator'
   post_id: string
   strategy_id: string
   amount: Money

@@ -6,6 +6,7 @@ from pydantic import BaseModel, Field
 
 from .account_contracts import (
     CommunityReplay,
+    CommunitySource,
     EquityPoint,
     FillRecord,
     NewsHeadline,
@@ -199,7 +200,7 @@ class EditedStrategyResponse(StrategyResponse):
     diff: dict[str, tuple[Any, Any]]
 
 
-class StrategyVersion(Spec, extra="allow"):
+class StrategyVersion(Spec, CommunitySource, extra="allow"):
     """Version records are immutable snapshots without the current run status."""
 
     idea_id: str | None = None

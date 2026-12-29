@@ -71,3 +71,11 @@ The same workflow supports market themes such as interest rates, utility demand 
 Run `uv run --frozen pytest -q` for the offline suite. With Docker and a local `postgres:16-alpine` image, run `uv run --frozen python -m tests.postgres_recovery` from the repository root. It creates a disposable database, races eight HTTP confirmations, interrupts the process after the durable submission record, restarts PostgreSQL and verifies a partial fill in a fresh process. The venue is simulated. The test needs no signing key or model credentials.
 
 See the [replay and order evidence](contracts/README.md#replay-and-order-evidence) for denominators, fee assumptions and recovery semantics. If the exchange cannot resolve an order ID, investigate the exchange record before considering another order. A missing acknowledgement does not establish rejection.
+
+## Community examples
+
+The signed-in Discover API includes 20 fictional creators with labeled audience statistics. Their profiles and audience do not change strategy performance. Historical results come from 30 completed UTC days of market bars. Follow or remix any example to create a private simulation draft. Joining a registered creator also starts a time-based simulated management fee. Leaving stops further fees and preserves the accrued amount.
+
+For the API flow and the two sources of activity, see [community audience and creator income](contracts/README.md#community-audience-and-creator-income). The catalog start day is persisted by the first successful request after migration 002. Existing deployments should run `alembic upgrade head` before starting the new API. Docker Compose runs migrations on startup.
+
+Run `uv run --frozen pytest -q tests/test_community*.py tests/test_seeded_community_api.py tests/test_creator_lifecycle.py` to exercise every demo ID, registered-user billing, replay consistency, isolation and retries without sending an order.

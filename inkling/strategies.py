@@ -506,7 +506,19 @@ def compare_idea(id: str, body: Comparison, user: User, db: DB):
     )
 
 
-def save(db, user, text, title, why, plan, id=None, version=1, idea=None, idea_id=None):
+def save(
+    db,
+    user,
+    text,
+    title,
+    why,
+    plan,
+    id=None,
+    version=1,
+    idea=None,
+    idea_id=None,
+    provenance=None,
+):
     id = id or uid()
     if plan.basis == "instruction" and plan.reference is None:
         if (
@@ -534,6 +546,10 @@ def save(db, user, text, title, why, plan, id=None, version=1, idea=None, idea_i
         ],
         created_at=now(),
     ).model_dump()
+    if provenance:
+        for field in ("source_post_id", "source_demo", "source_creator"):
+            if field in provenance:
+                spec[field] = provenance[field]
     if plan.mode == "Testnet":
         spec["validated_testnet_origin"] = True
     if idea is not None or idea_id:
@@ -740,6 +756,7 @@ def edit(id: str, body: Edit, user: User, db: DB):
         id,
         s["version"] + 1,
         idea_id=s.get("idea_id"),
+        provenance=s,
     )
     return dict(
         **present(updated, body.request_id),

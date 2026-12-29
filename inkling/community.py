@@ -10,12 +10,13 @@ from sqlalchemy import Numeric, cast, func, select
 
 from . import account_contracts as ac
 from .auth import DB, User
+from .community_seeds import seed_fields
 from .db import get, put, record, rows, uid
 from .history import DAY, MarketDataProvider, replay
 from .market import now
 from .research import brief
 from .rules import Plan
-from .schema1 import tables, users
+from .schema1 import community_catalog, tables, users
 from .strategies import RequestId, Revision, current, save
 
 router = APIRouter(prefix="/api")
@@ -53,6 +54,7 @@ def summary(result, amount):
         "total_return_pct",
         "max_drawdown_pct",
         "source",
+        "data_version",
         "start",
         "end",
         "trigger_days",
@@ -114,7 +116,38 @@ def once(db, user, action, body, perform, post_id=None):
     return response
 
 
-def lookup(db, id, *, lock=False, include_hidden=False):
+def launch_day(db, end):
+    """Anchor creation dates once, including on concurrent first visits."""
+    table = community_catalog
+    catalog = "community-v1"
+    query = select(table.c.launch_day).where(table.c.catalog == catalog)
+    original = db.scalar(query)
+    if original is not None:
+        return original
+    if db.get_bind().dialect.name == "postgresql":
+        from sqlalchemy.dialects.postgresql import insert
+    else:
+        from sqlalchemy.dialects.sqlite import insert
+    db.execute(
+        insert(table)
+        .values(catalog=catalog, launch_day=end)
+        .on_conflict_do_nothing(index_elements=[table.c.catalog])
+    )
+    return db.scalar(query)
+
+
+def lookup(db, id, *, lock=False, include_hidden=False, end=None):
+    if id.startswith("demo-"):
+        # Immutable catalog entries do not have a registered owner. They can
+        # only be copied into the caller's own simulation workspace.
+        if end is None:
+            end = now() // DAY * DAY
+        post = next(
+            (p for p in demo_posts(end, launch_day(db, end)) if p["id"] == id), None
+        )
+        if post is None:
+            raise HTTPException(404, "Post not found")
+        return None, post
     t = tables["community_posts"]
     q = select(t.c.user_id, t.c.body).where(t.c.id == id)
     row = db.execute(q.with_for_update() if lock else q).first()
@@ -181,19 +214,32 @@ def decorate(db, records, user):
     for creator, post in records:
         id = post["id"]
         count, amount = totals.get(id, (0, "0.00"))
-        posts.append(
-            post
-            | {
-                "strategy_id": post.get("strategy_id"),
-                "theme": theme(post["plan"]),
-                "follower_count": count,
-                "following_amount": amount,
-                "remix_count": remixes.get(id, 0),
-                "is_owner": creator == user,
-                "published": post.get("published", True),
-                "replay": summary(post["replay"], post["plan"]["amount"]),
-            }
+        registered = dict(
+            follower_count=count,
+            following_amount=amount,
+            remix_count=remixes.get(id, 0),
         )
+        common = dict(
+            registered_activity=registered,
+            is_owner=creator == user,
+            published=post.get("published", True),
+            strategy_id=post.get("strategy_id"),
+            theme=theme(post["plan"]),
+        )
+        if post["demo"]:
+            # Never mutate cached catalog records or combine the two audiences.
+            posts.append(post | common)
+        else:
+            posts.append(
+                post
+                | common
+                | registered
+                | dict(
+                    simulated_activity=False,
+                    activity_label="Registered users · simulated allocations",
+                    replay=summary(post["replay"], post["plan"]["amount"]),
+                )
+            )
     return posts
 
 
@@ -268,10 +314,15 @@ def copy(db, user, post, amount):
         user,
         post["thesis"],
         post["title"],
-        "Based on "
+        ("Based on fictional demo creator " if post["demo"] else "Based on ")
         + post["creator"]
         + ". New simulation uses UTC open and no original deadline.",
         plan,
+        provenance={
+            "source_post_id": post["id"],
+            "source_demo": post["demo"],
+            "source_creator": post["creator"],
+        },
     )
 
 
@@ -320,6 +371,10 @@ def join(id: str, body: Join, user: User, db: DB):
         s = copy(db, user, post, body.amount)
         sub = {
             "post_id": id,
+            "source_demo": post["demo"],
+            "fee_recipient": "simulated_creator"
+            if post["demo"]
+            else "registered_creator",
             "title": post["title"],
             "strategy_id": s["strategy_id"],
             "amount": body.amount,
@@ -330,6 +385,8 @@ def join(id: str, body: Join, user: User, db: DB):
             "activation_required": True,
         }
         put(db, "subscriptions", user, id, sub)
+        if post["demo"]:
+            return sub
         put(
             db,
             "fee_ledger",
@@ -358,6 +415,14 @@ def leave(id: str, body: RequestId, user: User, db: DB):
         if sub["status"] == "STOPPED":
             return sub
         creator, post = lookup(db, id, lock=True, include_hidden=True)
+        changes = {
+            "status": "STOPPED",
+            "stopped_at": now(),
+            "activation_required": False,
+            "title": post["title"],
+        }
+        if post["demo"]:
+            return put(db, "subscriptions", user, id, sub | changes)
         ledger = tables["fee_ledger"].c
         entry = db.execute(
             select(ledger.key, ledger.body)
@@ -368,12 +433,6 @@ def leave(id: str, body: RequestId, user: User, db: DB):
             )
             .with_for_update()
         ).one()
-        changes = {
-            "status": "STOPPED",
-            "stopped_at": now(),
-            "activation_required": False,
-            "title": post["title"],
-        }
         put(db, "fee_ledger", creator, entry.key, entry.body | changes)
         record(db, creator, "UNFOLLOWED", post_id=id, amount=sub["amount"])
         return put(db, "subscriptions", user, id, sub | changes)
@@ -472,37 +531,35 @@ DEMO = [
 ]
 
 
+def demo_plan(i):
+    _, symbol, op, value = DEMO[i]
+    return Plan(
+        symbol=symbol,
+        entry={"op": op, "value": value},
+        amount="100",
+        side="sell" if i == 9 else "buy",
+        exit_minutes=43200,
+        installments=4 if i == 10 else 1,
+    )
+
+
 @lru_cache(maxsize=2)
-def demo_posts(end):
+def demo_posts(end, launch_day):
     posts = []
-    for i, (title, symbol, op, value) in enumerate(DEMO):
-        plan = Plan(
-            symbol=symbol,
-            entry={"op": op, "value": value},
-            amount="100",
-            side="sell" if i == 9 else "buy",
-            exit_minutes=43200,
-            installments=4 if i == 10 else 1,
-        )
+    for i, (title, symbol, _, _) in enumerate(DEMO):
+        plan = demo_plan(i)
         posts.append(
             {
-                "id": "demo-" + str(i),
-                "creator": ("Alex" if i % 2 == 0 else "Sam") + f" {i % 12 + 1:02d}",
+                **seed_fields(i, end, launch_day=launch_day),
                 "title": title,
                 "plan": plan.model_dump(),
-                "demo": True,
                 "version": 1,
-                "fee_pct": "1",
-                "created_at": end,
                 "strategy_id": None,
                 "theme": theme(plan.model_dump()),
                 "thesis": (
                     f"Test a simulated {plan.side} of {symbol} using "
                     f"{demo_signal(plan)} over 30 days. No live orders."
                 ),
-                "follower_count": 0,
-                "following_amount": "0.00",
-                "remix_count": 0,
                 "is_owner": False,
                 "published": True,
             }
@@ -539,12 +596,13 @@ def demo_reports(end, symbol, history):
     except HTTPException:
         return {}
     reports = {}
-    for post in demo_posts(end):
-        if post["plan"]["symbol"] != symbol:
+    # Historical returns are independent of creator profiles and audience data.
+    for i, (_, asset, _, _) in enumerate(DEMO):
+        if asset != symbol:
             continue
-        plan = Plan(**post["plan"])
+        plan = demo_plan(i)
         try:
-            reports[post["id"]] = summary(replay(plan, 30, end, series), plan.amount)
+            reports[f"demo-{i}"] = summary(replay(plan, 30, end, series), plan.amount)
         except HTTPException:
             continue
     return reports
@@ -558,7 +616,7 @@ def demo_batch(end, refresh, history):
     ]
 
 
-def examples(ts):
+def examples(ts, original_day):
     end = ts // DAY * DAY
     with _batch_lock:
         jobs = demo_batch(end, ts // 300, MarketDataProvider.history)
@@ -575,7 +633,7 @@ def examples(ts):
             if p["id"] in reports
             else "Replay not available yet. Retry later.",
         }
-        for p in demo_posts(end)
+        for p in demo_posts(end, original_day)
     ]
 
 
@@ -588,8 +646,11 @@ def discover(user: User, db: DB):
         .order_by(t.time.desc(), t.id.desc())
         .limit(100)
     ).all()
+    ts = now()
+    demos = examples(ts, launch_day(db, ts // DAY * DAY))
+    records = public + [(None, p) for p in demos]
     return {
-        "posts": decorate(db, public, user) + examples(now()),
+        "posts": decorate(db, records, user),
         "following": [
             s
             for s in rows(db, "subscriptions", user, limit=None)
@@ -600,18 +661,15 @@ def discover(user: User, db: DB):
 
 @router.get("/community/{id}", responses={200: {"model": ac.CommunityDetailResponse}})
 def detail(id: str, user: User, db: DB):
-    if id.startswith("demo-"):
-        post = next((p for p in demo_posts(now() // DAY * DAY) if p["id"] == id), None)
-        if not post:
-            raise HTTPException(404, "No example")
-        result = replay(Plan(**post["plan"]), 30, post["created_at"])
+    end = now() // DAY * DAY
+    record = lookup(db, id, end=end)
+    post = decorate(db, [record], user)[0]
+    result = replay(Plan(**post["plan"]), 30, end)
+    if post["demo"]:
         post = post | {
             "replay": summary(result, post["plan"]["amount"]),
             "replay_error": None,
         }
-    else:
-        post = decorate(db, [lookup(db, id)], user)[0]
-        result = replay(Plan(**post["plan"]))
     return {"post": post, "backtest": result}
 
 

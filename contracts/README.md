@@ -7,7 +7,7 @@ For a same-origin dev proxy preserve the browser Host and Origin. Cookies requir
 
 POST /api/ideas with IdeaInput. Submit one {request_id,field,answer} at a time to /api/ideas/{id}/answers. POST {request_id} to /api/ideas/{id}/strategies for {request_id,strategies: Strategy[]}. Defaults are proposals. Review all fields. POST VersionRequest with patch (partial Plan) or instruction to /api/strategies/{id}/versions. POST VersionRequest to /backtest, /pause, /resume, /cancel, /close or /explain under the same strategy. POST Activation to /activate after a 30-day replay. A 409 means refresh the version or check readiness. A Testnet readiness failure never authorizes a fallback. GET /api/strategies/{id} restores strategy, versions and backtest. Use GET /api/me/home for dashboard summaries.
 
-Use /compare, /stress and /council with VersionRequest. Public news metadata is available at GET /api/me/brief. GET /api/discover returns posts and following. GET /api/community/{id} returns a current replay. Demo posts are read-only. Publish a backtested version using VersionRequest plus title, thesis and optional fee_pct. Join a user post using {request_id,amount,confirmed_version} or remix with {request_id,amount}. Following accrues illustrative fees on committed simulation AUM. The follower must separately replay and confirm their private simulation before any execution. No wallet transfer occurs.
+Use /compare, /stress and /council with VersionRequest. Public news metadata is available at GET /api/me/brief. GET /api/discover returns posts and following. GET /api/community/{id} returns a current replay. Both demo posts and other users’ public posts support Join and Remix. Publish a backtested version using VersionRequest plus title, thesis and optional fee_pct. Join a post using {request_id,amount,confirmed_version} or remix with {request_id,amount}. Following accrues illustrative fees on committed simulation AUM. The follower must separately replay and confirm their private simulation before any execution. No wallet transfer occurs.
 
 ## Public market preview
 
@@ -78,3 +78,26 @@ Use `analysis.indicators` for the current idea or strategy version. Catalogue in
 - `return_scope=isolated_replay` means a single strategy with idle cash. `allocation_return_pct` uses `allocation_usd`. `account_impact_usd` is the strategy contribution in dollars and `account_impact_pp` the contribution in percentage points of initial equity. `portfolio_return_pct` is the percentage change in the simulated portfolio's full equity. With one strategy and no other flows the last two rates have equal numerical values. These fields do not estimate the user's personal account return.
 - Keep `trigger_days`, `entry_count`, `exit_count`, `round_trip_count` and `fill_count` separate. Read `trades[].role` for each fill, especially shorts. A staged entry can have several fills in one round trip.
 - Show `requested_hold_minutes` beside `actual_hold_minutes` and `holding_note`. An open position has elapsed time and no realized holding duration. No entry has neither. A time exit with `holding_rounded_up=true` waited for the next available open.
+
+## Community audience and creator income
+
+Use the authenticated `GET /api/discover` response for the wall. The post summary includes `replay.data_version`, source and UTC bounds when available. A cold feed may return a null replay and a retry message. Never substitute a return or count in that case. Fetch `GET /api/community/{id}` for the full curve and individual fills.
+
+| Field | Fictional demo post | Registered creator post |
+| --- | --- | --- |
+| `demo` and `simulated_activity` | Both true | Both false |
+| `creator` | Stable fictional username | Registered username |
+| `creator_profile` | Username, personality, bio and avatar with initials, foreground color, background and motif | Omitted |
+| `created_at` | Fixed publication time seeded at first catalog use | Actual publication time |
+| `follower_count`, `following_amount`, `remix_count` | Illustrative audience, AUM in simulated USD and remixes | Registered participants, simulated USD and actual remix actions |
+| `creator_earnings`, `activity_as_of` | Illustrative USD fees through the snapshot at UTC midnight | Omitted. The owner sees private accruals under `/api/creator/earnings` |
+| `registered_activity` | Counts and AUM from registered actions on this example only | Same three totals as the top-level fields |
+
+Show the Demo badge and `activity_label` with fictional statistics. Never add the two sets of counts. No simulated identity is an account. No demo audience member generates a registered creator receipt. Real user actions always use simulated funds. The historical replay uses the plan and market bars independently of these statistics.
+
+A participant can join or remix any of `demo-0` through `demo-19`. The demo flag identifies the source and never disables these two actions. A demo cannot be unpublished. A registered creator cannot join or remix their own post. Use `is_owner` for that check.
+
+1. Send `POST /api/community/demo-0/join` with `{"request_id":"follow-1","amount":"100","confirmed_version":1}`. The receipt has `source_demo=true`, `fee_recipient="simulated_creator"` and the private strategy ID. A registered creator uses `fee_recipient="registered_creator"`. A mismatched public version returns 409.
+2. Send `POST /api/community/demo-0/remix` with `{"request_id":"remix-1","amount":"50"}`. A remix makes a separate draft and never starts billing. Private strategy versions retain `source_post_id`, `source_creator` and `source_demo`. Neither action activates a strategy.
+3. Send `POST /api/community/demo-0/leave` with `{"request_id":"leave-1"}`. This stops following and leaves the private copy untouched. Reusing a request ID replays the original receipt. Reload `/api/discover` for current following state. Use new IDs for new actions, including a rejoin.
+4. For a registered creator, `GET /api/creator/earnings` reports active AUM, distinct active followers, current daily fee and cumulative accrued fees. Each interval earns allocation × annual percent × active seconds / (100 × 365 × 86400). Upon leaving, the interval closes, its daily fee goes to zero and accrued income remains visible. Rejoining opens a fresh interval.

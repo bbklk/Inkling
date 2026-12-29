@@ -58,3 +58,11 @@ investment_journal predictions""".split():
         Column("body", JSON, nullable=False),
         UniqueConstraint("user_id", "key"),
     )
+
+# A catalog is shared by all users and has no login or account balance.
+community_catalog = Table(
+    "community_catalog",
+    metadata,
+    Column("catalog", String, primary_key=True),
+    Column("launch_day", Integer, nullable=False),
+)

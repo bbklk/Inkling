@@ -152,7 +152,7 @@ def test_demo_summaries_cached_and_partial_failure(monkeypatch):
             assert post["replay"] is None and post["replay_error"]
         else:
             assert post["replay"]["source"] == "fixture"
-    assert reader.post("/api/community/demo-0/remix", json=REQUEST).status_code == 404
+    assert reader.post("/api/community/demo-999/remix", json=REQUEST).status_code == 404
 
 
 def test_parallel_retries_make_one_copy(monkeypatch):

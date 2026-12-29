@@ -153,7 +153,13 @@ class SavedIdea(BaseModel, extra="allow"):
     analysis: dict[str, Any] | None = None
 
 
-class SavedStrategy(BaseModel, extra="allow"):
+class CommunitySource(BaseModel):
+    source_post_id: str | None = None
+    source_creator: str | None = None
+    source_demo: bool | None = None
+
+
+class SavedStrategy(CommunitySource, extra="allow"):
     """Stored strategies and remixes do not require a request envelope."""
 
     strategy_id: str
@@ -196,6 +202,7 @@ class ReplayInterpretation(BaseModel):
 
 
 class ReplaySummary(ReplayInterpretation):
+    data_version: str | None = None
     trigger_days: int | None = None
     replay_version: int | None = None
     closed_trade_count: int | None = None
@@ -213,7 +220,31 @@ class ReplaySummary(ReplayInterpretation):
     allocation_return_pct: float | None = None
 
 
+class CreatorAvatar(BaseModel):
+    initials: str
+    color: str
+    background: str
+    motif: str
+
+
+class CreatorProfile(BaseModel):
+    username: str
+    personality: str
+    bio: str
+    avatar: CreatorAvatar
+
+
+class RegisteredActivity(BaseModel):
+    """Registered participants only. Allocations use simulation dollars."""
+
+    follower_count: int
+    following_amount: str
+    remix_count: int
+
+
 class CommunityPost(BaseModel):
+    activity_label: str
+    registered_activity: RegisteredActivity
     id: str
     creator: str
     title: str
@@ -231,12 +262,22 @@ class CommunityPost(BaseModel):
 
 
 class PublishedPost(CommunityPost):
+    simulated_activity: Literal[False]
     demo: Literal[False]
     thesis: str
     replay: ReplaySummary
 
 
 class DemoPost(CommunityPost):
+    """Top-level audience statistics and fees are fictional. Replay is market-based."""
+
+    simulated_activity: Literal[True]
+    activity_as_of: int
+    creator_profile: CreatorProfile
+    follower_count: int
+    following_amount: str
+    remix_count: int
+    creator_earnings: str
     demo: Literal[True]
     thesis: str | None = None
     replay: ReplaySummary | None = None
@@ -244,6 +285,10 @@ class DemoPost(CommunityPost):
 
 
 class SubscriptionResponse(BaseModel):
+    source_demo: bool = False
+    fee_recipient: Literal["registered_creator", "simulated_creator"] = (
+        "registered_creator"
+    )
     post_id: str
     strategy_id: str
     amount: str

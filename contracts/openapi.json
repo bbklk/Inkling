@@ -2156,6 +2156,10 @@
             ],
             "title": "Holding Note"
           },
+          "data_version": {
+            "type": "string",
+            "title": "Data Version"
+          },
           "trigger_days": {
             "type": "integer",
             "title": "Trigger Days"
@@ -2290,10 +2294,6 @@
           "label": {
             "type": "string",
             "title": "Label"
-          },
-          "data_version": {
-            "type": "string",
-            "title": "Data Version"
           },
           "trigger_dates": {
             "items": {
@@ -2509,6 +2509,7 @@
         "additionalProperties": true,
         "type": "object",
         "required": [
+          "data_version",
           "trigger_days",
           "total_return_pct",
           "max_drawdown_pct",
@@ -2518,7 +2519,6 @@
           "trade_count",
           "profit_loss",
           "label",
-          "data_version",
           "trigger_dates",
           "daily_first_hits",
           "replay_reference",
@@ -2821,6 +2821,10 @@
             ],
             "title": "Holding Note"
           },
+          "data_version": {
+            "type": "string",
+            "title": "Data Version"
+          },
           "trigger_days": {
             "type": "integer",
             "title": "Trigger Days"
@@ -2956,10 +2960,6 @@
             "type": "string",
             "title": "Label"
           },
-          "data_version": {
-            "type": "string",
-            "title": "Data Version"
-          },
           "trigger_dates": {
             "items": {
               "type": "string"
@@ -3075,6 +3075,7 @@
         "additionalProperties": true,
         "type": "object",
         "required": [
+          "data_version",
           "trigger_days",
           "total_return_pct",
           "max_drawdown_pct",
@@ -3084,7 +3085,6 @@
           "trade_count",
           "profit_loss",
           "label",
-          "data_version",
           "trigger_dates",
           "daily_first_hits",
           "replay_reference",
@@ -3858,6 +3858,61 @@
         ],
         "title": "CouncilView"
       },
+      "CreatorAvatar": {
+        "properties": {
+          "initials": {
+            "type": "string",
+            "title": "Initials"
+          },
+          "color": {
+            "type": "string",
+            "title": "Color"
+          },
+          "background": {
+            "type": "string",
+            "title": "Background"
+          },
+          "motif": {
+            "type": "string",
+            "title": "Motif"
+          }
+        },
+        "type": "object",
+        "required": [
+          "initials",
+          "color",
+          "background",
+          "motif"
+        ],
+        "title": "CreatorAvatar"
+      },
+      "CreatorProfile": {
+        "properties": {
+          "username": {
+            "type": "string",
+            "title": "Username"
+          },
+          "personality": {
+            "type": "string",
+            "title": "Personality"
+          },
+          "bio": {
+            "type": "string",
+            "title": "Bio"
+          },
+          "avatar": {
+            "$ref": "#/components/schemas/CreatorAvatar"
+          }
+        },
+        "type": "object",
+        "required": [
+          "username",
+          "personality",
+          "bio",
+          "avatar"
+        ],
+        "title": "CreatorProfile"
+      },
       "Credentials": {
         "properties": {
           "username": {
@@ -3908,6 +3963,13 @@
       },
       "DemoPost": {
         "properties": {
+          "activity_label": {
+            "type": "string",
+            "title": "Activity Label"
+          },
+          "registered_activity": {
+            "$ref": "#/components/schemas/RegisteredActivity"
+          },
           "id": {
             "type": "string",
             "title": "Id"
@@ -3958,36 +4020,15 @@
             "title": "Theme"
           },
           "follower_count": {
-            "anyOf": [
-              {
-                "type": "integer"
-              },
-              {
-                "type": "null"
-              }
-            ],
+            "type": "integer",
             "title": "Follower Count"
           },
           "following_amount": {
-            "anyOf": [
-              {
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ],
+            "type": "string",
             "title": "Following Amount"
           },
           "remix_count": {
-            "anyOf": [
-              {
-                "type": "integer"
-              },
-              {
-                "type": "null"
-              }
-            ],
+            "type": "integer",
             "title": "Remix Count"
           },
           "is_owner": {
@@ -4011,6 +4052,22 @@
               }
             ],
             "title": "Published"
+          },
+          "simulated_activity": {
+            "type": "boolean",
+            "const": true,
+            "title": "Simulated Activity"
+          },
+          "activity_as_of": {
+            "type": "integer",
+            "title": "Activity As Of"
+          },
+          "creator_profile": {
+            "$ref": "#/components/schemas/CreatorProfile"
+          },
+          "creator_earnings": {
+            "type": "string",
+            "title": "Creator Earnings"
           },
           "demo": {
             "type": "boolean",
@@ -4052,6 +4109,8 @@
         },
         "type": "object",
         "required": [
+          "activity_label",
+          "registered_activity",
           "id",
           "creator",
           "title",
@@ -4059,9 +4118,17 @@
           "version",
           "fee_pct",
           "plan",
+          "follower_count",
+          "following_amount",
+          "remix_count",
+          "simulated_activity",
+          "activity_as_of",
+          "creator_profile",
+          "creator_earnings",
           "demo"
         ],
-        "title": "DemoPost"
+        "title": "DemoPost",
+        "description": "Top-level audience statistics and fees are fictional. Replay is market-based."
       },
       "DiscoverResponse": {
         "properties": {
@@ -4365,6 +4432,39 @@
       },
       "EditedStrategyResponse": {
         "properties": {
+          "source_post_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Source Post Id"
+          },
+          "source_creator": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Source Creator"
+          },
+          "source_demo": {
+            "anyOf": [
+              {
+                "type": "boolean"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Source Demo"
+          },
           "strategy_id": {
             "type": "string",
             "title": "Strategy Id"
@@ -6393,6 +6493,13 @@
       },
       "PublishedPost": {
         "properties": {
+          "activity_label": {
+            "type": "string",
+            "title": "Activity Label"
+          },
+          "registered_activity": {
+            "$ref": "#/components/schemas/RegisteredActivity"
+          },
           "id": {
             "type": "string",
             "title": "Id"
@@ -6497,6 +6604,11 @@
             ],
             "title": "Published"
           },
+          "simulated_activity": {
+            "type": "boolean",
+            "const": false,
+            "title": "Simulated Activity"
+          },
           "demo": {
             "type": "boolean",
             "const": false,
@@ -6512,6 +6624,8 @@
         },
         "type": "object",
         "required": [
+          "activity_label",
+          "registered_activity",
           "id",
           "creator",
           "title",
@@ -6519,11 +6633,36 @@
           "version",
           "fee_pct",
           "plan",
+          "simulated_activity",
           "demo",
           "thesis",
           "replay"
         ],
         "title": "PublishedPost"
+      },
+      "RegisteredActivity": {
+        "properties": {
+          "follower_count": {
+            "type": "integer",
+            "title": "Follower Count"
+          },
+          "following_amount": {
+            "type": "string",
+            "title": "Following Amount"
+          },
+          "remix_count": {
+            "type": "integer",
+            "title": "Remix Count"
+          }
+        },
+        "type": "object",
+        "required": [
+          "follower_count",
+          "following_amount",
+          "remix_count"
+        ],
+        "title": "RegisteredActivity",
+        "description": "Registered participants only. Allocations use simulation dollars."
       },
       "Remix": {
         "properties": {
@@ -6780,6 +6919,17 @@
               }
             ],
             "title": "Holding Note"
+          },
+          "data_version": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Data Version"
           },
           "trigger_days": {
             "anyOf": [
@@ -7270,6 +7420,39 @@
       },
       "SavedStrategy": {
         "properties": {
+          "source_post_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Source Post Id"
+          },
+          "source_creator": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Source Creator"
+          },
+          "source_demo": {
+            "anyOf": [
+              {
+                "type": "boolean"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Source Demo"
+          },
           "strategy_id": {
             "type": "string",
             "title": "Strategy Id"
@@ -7535,6 +7718,10 @@
             ],
             "title": "Holding Note"
           },
+          "data_version": {
+            "type": "string",
+            "title": "Data Version"
+          },
           "trigger_days": {
             "type": "integer",
             "title": "Trigger Days"
@@ -7669,10 +7856,6 @@
           "label": {
             "type": "string",
             "title": "Label"
-          },
-          "data_version": {
-            "type": "string",
-            "title": "Data Version"
           },
           "trigger_dates": {
             "items": {
@@ -7864,6 +8047,7 @@
         "additionalProperties": true,
         "type": "object",
         "required": [
+          "data_version",
           "trigger_days",
           "total_return_pct",
           "max_drawdown_pct",
@@ -7873,7 +8057,6 @@
           "trade_count",
           "profit_loss",
           "label",
-          "data_version",
           "trigger_dates",
           "daily_first_hits",
           "replay_reference",
@@ -8179,6 +8362,39 @@
       },
       "StrategyResponse": {
         "properties": {
+          "source_post_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Source Post Id"
+          },
+          "source_creator": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Source Creator"
+          },
+          "source_demo": {
+            "anyOf": [
+              {
+                "type": "boolean"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Source Demo"
+          },
           "strategy_id": {
             "type": "string",
             "title": "Strategy Id"
@@ -8313,6 +8529,39 @@
       },
       "StrategyVersion": {
         "properties": {
+          "source_post_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Source Post Id"
+          },
+          "source_creator": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Source Creator"
+          },
+          "source_demo": {
+            "anyOf": [
+              {
+                "type": "boolean"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Source Demo"
+          },
           "strategy_id": {
             "type": "string",
             "title": "Strategy Id"
@@ -8475,6 +8724,20 @@
       },
       "SubscriptionResponse": {
         "properties": {
+          "source_demo": {
+            "type": "boolean",
+            "title": "Source Demo",
+            "default": false
+          },
+          "fee_recipient": {
+            "type": "string",
+            "enum": [
+              "registered_creator",
+              "simulated_creator"
+            ],
+            "title": "Fee Recipient",
+            "default": "registered_creator"
+          },
           "post_id": {
             "type": "string",
             "title": "Post Id"
