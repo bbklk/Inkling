@@ -15,6 +15,7 @@
 <section id="desk" hidden>
 <small>YOUR NOTEBOOK &nbsp; / &nbsp; TEST FUNDS ONLY</small>
 <h2>Start with an idea.</h2>
+<p class="intro">Write a hunch in English or Chinese. Compare the alternatives before deciding how to act.</p>
 <form id="perspective">
   <div class="lens-controls">
     <label for="investor">Investor lens <span>· optional</span></label>
@@ -38,9 +39,12 @@
   <small>Based on public research. No affiliation or endorsement.</small>
   <p id="lens-hint" aria-live="polite">Choose a perspective to guide research. Your trading rules stay the same.</p>
 </form>
-<textarea id="thought" aria-label="Your market idea" rows="3" maxlength="1500" placeholder="If ETH drops 3% today, buy $100 of it."></textarea>
-<div id="samples" class="row"></div><button id="analyze">Explore idea →</button>
-<div id="answer"></div><div id="plans"></div><div id="result"></div>
+<textarea id="thought" aria-label="Your market idea" rows="3" maxlength="1500" placeholder="I think biotech is about to take off…"></textarea>
+<div id="samples" class="row" role="group" aria-label="Example ideas"></div>
+<button id="analyze">Explore idea →</button>
+<section id="answer" aria-label="Interpretation"></section>
+<section id="plans" aria-label="Proposals"></section>
+<section id="result" aria-label="Selected plan"></section>
 </section>
 <aside id="library" hidden></aside>
 </main>
