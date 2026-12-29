@@ -1,14 +1,28 @@
-import { describe, expect, it } from 'vitest'
+import { afterEach, describe, expect, it } from 'vitest'
 import {
-  DROP_SCENE, FIELDS, INVESTORS, OWN_APPROACH, PERSONAS, PHILOSOPHIES, QUESTIONS, WORDS_LIMIT, answeredCount, emblemOf, emblemPath,
-  firstUnanswered, investorKey, investorName, isStep, nextStep, ownWords, personaFor, personaOf, philosophyKey, readAnswers, riskOf,
-  sentence, wordsOf, type Answers, type PersonaId,
+  DROP_SCENE, FIELDS, INVESTORS, OWN_APPROACH, PHILOSOPHIES, QUESTIONS, WORDS_LIMIT, adoptCatalogue, answeredCount, emblemOf, emblemPath,
+  firstUnanswered, forgetCatalogue, investorChoices, investorKey, isStep, lensOf, nextStep, ownWords, philosophyKey, portray, readAnswers,
+  sentence, suggestedInvestor, wordsOf, type Answers, type Catalogue,
 } from './persona'
 
 const full: Answers = {
   experience: 'regular', assets: '10k_100k', goal: 'test', philosophy: 'Find patterns in data.', reaction: 'wait', investor: 'Jim Simons',
 }
 const mine = 'I buy what I understand and hold it for years.'
+
+/** The catalogue as GET /api/investors returned it on 2026-12-29, in the server's order. */
+const catalogue: Catalogue = [
+  { id: 'buffett', lens: 'The Patient Owner', investor: 'Warren Buffett', description: 'Check how much cash the business can distribute after maintaining its competitive advantage.' },
+  { id: 'custom', lens: 'The Independent', investor: 'Custom', description: 'Evaluate this proposal against your stated investment philosophy.' },
+  { id: 'dalio', lens: 'The Architect', investor: 'Ray Dalio', description: 'Look for shared exposure to surprises in growth, inflation and financing conditions.' },
+  { id: 'lynch', lens: 'The Explorer', investor: 'Peter Lynch', description: 'Follow the product from a customer observation to the company that earns the profit.' },
+  { id: 'munger', lens: 'The Skeptic', investor: 'Charlie Munger', description: 'Work backwards from a permanent loss and identify the assumptions that would cause it.' },
+  { id: 'simons', lens: 'The Pattern Hunter', investor: 'Jim Simons', description: 'Specify a falsifiable signal, its reference price and a separate period for verification.' },
+  { id: 'soros', lens: 'The Contrarian', investor: 'George Soros', description: 'Trace how investor expectations could change financing conditions and the underlying business.' },
+  { id: 'wood', lens: 'The Futurist', investor: 'Cathie Wood', description: 'Test whether declining unit costs could accelerate adoption and create sustainable profits.' },
+]
+
+afterEach(forgetCatalogue)
 
 describe('reading a stored profile', () => {
   it('keeps known values and drops everything else', () => {
@@ -19,34 +33,31 @@ describe('reading a stored profile', () => {
     expect(readAnswers('nope')).toEqual({})
   })
 
-  it('resolves a listed investor from every way it has been stored, to the name the server accepts', () => {
-    const keys = ['buffett', 'munger', 'dalio', 'soros', 'lynch', 'simons', 'wood']
-    expect(INVESTORS.map((i) => i.id)).toEqual(keys)
-    // These must stay equal to the names the API validates against, or the save is refused.
-    expect(INVESTORS.map((i) => i.key)).toEqual([
-      'Warren Buffett', 'Charlie Munger', 'Ray Dalio', 'George Soros', 'Peter Lynch', 'Jim Simons', 'Cathie Wood',
-    ])
-    expect(OWN_APPROACH).toBe('Custom')
-    for (const investor of INVESTORS) {
-      expect(investor.key).toBe(investor.label)
-      for (const stored of [investor.key, investor.id, ` ${investor.label.toUpperCase()} `, ...investor.aliases]) {
-        expect(investorKey(stored)).toBe(investor.id)
-        expect(investorName(stored)).toBe(investor.label)
-        expect(readAnswers({ investor: stored }).investor).toBe(investor.key)
-        expect(personaOf({ investor: stored })).toEqual({ id: investor.persona, basis: 'investor' })
+  it('reads an investor by full name or id, with the catalogue or before it has loaded', () => {
+    for (const list of [undefined, catalogue]) {
+      for (const investor of INVESTORS) {
+        for (const stored of [investor.key, investor.id, ` ${investor.key.toUpperCase()} `]) {
+          expect(readAnswers({ investor: stored }, list).investor).toBe(investor.key)
+        }
       }
+      expect(readAnswers({ investor: 'Sam Rivera' }, list).investor).toBeUndefined()
+      expect(readAnswers({ investor: '   ' }, list).investor).toBeUndefined()
     }
+    // An approach of the reader's own is the catalogue's to name; without the catalogue it is still kept as stored.
+    expect(readAnswers({ investor: OWN_APPROACH }, catalogue).investor).toBe(OWN_APPROACH)
+    expect(OWN_APPROACH).toBe('Custom')
   })
 
-  it('has no key or name for an approach of one\u2019s own, an unknown name or no investor', () => {
-    for (const stored of [OWN_APPROACH, 'Sam Rivera', '', null, undefined]) {
-      expect(investorKey(stored)).toBeNull()
-      expect(investorName(stored)).toBe('')
-    }
-    expect(readAnswers({ investor: OWN_APPROACH }).investor).toBe(OWN_APPROACH)
-    // A name typed under an earlier version is not something the server accepts any more.
-    expect(readAnswers({ investor: 'Sam Rivera' }).investor).toBeUndefined()
-    expect(readAnswers({ investor: '   ' }).investor).toBeUndefined()
+  it('accepts an investor the catalogue has added since this page was written', () => {
+    const wider: Catalogue = [...catalogue, { id: 'graham' as never, lens: 'The Analyst', investor: 'Benjamin Graham' as never, description: 'Compare the price with a conservative estimate of value.' }]
+    expect(readAnswers({ investor: 'Benjamin Graham' }, wider).investor).toBe('Benjamin Graham')
+    expect(readAnswers({ investor: 'Benjamin Graham' }).investor).toBeUndefined()
+    expect(lensOf('Benjamin Graham', wider)?.lens).toBe('The Analyst')
+    const offered = investorChoices(wider)
+    expect(offered.map((c) => c.key)).toEqual([...INVESTORS.map((i) => i.key), 'Benjamin Graham'])
+    // Where this page has no line of its own for an investor, the catalogue's description stands in.
+    expect(offered[offered.length - 1]!.line).toBe('Compare the price with a conservative estimate of value.')
+    expect(portray('alex', { investor: 'Benjamin Graham' }, wider)).toMatchObject({ lead: 'alex, you\u2019re an', name: 'Analyst.', description: 'Compare the price with a conservative estimate of value.' })
   })
 
   it('stores a philosophy as its sentence and still reads the older short key', () => {
@@ -89,30 +100,72 @@ describe('reading a stored profile', () => {
   })
 })
 
-describe('moving through the questions', () => {
-  it('resumes at the first question without an answer', () => {
-    expect(firstUnanswered({})).toBe('experience')
-    expect(firstUnanswered({ experience: 'new', assets: 'private', goal: 'fun' })).toBe('philosophy')
-    expect(firstUnanswered({ experience: 'new', goal: 'fun' })).toBe('assets')
-    expect(firstUnanswered(full)).toBeNull()
-    expect(answeredCount({ experience: 'new', goal: 'fun' })).toBe(2)
+describe('the stable key of an investor', () => {
+  const keys = ['buffett', 'munger', 'dalio', 'soros', 'lynch', 'simons', 'wood']
+
+  it('comes from the seven known names until the catalogue has loaded', () => {
+    expect(INVESTORS.map((i) => i.id)).toEqual(keys)
+    for (const investor of INVESTORS) {
+      for (const stored of [investor.key, investor.id, ` ${investor.key.toUpperCase()} `]) expect(investorKey(stored)).toBe(investor.id)
+    }
+    for (const stored of [OWN_APPROACH, 'Sam Rivera', '', null, undefined]) expect(investorKey(stored)).toBeNull()
   })
 
-  it('goes on to the next open question, or to the profile when none is left', () => {
+  it('comes from the catalogue\u2019s ids once it has', () => {
+    // The server could spell a name differently one day; the id it gives is what counts.
+    adoptCatalogue(catalogue.map((i) => (i.id === 'simons' ? { ...i, investor: 'James Simons' as never } : i)))
+    expect(investorKey('James Simons')).toBe('simons')
+    expect(investorKey('simons')).toBe('simons')
+    expect(investorKey('Jim Simons')).toBeNull()
+    expect(investorKey('Warren Buffett')).toBe('buffett')
+    expect(investorKey(OWN_APPROACH)).toBeNull()
+    // An id this app has no portrait or sayings for is not handed out as a key.
+    adoptCatalogue([...catalogue, { id: 'graham' as never, lens: 'The Analyst', investor: 'Benjamin Graham' as never, description: '' }])
+    expect(investorKey('Benjamin Graham')).toBeNull()
+    expect(investorKey('Jim Simons')).toBe('simons')
+  })
+
+  it('keeps the last catalogue when handed nothing', () => {
+    adoptCatalogue(catalogue.filter((i) => i.id !== 'wood'))
+    adoptCatalogue(undefined)
+    adoptCatalogue([])
+    expect(investorKey('Cathie Wood')).toBeNull()
+    forgetCatalogue()
+    expect(investorKey('Cathie Wood')).toBe('wood')
+  })
+
+  it('matches the catalogue the server sent', () => {
+    for (const investor of INVESTORS) expect(catalogue.find((i) => i.id === investor.id)?.investor).toBe(investor.key)
+    expect(investorChoices(catalogue).map((c) => c.key)).toEqual(INVESTORS.map((i) => i.key))
+    expect(investorChoices(undefined)).toBe(INVESTORS)
+    for (const choice of investorChoices(catalogue)) expect(choice.line).toBe(INVESTORS.find((i) => i.key === choice.key)!.line)
+  })
+})
+
+describe('moving through the questions', () => {
+  it('counts answers and finds the first one still open', () => {
+    expect(answeredCount({})).toBe(0)
+    expect(firstUnanswered({})).toBe('experience')
+    expect(answeredCount({ experience: 'new', goal: 'fun' })).toBe(2)
+    expect(firstUnanswered({ experience: 'new', goal: 'fun' })).toBe('assets')
+    expect(firstUnanswered(full)).toBeNull()
+  })
+
+  it('goes on to the next open question, or to the profile when none is left after this one', () => {
     expect(nextStep('experience', { experience: 'new' })).toBe('assets')
     expect(nextStep('assets', { ...full, reaction: undefined })).toBe('reaction')
     expect(nextStep('investor', {})).toBe('profile')
-    expect(nextStep('assets', full)).toBe('profile')
+    expect(nextStep('goal', full)).toBe('profile')
   })
 
-  it('accepts only real steps from the address bar', () => {
-    expect(isStep('goal')).toBe(true)
-    expect(isStep('profile')).toBe(true)
-    expect(isStep('persona')).toBe(false)
-    expect(isStep(null)).toBe(false)
+  it('knows a step from any other text', () => {
+    for (const step of [...FIELDS, 'profile']) expect(isStep(step)).toBe(true)
+    for (const step of ['', 'persona', null, undefined]) expect(isStep(step)).toBe(false)
   })
+})
 
-  it('says the profile back as sentences, with a blank for what is missing', () => {
+describe('the profile as a paragraph', () => {
+  it('says each answer in the reader\u2019s voice and leaves the open ones blank', () => {
     const said = sentence({ experience: 'regular', assets: 'private', investor: 'Ray Dalio' })
     expect(said.map((s) => s.before + s.text + s.after)).toEqual([
       'I invest regularly.',
@@ -136,190 +189,155 @@ describe('moving through the questions', () => {
   })
 })
 
-describe('persona', () => {
-  it('follows the chosen investor', () => {
-    const expected: Record<string, PersonaId> = {
-      'Warren Buffett': 'owner', 'Charlie Munger': 'skeptic', 'Ray Dalio': 'architect', 'George Soros': 'contrarian',
-      'Peter Lynch': 'explorer', 'Jim Simons': 'hunter', 'Cathie Wood': 'futurist',
+describe('how the profile words the reader\u2019s choice', () => {
+  it('takes the name of the method from the catalogue, for every investor in it', () => {
+    for (const entry of catalogue) {
+      const shown = portray('alex', { investor: entry.investor }, catalogue)
+      const noun = entry.lens.replace(/^The /, '')
+      expect(shown.id).toBe(entry.id)
+      expect(`${shown.lead} ${shown.name}`).toBe(`alex, you\u2019re ${/^[AEIOU]/.test(noun) ? 'an' : 'a'} ${noun}.`)
+      expect(lensOf(entry.investor, catalogue)).toBe(entry)
     }
-    expect(INVESTORS.map((i) => i.key)).toEqual(Object.keys(expected))
-    for (const [investor, id] of Object.entries(expected)) {
-      // The investor wins even when the philosophy answer points somewhere else.
-      expect(personaOf({ investor, philosophy: 'Follow the momentum.' })).toEqual({ id, basis: 'investor' })
-    }
+    expect(portray('alex', full, catalogue)).toMatchObject({ lead: 'alex, you\u2019re a', name: 'Pattern Hunter.' })
+    expect(portray('sam', { investor: OWN_APPROACH }, catalogue)).toMatchObject({ id: 'custom', lead: 'sam, you\u2019re an', name: 'Independent.' })
   })
 
-  it('falls back to the philosophy answer when no investor is chosen', () => {
-    const expected: Record<string, PersonaId> = {
-      'Buy good things at a discount.': 'owner', 'Follow the momentum.': 'explorer', 'Invest in the future.': 'futurist',
-      'Find patterns in data.': 'hunter', 'Spread the risk.': 'architect', 'Go against the crowd.': 'contrarian',
-    }
-    for (const [philosophy, id] of Object.entries(expected)) expect(personaOf({ philosophy })).toEqual({ id, basis: 'philosophy' })
+  it('follows a renamed method without a change here', () => {
+    const renamed = catalogue.map((i) => (i.id === 'simons' ? { ...i, lens: 'The Signal Reader' } : i))
+    const shown = portray('alex', full, renamed)
+    expect(shown.name).toBe('Signal Reader.')
+    expect(shown.description.startsWith('The Signal Reader trusts numbers more than stories')).toBe(true)
   })
 
-  it('gives the Independent for an approach of one\u2019s own, and as a starting point when nothing decides', () => {
-    expect(personaOf({ investor: OWN_APPROACH, philosophy: mine })).toEqual({ id: 'independent', basis: 'custom' })
-    expect(personaOf({ investor: OWN_APPROACH, philosophy: 'Buy good things at a discount.' })).toEqual({ id: 'independent', basis: 'custom' })
-    // The reader's own words with no investor chosen (the choice was cleared) still describe an Independent.
-    expect(personaOf({ philosophy: mine })).toEqual({ id: 'independent', basis: 'words' })
-    expect(personaOf({ experience: 'new' })).toEqual({ id: 'independent', basis: 'none' })
-  })
-
-  it('names all eight personas with the right article', () => {
-    const titles = (Object.keys(PERSONAS) as PersonaId[]).map((id) => `${PERSONAS[id].article} ${PERSONAS[id].name}`)
-    expect(titles).toEqual([
-      'a Patient Owner', 'a Skeptic', 'an Architect', 'a Contrarian', 'an Explorer', 'a Pattern Hunter', 'a Futurist', 'an Independent',
-    ])
-  })
-
-  it('builds the reveal for a finished profile', () => {
-    const p = personaFor('alex_7', full)
-    expect(p.headline).toBe('alex_7, you\u2019re a Pattern Hunter.')
-    expect(p.title).toBe('The Pattern Hunter')
-    expect(p.reason).toBe('Because you would want Jim Simons on your team.')
-    expect(p.keywords).toEqual(['Signals from data', 'Mean reversion', 'Testing ideas'])
-    expect(p.idea).toBe('Buy ETH when RSI crosses back above 30.')
-    expect(p.risk.label).toBe('Steady')
-    expect(p.complete).toBe(true)
-    expect(p.answered).toBe(6)
-  })
-
-  it('explains itself for each way of getting there', () => {
-    expect(personaFor('sam', { philosophy: 'Spread the risk.' }).reason).toBe('Because you said: \u201cSpread the risk.\u201d')
-    expect(personaFor('sam', { philosophy: 'Spread the risk.' }).words).toBe('')
-    const custom = personaFor('sam', { investor: OWN_APPROACH, philosophy: mine })
-    expect(custom.headline).toBe('sam, you\u2019re an Independent.')
-    expect(custom.reason).toBe('Because you go by your own approach.')
-    expect(custom.words).toBe(mine)
-    const cleared = personaFor('sam', { philosophy: mine })
-    expect(cleared.reason).toBe('Because you described your approach in your own words.')
-    expect(cleared.words).toBe(mine)
-    // With a listed investor the persona rests on them, not on the words.
-    expect(personaFor('sam', { investor: 'Ray Dalio', philosophy: mine }).words).toBe('')
-    const empty = personaFor('sam', {})
-    expect(empty.reason).toMatch(/starting point/)
-    expect(empty.complete).toBe(false)
-    expect(empty.keywords).toEqual(['Your own rules', 'Personal strategies', 'Open mind'])
-  })
-
-  it('writes two modest second-person sentences and a typeable idea for every persona', () => {
-    const promise = /guarantee|profit|will (make|earn|beat)|risk[- ]free|returns? of|sure thing|get rich/i
-    for (const investor of [...INVESTORS.map((i) => i.key), OWN_APPROACH]) {
-      const p = personaFor('alex', { investor, philosophy: mine })
-      expect(p.description.match(/[.!?](\s|$)/g)).toHaveLength(2)
-      expect(p.description.startsWith('You ')).toBe(true)
-      expect(p.description).not.toMatch(promise)
-      expect(p.idea).toMatch(/^[A-Z].*\.$/)
-      expect(p.idea.length).toBeLessThanOrEqual(90)
-      expect(p.idea).not.toMatch(promise)
-      expect(p.keywords).toHaveLength(3)
-      expect(new Set(p.keywords).size).toBe(3)
+  it('describes the method in two sentences and three keywords, never the reader', () => {
+    for (const entry of catalogue) {
+      const shown = portray('alex', { investor: entry.investor }, catalogue)
+      expect(shown.description.startsWith(`${entry.lens} `)).toBe(true)
+      expect(shown.description.match(/[.!?](\s|$)/g)).toHaveLength(2)
+      expect(shown.description).not.toMatch(/\byou\b|\byour\b|\{lens\}/i)
+      expect(shown.keywords).toHaveLength(3)
+      expect(`${shown.description} ${shown.keywords.join(' ')}`).not.toMatch(/guarantee|will (earn|make|return|beat)|profit|safe bet|risk-free|\d+%/i)
     }
   })
-})
 
-describe('risk label', () => {
-  it('comes from the reaction to a fall', () => {
-    expect(riskOf({ reaction: 'sell' }).label).toBe('Cautious')
-    expect(riskOf({ reaction: 'wait' }).label).toBe('Steady')
-    expect(riskOf({ reaction: 'buy' }).label).toBe('Bold')
-    expect(riskOf({ reaction: 'review' }).label).toBe('Measured')
-    expect(riskOf({}).label).toBe('Not set yet')
+  it('names no method when no investor is chosen, whatever the other answers are', () => {
+    for (const answers of [{}, { philosophy: 'Find patterns in data.' }, { philosophy: mine, reaction: 'buy' }]) {
+      expect(portray('alex', answers, catalogue)).toEqual({ id: null, lead: 'alex,', name: 'this is your line.', description: '', keywords: [] })
+    }
   })
 
-  it('is tempered by experience', () => {
-    expect(riskOf({ reaction: 'buy', experience: 'new' }).label).toBe('Bold, still learning')
-    expect(riskOf({ reaction: 'buy', experience: 'some' }).label).toBe('Bold, still learning')
-    expect(riskOf({ reaction: 'buy', experience: 'expert' }).label).toBe('Bold')
-    expect(riskOf({ reaction: 'sell', experience: 'regular' }).label).toBe('Quick to cut losses')
-    expect(riskOf({ reaction: 'sell', experience: 'new' }).label).toBe('Cautious')
+  it('says who is chosen, and no more, when the catalogue could not be loaded', () => {
+    expect(lensOf('Jim Simons', undefined)).toBeNull()
+    expect(portray('alex', full, undefined)).toEqual({ id: null, lead: 'alex, on your team:', name: 'Jim Simons.', description: '', keywords: [] })
+    expect(portray('alex', { investor: OWN_APPROACH }, undefined)).toMatchObject({ id: null, lead: 'alex, you go by', name: 'your own approach.' })
+  })
+
+  it('suggests the nearest investor only to a reader who has not chosen one', () => {
+    const nearest: Record<string, string> = {
+      'Buy good things at a discount.': 'Warren Buffett', 'Follow the momentum.': 'Peter Lynch', 'Invest in the future.': 'Cathie Wood',
+      'Find patterns in data.': 'Jim Simons', 'Spread the risk.': 'Ray Dalio', 'Go against the crowd.': 'George Soros',
+    }
+    for (const [philosophy, investor] of Object.entries(nearest)) expect(suggestedInvestor({ philosophy })).toBe(investor)
+    expect(suggestedInvestor({ philosophy: mine })).toBeNull()
+    expect(suggestedInvestor({})).toBeNull()
+    expect(suggestedInvestor({ philosophy: 'Spread the risk.', investor: 'George Soros' })).toBeNull()
+    expect(suggestedInvestor({ philosophy: 'Spread the risk.', investor: OWN_APPROACH })).toBeNull()
   })
 })
 
 describe('the $1,000 scene', () => {
-  it('starts at 1,000, never rises above it, and ends at its low of 850', () => {
-    const v = DROP_SCENE.values
-    expect(v[0]).toBe(1000)
-    expect(v[v.length - 1]).toBe(850)
-    expect(Math.max(...v)).toBe(1000)
-    expect(Math.min(...v)).toBe(850)
-    expect((DROP_SCENE.end / DROP_SCENE.start - 1) * 100).toBeCloseTo(-15)
+  it('starts at $1,000, ends 15% down, and never rises above where it began', () => {
+    expect(DROP_SCENE.values[0]).toBe(1000)
+    expect(DROP_SCENE.values[DROP_SCENE.values.length - 1]).toBe(850)
+    expect((DROP_SCENE.start - DROP_SCENE.end) / DROP_SCENE.start).toBeCloseTo(0.15, 10)
+    expect(Math.max(...DROP_SCENE.values)).toBe(1000)
+    expect(Math.min(...DROP_SCENE.values)).toBe(850)
   })
 })
 
-describe('the personal line', () => {
-  const ys = (username: string, answers: Answers) => emblemOf(username, answers).knots.map((k) => k[1])
-  /** Mean vertical gap between two lines, sampled at the same places. */
-  const gap = (a: readonly (readonly [number, number])[], b: readonly (readonly [number, number])[]) => {
-    const at = (line: readonly (readonly [number, number])[], x: number) => {
-      const i = Math.max(1, line.findIndex((k) => k[0] >= x))
-      const [x0, y0] = line[i - 1]!
-      const [x1, y1] = line[i]!
-      return x1 === x0 ? y1 : y0 + ((x - x0) / (x1 - x0)) * (y1 - y0)
+describe('the reader\u2019s line', () => {
+  const shape = (answers: Answers, name = 'alex') => JSON.stringify(emblemOf(name, answers))
+
+  it('has one stretch per question, joined end to end across the whole width', () => {
+    const emblem = emblemOf('alex', full)
+    expect(emblem.map((s) => s.field)).toEqual([...FIELDS])
+    expect(emblem[0]!.points[0]![0]).toBe(0)
+    expect(emblem[5]!.points[emblem[5]!.points.length - 1]![0]).toBe(1)
+    for (let i = 0; i < emblem.length - 1; i++) {
+      const end = emblem[i]!.points[emblem[i]!.points.length - 1]!
+      expect(emblem[i + 1]!.points[0]).toEqual(end)
     }
-    let sum = 0
-    for (let s = 0; s <= 40; s++) sum += Math.abs(at(a, s / 40) - at(b, s / 40))
-    return sum / 41
-  }
-
-  it('is the same every time for the same name and answers', () => {
-    expect(emblemOf('alex_7', full)).toEqual(emblemOf('alex_7', full))
-    expect(emblemOf('Alex_7 ', full)).toEqual(emblemOf('alex_7', full))
-    expect(emblemPath(emblemOf('alex_7', full), 600, 180)).toBe(emblemPath(emblemOf('alex_7', full), 600, 180))
-  })
-
-  it('is visibly different for different readers with the same answers', () => {
-    const names = ['alex', 'sam', 'alex_7', 'sam_k2', 'alex_ab12cd', 'sam_zz91qq']
-    for (const answers of [full, { ...full, investor: 'Warren Buffett' }, { ...full, investor: 'Ray Dalio', reaction: 'buy' }, {}]) {
-      for (let i = 0; i < names.length; i++) {
-        for (let j = i + 1; j < names.length; j++) {
-          expect(gap(emblemOf(names[i]!, answers).knots, emblemOf(names[j]!, answers).knots)).toBeGreaterThan(0.03)
-        }
+    for (const stretch of emblem) {
+      const xs = stretch.points.map((p) => p[0])
+      expect([...xs].sort((a, b) => a - b)).toEqual(xs)
+      for (const [x, y] of stretch.points) {
+        expect(x).toBeGreaterThanOrEqual(0)
+        expect(x).toBeLessThanOrEqual(1)
+        expect(y).toBeGreaterThanOrEqual(0.02)
+        expect(y).toBeLessThanOrEqual(0.98)
       }
     }
   })
 
-  it('changes when an answer changes', () => {
+  it('is the same for the same name and answers, and differs between names', () => {
+    expect(shape(full)).toBe(shape({ ...full }))
+    expect(shape(full, ' Alex ')).toBe(shape(full, 'alex'))
+    expect(shape(full, 'sam')).not.toBe(shape(full, 'alex'))
+  })
+
+  it('leaves a plain way across for a question without an answer', () => {
+    const emblem = emblemOf('alex', { experience: 'expert', reaction: 'buy' })
+    expect(emblem.map((s) => s.answered)).toEqual([true, false, false, false, true, false])
+    for (const stretch of emblem) expect(stretch.points.length > 2).toBe(stretch.answered)
+    expect(emblemOf('alex', {}).every((s) => !s.answered && s.points.length === 2)).toBe(true)
+  })
+
+  it('grows by one stroke per answer without redrawing the strokes already there', () => {
+    let answers: Answers = {}
+    let before = emblemOf('alex', answers)
     for (const field of FIELDS) {
-      const other = QUESTIONS.find((q) => q.field === field)!.choices.find((c) => c.key !== full[field])!.key
-      expect(ys('alex', { ...full, [field]: other })).not.toEqual(ys('alex', full))
+      answers = { ...answers, [field]: full[field] }
+      const after = emblemOf('alex', answers)
+      for (const [i, other] of FIELDS.entries()) {
+        if (other === field) expect(after[i]).not.toEqual(before[i])
+        else expect(after[i]).toEqual(before[i])
+      }
+      before = after
     }
   })
 
-  it('is smooth for the patient and jagged for the bold', () => {
-    const patient = emblemOf('alex', { ...full, reaction: 'wait' })
-    const bold = emblemOf('alex', { ...full, reaction: 'buy' })
-    expect(patient.tension).toBe(1)
-    expect(bold.tension).toBe(0)
-    expect(bold.knots.length).toBeGreaterThan(patient.knots.length)
-    expect(emblemPath(patient, 600, 180)).toMatch(/C/)
-    expect(emblemPath(patient, 600, 180)).not.toMatch(/L/)
-    expect(emblemPath(bold, 600, 180)).toMatch(/L/)
-    expect(emblemPath(bold, 600, 180)).not.toMatch(/C/)
-    const span = (line: number[]) => Math.max(...line) - Math.min(...line)
-    expect(span(ys('alex', { ...full, reaction: 'sell' }))).toBeLessThan(span(ys('alex', { ...full, reaction: 'buy' })))
+  it('draws a different stroke for every answer to a question', () => {
+    for (const q of QUESTIONS) {
+      const strokes = q.choices.map((c) => JSON.stringify(emblemOf('alex', { [q.field]: c.key })))
+      expect(new Set(strokes).size).toBe(strokes.length)
+    }
+    expect(shape({ investor: OWN_APPROACH })).not.toBe(shape({ investor: 'Jim Simons' }))
+    expect(shape({ philosophy: mine })).not.toBe(shape({ philosophy: 'Spread the risk.' }))
+    expect(emblemOf('alex', { philosophy: mine })[3]!.points).toHaveLength(5)
   })
 
-  it('stays inside its box and runs left to right', () => {
-    for (const username of ['alex', 'sam', 'alex_ab12cd']) {
-      for (const investor of [...INVESTORS.map((i) => i.key), OWN_APPROACH, undefined]) {
-        for (const reaction of ['sell', 'wait', 'buy', 'review', undefined]) {
-          const emblem = emblemOf(username, { ...full, investor, reaction })
-          expect(emblem.knots.length).toBeGreaterThanOrEqual(6)
-          expect(emblem.knots[0]![0]).toBe(0)
-          expect(emblem.knots[emblem.knots.length - 1]![0]).toBe(1)
-          emblem.knots.forEach((k, i) => {
-            expect(k[1]).toBeGreaterThanOrEqual(0)
-            expect(k[1]).toBeLessThanOrEqual(1)
-            if (i) expect(k[0]).toBeGreaterThan(emblem.knots[i - 1]![0])
-          })
-          const numbers = emblemPath(emblem, 320, 120, 10).match(/-?\d+(\.\d+)?/g)!.map(Number)
-          for (let i = 1; i < numbers.length; i += 2) {
-            expect(numbers[i]).toBeGreaterThanOrEqual(10)
-            expect(numbers[i]).toBeLessThanOrEqual(110)
-          }
-        }
+  it('becomes a path of the answered strokes, and another of the open ones, inside the box', () => {
+    const emblem = emblemOf('alex', { experience: 'expert', goal: 'test', reaction: 'buy', investor: 'Jim Simons' })
+    const inked = emblemPath(emblem, 600, 120, 10)
+    const open = emblemPath(emblem, 600, 120, 10, false)
+    // Strokes 1, 3 and 5–6: three separate runs. Stretches 2 and 4: two.
+    expect(inked.match(/M/g)).toHaveLength(3)
+    expect(open.match(/M/g)).toHaveLength(2)
+    expect(inked).toContain('C')
+    expect(inked).toContain('L')
+    expect(open).not.toContain('L')
+    for (const d of [inked, open]) {
+      expect(d).not.toMatch(/NaN|Infinity/)
+      const numbers = d.match(/-?\d+(\.\d+)?/g)!.map(Number)
+      for (let i = 0; i < numbers.length; i += 2) {
+        expect(numbers[i]).toBeGreaterThanOrEqual(10 - 15)
+        expect(numbers[i]).toBeLessThanOrEqual(590 + 15)
+        expect(numbers[i + 1]).toBeGreaterThanOrEqual(10)
+        expect(numbers[i + 1]).toBeLessThanOrEqual(110)
       }
     }
+    expect(emblemPath(emblemOf('alex', full), 600, 120).match(/M/g)).toHaveLength(1)
+    expect(emblemPath(emblemOf('alex', {}), 600, 120)).toBe('')
+    expect(emblemPath(emblemOf('alex', full), 600, 120, 10, false)).toBe('')
   })
 })

@@ -1,5 +1,26 @@
 import { expect, test, type Page } from '@playwright/test'
-import { apiFromPage, signUp } from './helpers'
+import { apiFromPage, newUser, signUp, type TestUser } from './helpers'
+
+interface Investor { id: string; lens: string; investor: string }
+interface Persona { investor: string | null; risk_label: string; first_idea: string; explanation: string }
+
+/** The server's name for an investor's method, as the page should word it after "you’re". */
+async function methodOf(page: Page, investor: string) {
+  const entry = (await apiFromPage<Investor[]>(page, 'GET', '/api/investors')).find((i) => i.investor === investor)!
+  const noun = entry.lens.replace(/^The /, '')
+  return { lens: entry.lens, said: `${/^[AEIOU]/.test(noun) ? 'an' : 'a'} ${noun}.` }
+}
+const personaOf = (page: Page) => apiFromPage<Persona>(page, 'GET', '/api/me/persona')
+
+/**
+ * A new reader with the companion's sayings switched off, so that one arriving on its own
+ * schedule never covers a control the test is about to press.
+ */
+async function quietUser(page: Page, stay = false): Promise<TestUser> {
+  const user = newUser()
+  await page.addInitScript((key) => localStorage.setItem(key, JSON.stringify({ pace: 'off', cursor: true })), `inkling.companion.prefs.${user.username}`)
+  return signUp(page, user, stay)
+}
 
 /** Chooses an answer and waits until the server has stored it. */
 async function choose(page: Page, name: string | RegExp) {
@@ -15,10 +36,17 @@ const putOf = (page: Page, field: string) =>
 const question = (page: Page) => page.getByRole('heading', { level: 1 })
 const soFar = (page: Page) => page.getByRole('complementary', { name: 'Your profile so far' })
 const answers = (page: Page) => page.getByRole('region', { name: 'Your answers' })
+const reveal = (page: Page) => page.locator('.onb-reveal')
+const caption = (page: Page) => page.locator('.onb-face figcaption')
+const how = (page: Page) => page.getByRole('region', { name: 'How you invest' })
+/** The sequence has ended, however it ended. */
+const settled = (page: Page) => expect(reveal(page)).not.toHaveAttribute('data-play', /./, { timeout: 20_000 })
 
-test('six answers survive a reload and become a persona that follows the chosen investor', async ({ page }) => {
-  const user = await signUp(page)
-  await page.goto('/onboarding')
+test('six answers survive a reload and become the profile the server describes', async ({ page }) => {
+  // The whole journey in one go: six saves, two reloads and the profile twice.
+  test.slow()
+  // A new account lands on the questions.
+  const user = await quietUser(page, true)
 
   await expect(page.getByText('1 of 6')).toBeVisible()
   await expect(question(page)).toHaveText(`How familiar are you with investing, ${user.username}?`)
@@ -67,39 +95,59 @@ test('six answers survive a reload and become a persona that follows the chosen 
   await expect(question(page)).toHaveText('Who would you want on your investment team?')
   await choose(page, /^Jim Simons/)
 
-  // The reveal.
-  await expect(question(page)).toHaveText(`${user.username}, you\u2019re a Pattern Hunter.`)
-  await expect(page.getByText('Because you would want Jim Simons on your team.')).toBeVisible()
-  await expect(page.getByText('Steady', { exact: true })).toBeVisible()
+  // The reveal: the name of the method is the catalogue's, the rest is what the server says of this profile.
+  const simons = await methodOf(page, 'Jim Simons')
+  await expect(question(page)).toHaveText(`${user.username}, you\u2019re ${simons.said}`)
+  await expect(caption(page)).toContainText('Jim Simons')
+  await expect(caption(page)).toContainText(simons.lens)
   await expect(page.getByRole('img', { name: /an emblem drawn from your name and answers/ })).toBeVisible()
   await expect(page.getByText('not price data')).toBeVisible()
+  await settled(page)
 
-  const idea = 'Buy ETH when RSI crosses back above 30.'
-  await expect(page.getByText(`\u201c${idea}\u201d`)).toBeVisible()
-  const start = page.getByRole('link', { name: 'Start with this idea' })
-  const href = (await start.getAttribute('href'))!
-  expect(href).toBe(`/home?idea=${encodeURIComponent(idea)}`)
-  expect(new URL(href, 'http://localhost').searchParams.get('idea')).toBe(idea)
+  const persona = await personaOf(page)
+  expect(persona.investor).toBe('Jim Simons')
+  await expect(how(page)).toContainText(simons.lens)
+  await expect(how(page)).toContainText(persona.risk_label)
+  await expect(how(page)).toContainText(persona.explanation)
+  // The server's own description of this method, from its public catalogue.
+  await expect(how(page).getByText(/Inkling will ask:/)).toBeVisible()
+  await expect(page.getByText(`\u201c${persona.first_idea}\u201d`)).toBeVisible()
+  const href = (await page.getByRole('link', { name: 'Start with this idea' }).getAttribute('href'))!
+  expect(href).toBe(`/home?idea=${encodeURIComponent(persona.first_idea)}`)
+  expect(new URL(href, 'http://localhost').searchParams.get('idea')).toBe(persona.first_idea)
   await expect(page.getByRole('link', { name: 'Write my own' })).toHaveAttribute('href', '/home')
 
   const stored = await apiFromPage<{ profile: Record<string, unknown> }>(page, 'GET', '/api/me/home')
   expect(stored.profile).toMatchObject({
     experience: 'regular', assets: '10k_100k', goal: 'test', philosophy: 'Find patterns in data.', reaction: 'wait', investor: 'Jim Simons',
   })
-  // The server's own description of this lens, from its public catalogue.
-  await expect(page.getByText(/Inkling will ask:/)).toBeVisible()
 
-  // Changing the investor changes the persona, and the change is stored.
+  // Coming back shows the page at rest: nothing plays a second time.
+  await page.reload()
+  await expect(question(page)).toHaveText(`${user.username}, you\u2019re ${simons.said}`)
+  expect(await reveal(page).getAttribute('data-play')).toBeNull()
+  await expect(page.locator('.onb-portrait canvas')).toHaveCount(0)
+
+  // Changing the investor changes the name, and the change is stored.
   await answers(page).getByRole('link', { name: /Jim Simons/ }).click()
   await expect(page.getByText('6 of 6')).toBeVisible()
   await expect(page.getByRole('button', { name: /^Jim Simons/, pressed: true })).toBeVisible()
+  // Every portrait on the question carries the investor's name and the name of the method.
+  const wood = await methodOf(page, 'Cathie Wood')
+  await expect(page.getByRole('button', { name: /^Cathie Wood/ })).toContainText(wood.lens)
+  await expect(page.getByRole('button', { name: /^Jim Simons/ })).toContainText(simons.lens)
   await choose(page, /^Cathie Wood/)
-  await expect(question(page)).toHaveText(`${user.username}, you\u2019re a Futurist.`)
+  await expect(question(page)).toHaveText(`${user.username}, you\u2019re ${wood.said}`)
+  await expect(caption(page)).toContainText('Cathie Wood')
+  await expect(caption(page)).toContainText(wood.lens)
+  await settled(page)
   await page.goto('/onboarding')
-  await expect(question(page)).toHaveText(`${user.username}, you\u2019re a Futurist.`)
+  await expect(question(page)).toHaveText(`${user.username}, you\u2019re ${wood.said}`)
+  expect(await reveal(page).getAttribute('data-play')).toBeNull()
 
-  // The idea travels to the home screen in the address.
-  const next = 'AI will keep growing. Buy $50 of QQQ after a 2% pullback.'
+  // The server's idea for this profile travels to the home screen in the address.
+  const next = (await personaOf(page)).first_idea
+  await expect(page.getByText(`\u201c${next}\u201d`)).toBeVisible()
   await Promise.all([
     page.waitForURL((url) => url.pathname === '/home' && url.searchParams.get('idea') === next),
     page.getByRole('link', { name: 'Start with this idea' }).click(),
@@ -107,7 +155,7 @@ test('six answers survive a reload and become a persona that follows the chosen 
 })
 
 test('questions can be skipped one at a time, or all at once', async ({ page }) => {
-  await signUp(page)
+  await quietUser(page)
   await page.goto('/onboarding')
   await expect(page.getByText('1 of 6')).toBeVisible()
   await page.getByRole('link', { name: 'Skip this question' }).click()
@@ -126,8 +174,8 @@ test('questions can be skipped one at a time, or all at once', async ({ page }) 
   await expect(soFar(page).getByRole('link', { name: /keep to myself/ })).toBeVisible()
 })
 
-test('an approach of one\u2019s own is kept in the reader\u2019s words and gives the Independent', async ({ page }) => {
-  const user = await signUp(page)
+test('an approach of one\u2019s own is kept in the reader\u2019s words, and without motion the profile opens at rest', async ({ page }) => {
+  const user = await quietUser(page)
   await page.emulateMedia({ reducedMotion: 'reduce' })
   const mine = 'I buy what I understand and hold it for years.'
   const profile = async () => (await apiFromPage<{ profile: Record<string, unknown> }>(page, 'GET', '/api/me/home')).profile
@@ -154,11 +202,19 @@ test('an approach of one\u2019s own is kept in the reader\u2019s words and gives
   await page.getByRole('button', { name: 'Use my own approach' }).click()
   expect((await saved).ok()).toBe(true)
 
-  await expect(question(page)).toHaveText(`${user.username}, you\u2019re an Independent.`)
-  await expect(page.getByText('Because you go by your own approach.')).toBeVisible()
+  // First arrival, without motion: the end state at once, and no dots in flight.
+  const own = await methodOf(page, 'Custom')
+  await expect(question(page)).toHaveText(`${user.username}, you\u2019re ${own.said}`)
+  expect(await reveal(page).getAttribute('data-play')).toBeNull()
+  await expect(page.locator('.onb-portrait canvas')).toHaveCount(0)
+  await expect(caption(page)).toContainText('Your own approach')
+  await expect(caption(page)).toContainText(own.lens)
   await expect(page.getByText(`\u201c${mine}\u201d`).first()).toBeVisible()
   await expect(page.getByText('This is drawn from 3 of 6 answers.')).toBeVisible()
-  await expect(page.getByText('Bold', { exact: true })).toBeVisible()
+  const persona = await personaOf(page)
+  expect(persona.investor).toBe('Custom')
+  await expect(how(page)).toContainText(persona.risk_label)
+  await expect(page.getByText(`\u201c${persona.first_idea}\u201d`)).toBeVisible()
   expect(await profile()).toMatchObject({ reaction: 'buy', investor: 'Custom', philosophy: mine })
 
   // Question four now holds their sentence and lets them change it.
@@ -170,7 +226,7 @@ test('an approach of one\u2019s own is kept in the reader\u2019s words and gives
   saved = putOf(page, 'philosophy')
   await page.getByRole('button', { name: 'Save my words' }).click()
   expect((await saved).ok()).toBe(true)
-  await expect(question(page)).toHaveText(`${user.username}, you\u2019re an Independent.`)
+  await expect(question(page)).toHaveText(`${user.username}, you\u2019re ${own.said}`)
   await expect(page.getByText(`\u201c${changed}\u201d`).first()).toBeVisible()
   expect(await profile()).toMatchObject({ investor: 'Custom', philosophy: changed })
 
@@ -183,13 +239,17 @@ test('an approach of one\u2019s own is kept in the reader\u2019s words and gives
   await expect(page.getByRole('button', { name: 'Clear my choice' })).toHaveCount(0)
   expect((await profile()).investor).toBeNull()
 
+  // With no investor the server names no method, so the page names none either.
   await page.getByRole('link', { name: 'See my profile' }).click()
-  await expect(question(page)).toHaveText(`${user.username}, you\u2019re an Independent.`)
-  await expect(page.getByText('Because you described your approach in your own words.')).toBeVisible()
+  await expect(question(page)).toHaveText(`${user.username}, this is your line.`)
+  expect((await personaOf(page)).investor).toBeNull()
+  await expect(caption(page)).toHaveCount(0)
+  await expect(page.getByText('No investor is chosen, so Inkling reviews your ideas without one method in mind.')).toBeVisible()
+  await expect(page.getByRole('link', { name: 'Choose an investor' })).toBeVisible()
 })
 
 test('an answer that could not be saved is kept and can be saved again', async ({ page }) => {
-  await signUp(page)
+  await quietUser(page)
   await page.goto('/onboarding')
   await expect(page.getByText('1 of 6')).toBeVisible()
 

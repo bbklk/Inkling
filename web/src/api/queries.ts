@@ -7,6 +7,7 @@ import type {
 import type { InvestorOverview, PersonaResponse } from '@contract'
 import { newId } from '@/lib/format'
 import { useSession } from '@/state/session'
+import { adoptCatalogue } from '@/lib/persona'
 
 export const keys = {
   health: ['health'] as const,
@@ -115,7 +116,17 @@ export function useSaveProfile() {
 
 /** The public catalogue of investor methods: stable id, full name, persona name (lens), question and sources. */
 export const useInvestors = () =>
-  useQuery({ queryKey: keys.investors, queryFn: () => get<InvestorOverview[]>('/api/investors'), staleTime: 3_600_000, retry })
+  useQuery({
+    queryKey: keys.investors,
+    // Wherever the catalogue is first read, the name lookups used by portraits and sayings learn its ids.
+    queryFn: async () => {
+      const list = await get<InvestorOverview[]>('/api/investors')
+      adoptCatalogue(list)
+      return list
+    },
+    staleTime: 3_600_000,
+    retry,
+  })
 
 /** What the server derives from the stored profile: the chosen investor, a risk label, a first idea and why. */
 export const usePersona = (enabled = true) =>

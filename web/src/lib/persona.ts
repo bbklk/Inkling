@@ -1,11 +1,15 @@
+import type { InvestorOverview } from '@contract'
+
 /**
- * The investor profile: the six questions, what is stored for each answer, and what the
- * answers add up to (a persona, a risk label, a first idea, an emblem line).
- * Everything here is pure, so any screen can read a stored profile the same way.
+ * The investor profile: the six questions, what is stored for each answer, and the reader's own
+ * line. Everything here is pure, so any screen can read a stored profile the same way.
  *
- * Two fields are read by the server and must be stored in its own terms: `investor` is a
- * listed investor's full name or "Custom", and `philosophy` is a sentence the server may
- * quote back to the reader. The other four are short keys that only the browser reads.
+ * The server owns who the investors are and what each method is called (GET /api/investors), and
+ * the risk label, first idea and explanation (GET /api/me/persona). This file only holds what the
+ * browser shows around them: the wording of the questions, a short description of each method,
+ * and the emblem line. `investor` is stored as the investor's full name or "Custom", and
+ * `philosophy` as a sentence the server may quote back; the other four are short keys that
+ * only the browser reads.
  */
 
 export const FIELDS = ['experience', 'assets', 'goal', 'philosophy', 'reaction', 'investor'] as const
@@ -40,12 +44,11 @@ export interface Question {
   blank: string
 }
 
-export type PersonaId = 'owner' | 'skeptic' | 'architect' | 'contrarian' | 'explorer' | 'hunter' | 'futurist' | 'independent'
-
-/** A short, stable name for each listed investor, for code that needs one (a portrait, a quote list). */
+/** The catalogue's stable id for each listed investor, for code that needs one (a portrait, a quote list). */
 export type InvestorKey = 'buffett' | 'munger' | 'dalio' | 'soros' | 'lynch' | 'simons' | 'wood'
 
-interface Investor extends Choice { id: InvestorKey; persona: PersonaId; aliases: readonly string[] }
+/** The server's catalogue of investors and their methods, as far as this file reads it. */
+export type Catalogue = readonly Pick<InvestorOverview, 'id' | 'lens' | 'investor' | 'description'>[]
 
 /** What the server calls an approach of the reader's own. It goes with their own words in `philosophy`. */
 export const OWN_APPROACH = 'Custom'
@@ -65,19 +68,21 @@ export const PHILOSOPHIES: readonly Philosophy[] = [
   { id: 'contrarian', key: 'Go against the crowd.', label: 'Go against the crowd.', phrase: 'go against the crowd' },
 ]
 
+interface Listed extends Choice { id: InvestorKey }
+
 /**
- * What is stored for a listed investor (`key`) is their full name, exactly as the server spells it:
- * the API looks the stored value up by that name to choose its research lens and council seat.
- * `id` is the short key the rest of the app uses; it is never sent to the server.
+ * The seven investors as last seen in the catalogue: id and full name only, in the order the
+ * question offers them, each with one plain line of this page's own. It stands in until the
+ * catalogue has loaded, and when it cannot be loaded. The name of each method is not kept here.
  */
-export const INVESTORS: readonly Investor[] = [
-  { id: 'buffett', key: 'Warren Buffett', label: 'Warren Buffett', phrase: 'Warren Buffett', persona: 'owner', aliases: ['buffett', 'warren', 'buffet', 'warren buffet'], line: 'Buys good businesses for less than they are worth, then holds them for years.' },
-  { id: 'munger', key: 'Charlie Munger', label: 'Charlie Munger', phrase: 'Charlie Munger', persona: 'skeptic', aliases: ['munger', 'charlie', 'charles munger'], line: 'Asks what could go wrong first, and avoids it.' },
-  { id: 'dalio', key: 'Ray Dalio', label: 'Ray Dalio', phrase: 'Ray Dalio', persona: 'architect', aliases: ['dalio', 'ray'], line: 'Studies economic cycles and balances risk across many kinds of asset.' },
-  { id: 'soros', key: 'George Soros', label: 'George Soros', phrase: 'George Soros', persona: 'contrarian', aliases: ['soros', 'george'], line: 'Looks for the moment a belief the whole market shares stops being true.' },
-  { id: 'lynch', key: 'Peter Lynch', label: 'Peter Lynch', phrase: 'Peter Lynch', persona: 'explorer', aliases: ['lynch', 'peter'], line: 'Finds growing companies by noticing what people actually buy and use.' },
-  { id: 'simons', key: 'Jim Simons', label: 'Jim Simons', phrase: 'Jim Simons', persona: 'hunter', aliases: ['simons', 'jim', 'james simons', 'simmons', 'jim simmons'], line: 'Lets statistics find patterns in prices that people miss.' },
-  { id: 'wood', key: 'Cathie Wood', label: 'Cathie Wood', phrase: 'Cathie Wood', persona: 'futurist', aliases: ['wood', 'cathie', 'cathy wood', 'cathy', 'catherine wood'], line: 'Backs technologies she expects to change how people live.' },
+export const INVESTORS: readonly Listed[] = [
+  { id: 'buffett', key: 'Warren Buffett', label: 'Warren Buffett', phrase: 'Warren Buffett', line: 'Buys good businesses for less than they are worth, then holds them for years.' },
+  { id: 'munger', key: 'Charlie Munger', label: 'Charlie Munger', phrase: 'Charlie Munger', line: 'Asks what could go wrong first, and avoids it.' },
+  { id: 'dalio', key: 'Ray Dalio', label: 'Ray Dalio', phrase: 'Ray Dalio', line: 'Studies economic cycles and balances risk across many kinds of asset.' },
+  { id: 'soros', key: 'George Soros', label: 'George Soros', phrase: 'George Soros', line: 'Looks for the moment a belief the whole market shares stops being true.' },
+  { id: 'lynch', key: 'Peter Lynch', label: 'Peter Lynch', phrase: 'Peter Lynch', line: 'Finds growing companies by noticing what people actually buy and use.' },
+  { id: 'simons', key: 'Jim Simons', label: 'Jim Simons', phrase: 'Jim Simons', line: 'Lets statistics find patterns in prices that people miss.' },
+  { id: 'wood', key: 'Cathie Wood', label: 'Cathie Wood', phrase: 'Cathie Wood', line: 'Backs technologies she expects to change how people live.' },
 ]
 
 export const QUESTIONS: readonly Question[] = [
@@ -148,24 +153,67 @@ export const questionFor = (field: Field): Question => QUESTIONS.find((q) => q.f
 
 const fold = (text: string) => text.replace(/\s+/g, ' ').trim().toLowerCase().replace(/[.'\u2019]/g, '')
 
-/** A listed investor by full name, short key or a common spelling, whatever the case. */
-const listed = (value: string | null | undefined) => {
+// ── The catalogue ───────────────────────────────────────────────────────────
+
+let adopted: Catalogue | null = null
+
+/**
+ * Hands this file the catalogue once it has loaded, so `investorKey` answers from the server's
+ * ids from then on. Anything that is not a non-empty list leaves the last one in place.
+ */
+export function adoptCatalogue(list: Catalogue | null | undefined): void {
+  if (Array.isArray(list) && list.length > 0) adopted = list
+}
+
+/** Only for tests: forget the adopted catalogue. */
+export function forgetCatalogue(): void {
+  adopted = null
+}
+
+const STAND_IN: Catalogue = INVESTORS.map((i) => ({ id: i.id, investor: i.key as InvestorOverview['investor'], lens: '', description: '' }))
+
+/** The catalogue entry a stored investor value names: by full name or by id, whatever the case. */
+function entryOf(value: string | null | undefined, catalogue: Catalogue | null | undefined) {
   if (typeof value !== 'string') return undefined
   const folded = fold(value)
-  return INVESTORS.find((i) => i.key.toLowerCase() === folded || i.id === folded || i.aliases.includes(folded))
+  if (!folded) return undefined
+  const match = (list: Catalogue) => list.find((i) => fold(i.investor) === folded || i.id === folded)
+  return match(catalogue?.length ? catalogue : STAND_IN)
+}
+
+const KEYS = new Set<string>(INVESTORS.map((i) => i.id))
+
+/**
+ * The stable id for a stored investor value: the full name, or the id itself. It reads the
+ * server's catalogue once that has loaded and the seven names above until then. An approach
+ * of the reader's own, an unknown name, or no investor at all gives null.
+ */
+export function investorKey(value: string | null | undefined): InvestorKey | null {
+  const id = entryOf(value, adopted)?.id
+  return id && KEYS.has(id) ? (id as InvestorKey) : null
 }
 
 /**
- * The short key for a stored investor value, whichever way it was written: the full name,
- * the short key itself, or a common spelling. An approach of the reader's own, an unknown
- * name, or no investor at all gives null.
+ * The catalogue's entry for the reader's choice, an approach of their own included. Null when
+ * nothing is chosen, and when the catalogue is not there to say what the method is called.
  */
-export function investorKey(value: string | null | undefined): InvestorKey | null {
-  return listed(value)?.id ?? null
+export function lensOf(value: string | null | undefined, catalogue: Catalogue | null | undefined): Catalogue[number] | null {
+  if (!catalogue || !value) return null
+  return catalogue.find((i) => i.investor === value) ?? null
 }
 
-/** The name to show for a stored investor value; an approach of the reader's own has no name. */
-export const investorName = (value: string | null | undefined): string => listed(value)?.label ?? ''
+/**
+ * The listed investors as the sixth question offers them: the catalogue's, in this page's
+ * order with any newer ones after, or the seven above while the catalogue is not there.
+ */
+export function investorChoices(catalogue: Catalogue | null | undefined): readonly (Choice & { id: string })[] {
+  if (!catalogue?.length) return INVESTORS
+  const place = (id: string) => { const at = INVESTORS.findIndex((i) => i.id === id); return at < 0 ? INVESTORS.length : at }
+  return catalogue
+    .filter((i) => i.investor !== OWN_APPROACH)
+    .map((i) => ({ id: i.id, key: i.investor, label: i.investor, phrase: i.investor, line: INVESTORS.find((own) => own.id === i.id)?.line ?? i.description }))
+    .sort((a, b) => place(a.id) - place(b.id))
+}
 
 const styled = (value: string | null | undefined) => {
   if (typeof value !== 'string') return undefined
@@ -188,11 +236,11 @@ export function wordsOf(answers: Answers): string {
 
 /**
  * Reads the stored profile defensively and returns each answer in the form this version stores it.
- * A listed investor resolves from the full name, the older short key or a common spelling, and one of
- * the six philosophies from its sentence or its older short key. Any other philosophy is the reader's
- * own words. Anything else unknown is treated as not answered yet.
+ * An investor resolves from the full name or the id, against the catalogue when it is given, and one
+ * of the six philosophies from its sentence or its older short key. Any other philosophy is the
+ * reader's own words. Anything else unknown is treated as not answered yet.
  */
-export function readAnswers(raw: unknown): Answers {
+export function readAnswers(raw: unknown, catalogue?: Catalogue | null): Answers {
   const out: Answers = {}
   if (!raw || typeof raw !== 'object') return out
   const source = raw as Record<string, unknown>
@@ -200,9 +248,8 @@ export function readAnswers(raw: unknown): Answers {
     const value = source[q.field]
     if (typeof value !== 'string') continue
     if (q.field === 'investor') {
-      const known = listed(value)
-      if (known) out.investor = known.key
-      else if (value === OWN_APPROACH) out.investor = OWN_APPROACH
+      const known = entryOf(value, catalogue)
+      if (known) out.investor = known.investor
     } else if (q.field === 'philosophy') {
       const words = styled(value)?.key ?? ownWords(value)
       if (words) out.philosophy = words
@@ -251,236 +298,108 @@ export function sentence(answers: Answers): Said[] {
   })
 }
 
-// ── Persona ─────────────────────────────────────────────────────────────────
+// ── The method, in this page's words ────────────────────────────────────────
 
-interface PersonaContent {
-  name: string
-  article: 'a' | 'an'
-  /** The core idea, in plain words. */
-  core: string
-  favours: string
-  keywords: readonly [string, string, string]
+interface Copy {
+  /** Two sentences about the method. `{lens}` is replaced by the name the catalogue gives it. */
   description: readonly [string, string]
-  /** A first idea the reader could type as it stands. */
-  idea: string
-  /** The idea's terms in plain words. */
-  ideaNote: string
-}
-
-export const PERSONAS: Record<PersonaId, PersonaContent> = {
-  owner: {
-    name: 'Patient Owner', article: 'a',
-    core: 'Business quality and a margin of safety',
-    favours: 'Long holding and value',
-    keywords: ['Long holding', 'Value', 'Margin of safety'],
-    description: [
-      'You look for good things selling for less than they are worth, and you leave room for being wrong.',
-      'You would rather hold a few of them for a long time than trade often.',
-    ],
-    idea: 'Buy $100 of BTC if it drops 5% today.',
-    ideaNote: 'A 5% fall in a day is the discount. How long to hold is yours to set afterwards.',
-  },
-  skeptic: {
-    name: 'Skeptic', article: 'a',
-    core: 'Thinking in reverse: start from what could go wrong',
-    favours: 'Risk analysis and avoiding mistakes',
-    keywords: ['Risk first', 'Avoiding mistakes', 'Thinking in reverse'],
-    description: [
-      'You start with what could go wrong and work backwards from there.',
-      'Avoiding a big mistake matters more to you than catching a big win.',
-    ],
-    idea: 'If ETH drops 4% today, buy $20 of it.',
-    ideaNote: 'The amount is small on purpose: if the idea is wrong, it costs little.',
-  },
-  architect: {
-    name: 'Architect', article: 'an',
-    core: 'Economic cycles and balanced risk',
-    favours: 'Spreading money across several kinds of asset',
-    keywords: ['Balance', 'Several assets', 'Economic cycles'],
-    description: [
-      'You think in economic cycles and build a mix that can cope with more than one kind of weather.',
-      'No single bet is allowed to decide how you do.',
-    ],
-    idea: 'Buy $50 of BTC when it closes above its 200-day moving average.',
-    ideaNote: 'The 200-day moving average is the average price of the last 200 days, a slow read on the cycle.',
-  },
-  contrarian: {
-    name: 'Contrarian', article: 'a',
-    core: 'Reflexivity: beliefs move prices, and prices move beliefs',
-    favours: 'Reversals and big-picture moves',
-    keywords: ['Reversals', 'Big-picture moves', 'Market expectations'],
-    description: [
-      'You watch what the crowd expects and look for the moment it stops being true.',
-      'Turning points interest you more than trends everyone already agrees on.',
-    ],
-    idea: 'Buy $50 of ETH after a panic, once it bounces 3% off the low.',
-    ideaNote: 'It waits for a sell-off to turn before buying, instead of guessing the bottom.',
-  },
-  explorer: {
-    name: 'Explorer', article: 'an',
-    core: 'Everyday observation and growth',
-    favours: 'Sectors and growing companies',
-    keywords: ['Growth', 'Sectors', 'Everyday observation'],
-    description: [
-      'You notice what people around you actually use, and you look for the growth behind it.',
-      'You like to understand a thing in plain terms before you put money into it.',
-    ],
-    idea: 'Buy $100 of ETH when it closes above its 20-day moving average on high volume.',
-    ideaNote: 'A close above the 20-day average on heavy trading is a simple sign that interest is growing.',
-  },
-  hunter: {
-    name: 'Pattern Hunter', article: 'a',
-    core: 'Patterns that repeat in the numbers',
-    favours: 'Signals from data, and prices returning to their average',
-    keywords: ['Signals from data', 'Mean reversion', 'Repeatable rules'],
-    description: [
-      'You trust numbers more than stories, and you look for patterns that repeat.',
-      'A clear rule you can test appeals to you more than a hunch.',
-    ],
-    idea: 'Buy ETH when RSI crosses back above 30.',
-    ideaNote: 'RSI scores recent selling from 0 to 100. Crossing back above 30 means heavy selling has eased.',
-  },
-  futurist: {
-    name: 'Futurist', article: 'a',
-    core: 'Disruptive innovation: technology that changes how things are done',
-    favours: 'Emerging technology themes',
-    keywords: ['Emerging technology', 'Innovation', 'Long horizon'],
-    description: [
-      'You look for the technologies that could change how people live, and you are willing to wait for them.',
-      'What might matter in ten years interests you more than what worked last year.',
-    ],
-    idea: 'AI will keep growing. Buy $50 of QQQ after a 2% pullback.',
-    ideaNote: 'QQQ is a fund of large technology companies. A pullback is a fall from a recent price.',
-  },
-  independent: {
-    name: 'Independent', article: 'an',
-    core: 'Your own idea',
-    favours: 'Personal strategies',
-    keywords: ['Your own rules', 'Personal strategies', 'Open mind'],
-    description: [
-      'You follow your own idea of what works rather than one school of thought.',
-      'Rules you write and try out yourself suit you best.',
-    ],
-    idea: 'If ETH drops 3% today, buy $100 of it.',
-    ideaNote: 'A plain rule to start from. Every part of it can be changed to make it yours.',
-  },
-}
-
-const BY_PHILOSOPHY: Record<PhilosophyKey, PersonaId> = {
-  value: 'owner',
-  momentum: 'explorer',
-  future: 'futurist',
-  patterns: 'hunter',
-  diversify: 'architect',
-  contrarian: 'contrarian',
-}
-
-const GOAL_KEYWORD: Record<string, string> = {
-  grow: 'Steady growth',
-  protect: 'Protecting what you have',
-  test: 'Testing ideas',
-  explore: 'New opportunities',
-  fun: 'Learning by playing',
+  keywords: readonly [string, string, string]
 }
 
 /**
- * Which answer decided the persona: a listed investor, an approach of the reader's own,
- * one of the six philosophies, the reader's own words without an investor, or nothing yet.
+ * A short description of each method, by the catalogue's id. These describe a way of investing,
+ * not the reader: what the reader is called, and why, is the server's to say.
  */
-export type Basis = 'investor' | 'custom' | 'philosophy' | 'words' | 'none'
-
-/** The chosen investor decides; an approach of one's own gives the Independent; otherwise the philosophy answer decides. */
-export function personaOf(answers: Answers): { id: PersonaId; basis: Basis } {
-  const known = listed(answers.investor)
-  if (known) return { id: known.persona, basis: 'investor' }
-  if (answers.investor === OWN_APPROACH) return { id: 'independent', basis: 'custom' }
-  const style = philosophyKey(answers.philosophy)
-  if (style) return { id: BY_PHILOSOPHY[style], basis: 'philosophy' }
-  return { id: 'independent', basis: answers.philosophy ? 'words' : 'none' }
+const COPY: Record<string, Copy> = {
+  buffett: {
+    description: ['{lens} looks for good things selling for less than they are worth, and leaves room for being wrong.', 'Holding a few of them for years counts for more than trading often.'],
+    keywords: ['Long holding', 'Value', 'Margin of safety'],
+  },
+  munger: {
+    description: ['{lens} starts with what could go wrong and works backwards from there.', 'Avoiding one big mistake counts for more than catching one big win.'],
+    keywords: ['Risk first', 'Avoiding mistakes', 'Thinking in reverse'],
+  },
+  dalio: {
+    description: ['{lens} thinks in economic cycles and builds a mix that can cope with more than one kind of weather.', 'No single bet is allowed to decide the outcome.'],
+    keywords: ['Balance', 'Several assets', 'Economic cycles'],
+  },
+  soros: {
+    description: ['{lens} watches what the crowd expects and looks for the moment it stops being true.', 'Turning points count for more than trends everyone already agrees on.'],
+    keywords: ['Reversals', 'Market expectations', 'Big-picture moves'],
+  },
+  lynch: {
+    description: ['{lens} notices what people actually use and looks for the growth behind it.', 'An idea has to make sense in plain terms before any money goes into it.'],
+    keywords: ['Growth', 'Everyday observation', 'Plain terms'],
+  },
+  simons: {
+    description: ['{lens} trusts numbers more than stories and looks for patterns that repeat.', 'A clear rule that can be tested counts for more than a hunch.'],
+    keywords: ['Signals from data', 'Repeatable rules', 'Testing'],
+  },
+  wood: {
+    description: ['{lens} looks for technologies that could change how people live, and is willing to wait for them.', 'What might matter in ten years counts for more than what worked last year.'],
+    keywords: ['Emerging technology', 'Innovation', 'Long horizon'],
+  },
+  custom: {
+    description: ['{lens} follows an idea of their own rather than one school of thought.', 'Rules written and tried out by hand suit this approach best.'],
+    keywords: ['Your own rules', 'Personal strategies', 'Open mind'],
+  },
 }
 
-export interface Risk { key: 'cautious' | 'cuts' | 'steady' | 'bold' | 'bold_new' | 'measured' | 'unset'; label: string; note: string }
-
-/** A plain label for how the reader takes a fall, from the $1,000 scene and their experience. */
-export function riskOf(answers: Answers): Risk {
-  const seasoned = answers.experience === 'regular' || answers.experience === 'expert'
-  const learning = answers.experience === 'new' || answers.experience === 'some'
-  switch (answers.reaction) {
-    case 'sell':
-      return seasoned
-        ? { key: 'cuts', label: 'Quick to cut losses', note: 'You sell when a position turns against you. Set the exit before you start, so it is a rule and not a reaction.' }
-        : { key: 'cautious', label: 'Cautious', note: 'A 15% drop would make you sell. Small amounts, and an exit decided before you start, will keep that calm.' }
-    case 'wait':
-      return { key: 'steady', label: 'Steady', note: 'You can sit through a 15% drop. Decide in advance how far is too far.' }
-    case 'buy':
-      return learning
-        ? { key: 'bold_new', label: 'Bold, still learning', note: 'You would add when prices fall. Start with small amounts while you learn how that feels.' }
-        : { key: 'bold', label: 'Bold', note: 'You add when prices fall. Cap how much goes into one idea, in case it keeps falling.' }
-    case 'review':
-      return { key: 'measured', label: 'Measured', note: 'You want to know why before you act. A written rule gives you something to check against.' }
-    default:
-      return { key: 'unset', label: 'Not set yet', note: 'Answer the $1,000 question to set this.' }
-  }
-}
-
-export interface Persona {
-  id: PersonaId
-  /** "Pattern Hunter" */
+export interface Portrayal {
+  /** The catalogue's id for the chosen method, or null when no investor is chosen or the catalogue is not there. */
+  id: string | null
+  /** The headline in two parts: "alex, you\u2019re a" and "Pattern Hunter." */
+  lead: string
   name: string
-  /** "The Pattern Hunter" */
-  title: string
-  /** "Alex, you're a Pattern Hunter." */
-  headline: string
-  basis: Basis
-  /** One sentence on which answer led here. */
-  reason: string
-  /** The reader's own words on how they invest, when those are what the persona rests on. */
-  words: string
-  core: string
-  favours: string
-  keywords: readonly [string, string, string]
-  risk: Risk
-  /** Two sentences, in the second person. */
+  /** Two sentences about the method, in this page's words; the catalogue's own description for a method this page has no words for. */
   description: string
-  idea: string
-  ideaNote: string
-  answered: number
-  complete: boolean
+  keywords: readonly string[]
 }
 
-export function personaFor(username: string, answers: Answers): Persona {
-  const { id, basis } = personaOf(answers)
-  const content = PERSONAS[id]
-  const words = basis === 'custom' || basis === 'words' ? wordsOf(answers) : ''
+const article = (word: string) => (/^[aeiou]/i.test(word) ? 'an' : 'a')
 
-  const reason =
-    basis === 'investor' ? `Because you would want ${investorName(answers.investor)} on your team.`
-    : basis === 'custom' ? 'Because you go by your own approach.'
-    : basis === 'philosophy' ? `Because you said: \u201c${styled(answers.philosophy)!.label}\u201d`
-    : basis === 'words' ? 'Because you described your approach in your own words.'
-    : 'You have not picked a style or an investor yet, so this is a starting point.'
-
-  const goalWord = answers.goal ? GOAL_KEYWORD[answers.goal] : undefined
-  const answered = answeredCount(answers)
-
-  return {
-    id,
-    name: content.name,
-    title: `The ${content.name}`,
-    headline: `${username}, you\u2019re ${content.article} ${content.name}.`,
-    basis,
-    reason,
-    words,
-    core: content.core,
-    favours: content.favours,
-    keywords: [content.keywords[0], content.keywords[1], goalWord ?? content.keywords[2]],
-    risk: riskOf(answers),
-    description: `${content.description[0]} ${content.description[1]}`,
-    idea: content.idea,
-    ideaNote: content.ideaNote,
-    answered,
-    complete: answered === FIELDS.length,
+/**
+ * How the profile page words the reader's choice. The name of the method is the catalogue's
+ * `lens` for the chosen investor; with no investor there is no method to name, and the
+ * headline is about the reader's line instead.
+ */
+export function portray(username: string, answers: Answers, catalogue: Catalogue | null | undefined): Portrayal {
+  const entry = lensOf(answers.investor, catalogue)
+  if (entry) {
+    const noun = entry.lens.replace(/^The\s+/i, '')
+    const copy = COPY[entry.id]
+    return {
+      id: entry.id,
+      lead: `${username}, you\u2019re ${article(noun)}`,
+      name: `${noun}.`,
+      description: copy ? copy.description.join(' ').replace('{lens}', entry.lens) : entry.description,
+      keywords: copy?.keywords ?? [],
+    }
   }
+  const plain = { id: null, description: '', keywords: [] }
+  if (answers.investor === OWN_APPROACH) return { ...plain, lead: `${username}, you go by`, name: 'your own approach.' }
+  if (answers.investor) return { ...plain, lead: `${username}, on your team:`, name: `${answers.investor}.` }
+  return { ...plain, lead: `${username},`, name: 'this is your line.' }
+}
+
+const NEAREST: Record<PhilosophyKey, InvestorKey> = {
+  value: 'buffett',
+  momentum: 'lynch',
+  future: 'wood',
+  patterns: 'simons',
+  diversify: 'dalio',
+  contrarian: 'soros',
+}
+
+/**
+ * For a reader who has not chosen an investor: the listed investor whose method sits nearest
+ * their answer to the fourth question, as a full name. It is a suggestion to show in pencil,
+ * never the reader's choice, and there is none for words of their own.
+ */
+export function suggestedInvestor(answers: Answers): string | null {
+  if (answers.investor) return null
+  const style = philosophyKey(answers.philosophy)
+  return style ? INVESTORS.find((i) => i.id === NEAREST[style])!.key : null
 }
 
 // ── The $1,000 scene ────────────────────────────────────────────────────────
@@ -516,86 +435,141 @@ function seeded(seed: number): () => number {
   }
 }
 
-/** The gesture each persona's line makes, before the reader's own variation is added. */
-const CHARACTER: Record<PersonaId, { knots: number; noise: number; even: boolean; base: (t: number, phase: number) => number }> = {
-  owner: { knots: 6, noise: 0.22, even: false, base: (t, p) => Math.sin(Math.PI * (1.3 * t + p)) },
-  skeptic: { knots: 8, noise: 0.3, even: false, base: (t, p) => 0.6 * Math.sin(2 * Math.PI * (1.5 * t + p)) },
-  architect: { knots: 9, noise: 0.1, even: true, base: (t, p) => Math.sin(2 * Math.PI * (2 * t + p)) },
-  contrarian: { knots: 9, noise: 0.28, even: false, base: (t, p) => 2.4 * Math.abs(t - (0.35 + 0.3 * p)) - 0.8 },
-  explorer: { knots: 11, noise: 0.85, even: false, base: (t, p) => 0.6 * Math.sin(2 * Math.PI * (0.8 * t + p)) },
-  hunter: { knots: 15, noise: 0.08, even: true, base: (t, p) => Math.sin(2 * Math.PI * (4.5 * t + p)) },
-  futurist: { knots: 10, noise: 0.22, even: false, base: (t, p) => (0.2 + 0.8 * t) * Math.sin(2 * Math.PI * (2.5 * t + p)) },
-  independent: { knots: 9, noise: 0.6, even: false, base: (t, p) => 0.7 * Math.sin(2 * Math.PI * (1.1 * t + p)) },
-}
-
-/** How the answer to the $1,000 scene shapes the line: height of the swings, and how rounded they are. */
-const TEMPER: Record<string, { swing: number; tension: number; density: number }> = {
-  sell: { swing: 0.45, tension: 0.9, density: 1 },
-  wait: { swing: 0.75, tension: 1, density: 1 },
-  review: { swing: 0.8, tension: 0.4, density: 1 },
-  buy: { swing: 1, tension: 0, density: 1.4 },
-}
-const CALM = { swing: 0.7, tension: 0.75, density: 1 }
-
-export interface Emblem {
-  /** Points in a unit square: x runs 0 to 1 left to right, y runs 0 (top) to 1 (bottom). */
-  knots: readonly (readonly [number, number])[]
-  /** 0 joins the points with straight strokes; 1 rounds them into a smooth curve. */
-  tension: number
-}
-
 const clamp = (v: number, lo: number, hi: number) => Math.min(hi, Math.max(lo, v))
 
 /**
- * A line that belongs to one reader. The persona sets its gesture, the reaction to a
- * fall sets how calm or jagged it is, and the username sets everything else, so the same
- * name and answers always give the same line. It is an emblem and carries no price data.
+ * The turn each answer gives its stretch of the line: heights above (positive) or below the
+ * straight way across, left to right. `sharp` joins them with straight strokes.
  */
-export function emblemOf(username: string, answers: Answers): Emblem {
-  const { id } = personaOf(answers)
-  const character = CHARACTER[id]
-  const temper = (answers.reaction && TEMPER[answers.reaction]) || CALM
-  const own = seeded(hash(username.trim().toLowerCase()))
-  const answerKey = FIELDS.map((f) => answers[f] ?? '').join('|')
+interface Gesture { turns: readonly number[]; sharp?: boolean }
 
-  const detail = answers.experience === 'expert' ? 2 : answers.experience === 'regular' ? 1 : 0
-  const count = Math.round((character.knots + detail) * temper.density)
-  const noise = clamp(character.noise + (answers.goal === 'fun' ? 0.15 : 0), 0, 1)
-  const swing = temper.swing * (answers.goal === 'protect' ? 0.85 : 1)
-  const phase = (own() + (hash(answerKey) / 4294967296) * 0.35) % 1
-  const drift = character.even ? 0.12 : 0.3
-
-  const knots: [number, number][] = []
-  for (let i = 0; i < count; i++) {
-    const inner = i > 0 && i < count - 1
-    const jitter = (own() * 2 - 1) * drift
-    const t = (i + (inner ? jitter : 0)) / (count - 1)
-    const wobble = own() * 2 - 1
-    const v = clamp(character.base(t, phase) * (1 - noise) + wobble * noise, -1, 1) * swing
-    knots.push([clamp(t, 0, 1), 0.5 - 0.5 * v])
-  }
-  return { knots, tension: temper.tension }
+const GESTURES: Record<Field, Record<string, Gesture>> = {
+  experience: {
+    new: { turns: [0.5] },
+    some: { turns: [0.6, -0.4] },
+    regular: { turns: [0.6, -0.5, 0.5] },
+    expert: { turns: [0.6, -0.6, 0.6, -0.5] },
+  },
+  assets: {
+    under_1k: { turns: [0.25, -0.2] },
+    '1k_10k': { turns: [0.4, -0.3] },
+    '10k_100k': { turns: [0.55, -0.45] },
+    '100k_1m': { turns: [0.7, -0.6] },
+    over_1m: { turns: [0.9, -0.75] },
+    private: { turns: [0.08, -0.08] },
+  },
+  goal: {
+    grow: { turns: [0.2, 0.5, 0.85] },
+    protect: { turns: [0.15, -0.15, 0.1] },
+    test: { turns: [0.7, -0.7, 0.7, -0.7], sharp: true },
+    explore: { turns: [-0.5, 0.9, -0.2] },
+    fun: { turns: [0.9, -0.3, 0.8] },
+  },
+  philosophy: {
+    value: { turns: [-0.8, -0.5, 0.3] },
+    momentum: { turns: [0.3, 0.6, 0.9] },
+    future: { turns: [0, 0.2, 0.95] },
+    patterns: { turns: [0.7, -0.7, 0.7, -0.7, 0.7] },
+    diversify: { turns: [0.25, -0.25, 0.25, -0.25] },
+    contrarian: { turns: [0.9, -0.9], sharp: true },
+  },
+  reaction: {
+    sell: { turns: [-0.2, -0.9, -0.8], sharp: true },
+    wait: { turns: [-0.4, -0.3] },
+    buy: { turns: [-0.8, 0.2, 0.9], sharp: true },
+    review: { turns: [-0.5, -0.5, 0.2] },
+  },
+  investor: {
+    buffett: { turns: [0.5, 0.7] },
+    munger: { turns: [-0.4, 0.2, -0.2] },
+    dalio: { turns: [0.4, -0.4, 0.4, -0.4] },
+    soros: { turns: [-0.9, 0.9], sharp: true },
+    lynch: { turns: [0.3, -0.2, 0.7, 0.4] },
+    simons: { turns: [0.8, -0.8, 0.8, -0.8, 0.8, -0.8] },
+    wood: { turns: [-0.1, 0.3, 1] },
+  },
 }
 
-/** The emblem as an SVG path inside a box of `width` by `height`, kept `pad` away from its edges. */
-export function emblemPath(emblem: Emblem, width: number, height: number, pad = 10): string {
-  const px = (k: readonly [number, number]) => [pad + k[0] * (width - 2 * pad), pad + k[1] * (height - 2 * pad)] as const
-  const points = emblem.knots.map(px)
-  const n = points.length
-  if (n < 2) return ''
+/** An answer with no gesture of its own (the reader's own words, a newer investor) gets one from its text. */
+function gestureOf(field: Field, value: string): Gesture {
+  const key = field === 'philosophy' ? philosophyKey(value) : field === 'investor' ? investorKey(value) : value
+  const known = key ? GESTURES[field][key] : undefined
+  if (known) return known
+  const next = seeded(hash(`${field}|${value}`))
+  return { turns: [0, 1, 2].map(() => (next() * 2 - 1) * 0.8) }
+}
+
+type Point = readonly [number, number]
+
+export interface Stretch {
+  field: Field
+  answered: boolean
+  /** Points in a unit square, left to right: x runs 0 to 1, y runs 0 (top) to 1 (bottom). The first and last are where the stretch joins its neighbours. */
+  points: readonly Point[]
+  /** Joined with straight strokes instead of a smooth curve. */
+  sharp: boolean
+}
+
+/** One stretch per question, in order. */
+export type Emblem = readonly Stretch[]
+
+/** How far a full turn rises or falls, and how much the reader's name moves each turn, as shares of the height. */
+const SWING = 0.3
+const DRIFT = 0.05
+
+/**
+ * A line that belongs to one reader, a sixth of it for each question. The name alone sets
+ * where the stretches meet; each answer shapes only its own stretch, so a later answer never
+ * redraws an earlier stroke, and a question without an answer leaves a plain way across.
+ * The same name and answers always give the same line. It is an emblem and carries no price data.
+ */
+export function emblemOf(username: string, answers: Answers): Emblem {
+  const name = username.trim().toLowerCase()
+  const own = seeded(hash(name))
+  const joins = Array.from({ length: FIELDS.length + 1 }, () => 0.5 + (own() * 2 - 1) * 0.2)
+  return FIELDS.map((field, i) => {
+    const from: Point = [i / FIELDS.length, joins[i]!]
+    const to: Point = [(i + 1) / FIELDS.length, joins[i + 1]!]
+    const value = answers[field]
+    if (!value) return { field, answered: false, sharp: false, points: [from, to] }
+    const gesture = gestureOf(field, value)
+    const hand = seeded(hash(`${name}|${field}|${value}`))
+    const inner = gesture.turns.map((turn, k): Point => {
+      const t = (k + 1) / (gesture.turns.length + 1)
+      const y = from[1] + (to[1] - from[1]) * t - turn * SWING + (hand() * 2 - 1) * DRIFT
+      return [from[0] + (to[0] - from[0]) * t, clamp(y, 0.02, 0.98)]
+    })
+    return { field, answered: true, sharp: !!gesture.sharp, points: [from, ...inner, to] }
+  })
+}
+
+/**
+ * The stretches that are `answered` (or, with false, the ones that are not) as one SVG path
+ * inside a box of `width` by `height`, kept `pad` away from its edges. Neighbouring stretches
+ * run on without a break; every stretch starts and ends level, so each joins the next smoothly
+ * whatever the next one turns out to be.
+ */
+export function emblemPath(emblem: Emblem, width: number, height: number, pad = 10, answered = true): string {
   const f = (v: number) => v.toFixed(1)
-  let d = `M${f(points[0]![0])} ${f(points[0]![1])}`
-  const k = emblem.tension / 6
-  for (let i = 0; i < n - 1; i++) {
-    const p1 = points[i]!
-    const p2 = points[i + 1]!
-    if (k === 0) { d += `L${f(p2[0])} ${f(p2[1])}`; continue }
-    const p0 = points[i - 1] ?? p1
-    const p3 = points[i + 2] ?? p2
-    // Cardinal spline: each bend leans along the line between its neighbours.
-    const c1y = clamp(p1[1] + (p2[1] - p0[1]) * k, pad, height - pad)
-    const c2y = clamp(p2[1] - (p3[1] - p1[1]) * k, pad, height - pad)
-    d += `C${f(p1[0] + (p2[0] - p0[0]) * k)} ${f(c1y)} ${f(p2[0] - (p3[0] - p1[0]) * k)} ${f(c2y)} ${f(p2[0])} ${f(p2[1])}`
+  const px = (p: Point): Point => [pad + p[0] * (width - 2 * pad), pad + p[1] * (height - 2 * pad)]
+  let d = ''
+  let running = false
+  for (const stretch of emblem) {
+    if (stretch.answered !== answered) { running = false; continue }
+    const points = stretch.points.map(px)
+    if (!running) d += `M${f(points[0]![0])} ${f(points[0]![1])}`
+    running = true
+    for (let i = 0; i < points.length - 1; i++) {
+      const p1 = points[i]!
+      const p2 = points[i + 1]!
+      if (stretch.sharp) { d += `L${f(p2[0])} ${f(p2[1])}`; continue }
+      // A cardinal spline. Beyond either end the neighbour is mirrored, which makes the stretch leave and arrive level.
+      const p0 = points[i - 1] ?? [2 * p1[0] - p2[0], p2[1]]
+      const p3 = points[i + 2] ?? [2 * p2[0] - p1[0], p1[1]]
+      const c1y = clamp(p1[1] + (p2[1] - p0[1]) / 6, pad, height - pad)
+      const c2y = clamp(p2[1] - (p3[1] - p1[1]) / 6, pad, height - pad)
+      d += `C${f(p1[0] + (p2[0] - p0[0]) / 6)} ${f(c1y)} ${f(p2[0] - (p3[0] - p1[0]) / 6)} ${f(c2y)} ${f(p2[0])} ${f(p2[1])}`
+    }
   }
   return d
 }
