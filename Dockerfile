@@ -7,5 +7,6 @@ RUN uv sync --frozen --no-dev --no-cache
 COPY inkling inkling
 COPY migrations migrations
 COPY alembic.ini .
+RUN chmod -R a+rX inkling migrations alembic.ini
 USER 10001:10001
 CMD ["uvicorn", "inkling.api:app", "--host", "0.0.0.0", "--port", "8000", "--no-access-log"]

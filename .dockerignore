@@ -5,3 +5,5 @@
 !inkling/
 !migrations/
 **/__pycache__
+!demo/
+!gateway.conf
