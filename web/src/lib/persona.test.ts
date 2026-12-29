@@ -46,6 +46,11 @@ describe('reading a stored profile', () => {
     // An approach of the reader's own is the catalogue's to name; without the catalogue it is still kept as stored.
     expect(readAnswers({ investor: OWN_APPROACH }, catalogue).investor).toBe(OWN_APPROACH)
     expect(OWN_APPROACH).toBe('Custom')
+    // The profile arrives before the catalogue. Until then an approach of their own is still an answer,
+    // or a reader changing an earlier answer in that moment would be sent on to the sixth question.
+    for (const stored of [OWN_APPROACH, 'custom', ' CUSTOM ']) expect(readAnswers({ investor: stored }).investor).toBe(OWN_APPROACH)
+    expect(nextStep('philosophy', readAnswers({ ...full, investor: OWN_APPROACH, philosophy: 'I buy what I understand.' }))).toBe('profile')
+    expect(investorKey(OWN_APPROACH)).toBeNull()
   })
 
   it('accepts an investor the catalogue has added since this page was written', () => {

@@ -203,6 +203,33 @@ test('six answers survive a reload and become the profile the server describes',
   ])
 })
 
+test('an earlier answer changed before the catalogue has loaded still leads back to the profile', async ({ page }) => {
+  await quietUser(page)
+  await page.emulateMedia({ reducedMotion: 'reduce' })
+  const mine = 'I buy what I understand and hold it for years.'
+  for (const answer of [{ experience: 'regular' }, { assets: '10k_100k' }, { goal: 'test' }, { philosophy: mine }, { reaction: 'wait' }, { investor: 'Custom' }]) {
+    await apiFromPage(page, 'PUT', '/api/me/profile', answer)
+  }
+  // The profile arrives first. The catalogue is held back until the reader has already saved a change.
+  let release = () => {}
+  const held = new Promise<void>((resolve) => { release = resolve })
+  await page.route('**/api/investors', async (route) => { await held; await route.continue() })
+  await page.goto('/onboarding?step=philosophy')
+  const words = page.getByRole('textbox', { name: 'In my own words' })
+  await expect(words).toHaveValue(mine)
+  await words.fill('I only buy after a fall.')
+  const saved = putOf(page, 'philosophy')
+  await page.getByRole('button', { name: 'Save my words' }).click()
+  expect((await saved).ok()).toBe(true)
+  // All six are answered, an approach of their own included, so nothing sends them on to the sixth question.
+  await page.waitForTimeout(1500)
+  await expect(page).not.toHaveURL(/step=investor/)
+  release()
+  await expect(question(page)).toHaveText(/, you\u2019re an? /)
+  await expect(page).toHaveURL(/step=profile/)
+  await expect(page.getByText('\u201cI only buy after a fall.\u201d').first()).toBeVisible()
+})
+
 test('neither the questions nor the reveal ever make the page wider than the window', async ({ page }) => {
   test.slow()
   for (const viewport of [{ width: 1440, height: 900 }, { width: 1280, height: 720 }]) {

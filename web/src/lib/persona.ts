@@ -170,7 +170,12 @@ export function forgetCatalogue(): void {
   adopted = null
 }
 
-const STAND_IN: Catalogue = INVESTORS.map((i) => ({ id: i.id, investor: i.key as InvestorOverview['investor'], lens: '', description: '' }))
+// What is known before the server's catalogue has loaded: the seven names, and an approach of the reader's
+// own. The profile arrives first, and an answer the reader has given must count as given from that moment.
+const STAND_IN: Catalogue = [
+  ...INVESTORS.map((i) => ({ id: i.id, investor: i.key as InvestorOverview['investor'], lens: '', description: '' })),
+  { id: 'custom', investor: OWN_APPROACH, lens: '', description: '' },
+]
 
 /** The catalogue entry a stored investor value names: by full name or by id, whatever the case. */
 function entryOf(value: string | null | undefined, catalogue: Catalogue | null | undefined) {
