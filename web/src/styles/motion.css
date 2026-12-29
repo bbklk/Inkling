@@ -61,3 +61,12 @@
 .signature path { stroke-linecap: round; stroke-linejoin: round; }
 .signature[data-matter='pencil'] path { stroke: var(--pencil); stroke-width: 1.8; filter: url(#graphite); }
 .signature[data-matter='ink'] path { stroke: var(--ink); stroke-width: 2.2; }
+
+/*
+ * Figures: small drawn people who walk a line while the reader waits or chooses. Ink line on
+ * paper, never coloured, never in the way: the pointer passes through them.
+ */
+.figure { pointer-events: none; fill: none; stroke: var(--ink); stroke-linecap: round; stroke-linejoin: round; }
+.figure .figure-fill { fill: var(--paper); }
+.figure .figure-hair { fill: var(--ink); stroke-width: 0.9; }
+.figure .figure-sheet { stroke-width: 1.1; }

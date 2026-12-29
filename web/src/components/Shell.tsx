@@ -2,6 +2,7 @@ import type { ReactNode } from 'react'
 import { Link, NavLink } from 'react-router-dom'
 import { Companion } from '@/components/Companion'
 import { LiveNotice } from '@/components/LiveNotice'
+import { PreviewSwitch } from '@/components/PreviewSwitch'
 import { useSession } from '@/state/session'
 
 const links = [
@@ -22,9 +23,12 @@ export function Shell({ children }: { children: ReactNode }) {
           {links.map((l) => <NavLink key={l.to} to={l.to}>{l.label}</NavLink>)}
           <NavLink to="/account">{user?.username ?? 'Account'}</NavLink>
         </nav>
-        <span className="stream" data-state={stream} role="status">
-          <i aria-hidden="true" />
-          {stream === 'live' ? 'Live' : stream === 'retrying' ? 'Reconnecting' : 'Connecting'}
+        <span className="topbar-end">
+          <PreviewSwitch />
+          <span className="stream" data-state={stream} role="status">
+            <i aria-hidden="true" />
+            {stream === 'live' ? 'Live' : stream === 'retrying' ? 'Reconnecting' : 'Connecting'}
+          </span>
         </span>
       </header>
       <LiveNotice />

@@ -303,3 +303,23 @@ a.row:hover .title { text-decoration: underline; text-decoration-thickness: 1.5p
 .live-notice a { font-weight: 600; white-space: nowrap; }
 .live-notice-close { flex: none; display: inline-flex; align-items: center; justify-content: center; width: 32px; height: 32px; margin: -5px -6px -5px 0; border: 0; border-radius: 8px; background: none; color: var(--graphite); cursor: pointer; }
 .live-notice-close:hover { color: var(--ink); background: var(--wash); }
+
+/* The preview switch: shown only where a preview was asked for. */
+.topbar-end { display: inline-flex; align-items: center; gap: 18px; }
+.preview-switch { position: relative; }
+.preview-switch > button {
+  font: inherit; font-size: var(--t-13); color: var(--graphite); background: none; cursor: pointer;
+  border: 1px dashed var(--pencil); border-radius: 999px; padding: 3px 11px;
+}
+.preview-switch > button:hover, .preview-switch > button[aria-expanded='true'] { color: var(--ink); border-color: var(--ink); }
+.preview-switch > button .num { color: var(--ink); }
+.preview-switch-panel {
+  position: absolute; right: 0; top: calc(100% + 10px); z-index: 40; width: 320px;
+  background: var(--paper); border: 1px solid var(--ink); border-radius: 10px; padding: 14px 16px 12px;
+  display: grid; gap: 12px;
+}
+.preview-switch-panel label { display: grid; grid-template-columns: auto 1fr; gap: 10px; align-items: start; cursor: pointer; }
+.preview-switch-panel input { margin-top: 3px; accent-color: var(--cobalt); }
+.preview-switch-panel b { display: block; font-weight: 600; font-size: var(--t-14, 14px); }
+.preview-switch-panel small { display: block; color: var(--graphite); font-size: var(--t-13); line-height: 1.4; }
+.preview-switch-panel p { margin: 0; }
