@@ -172,7 +172,7 @@ function Workspace({ idea, home, refetchHome }: { idea: Idea; home: Home | null;
 
   return (
     <main className="page ideas-idea">
-      <h1 className="thought ideas-thought" data-long={idea.text.length > 160 ? '' : undefined}>{idea.text}</h1>
+      <h1 className="thought ideas-thought" data-travel="thought" data-long={idea.text.length > 160 ? '' : undefined}>{idea.text}</h1>
       {idea.created_at ? <p className="tiny quiet num ideas-written">You wrote this {utcStamp(idea.created_at)}.</p> : null}
 
       <section className="ideas-read" aria-labelledby="ideas-read">

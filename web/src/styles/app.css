@@ -285,3 +285,15 @@ a.row:hover .title { text-decoration: underline; text-decoration-thickness: 1.5p
   .studio .chart { order: -1; height: 30vh; }
   .welcome .answer { padding-bottom: 28px; }
 }
+
+/* Hand-offs. What the reader wrote travels from the line it was written on to the head of its
+   own page, and a chosen sentence travels to the workbench. One move, only when the reader acts. */
+@media (prefers-reduced-motion: no-preference) {
+  [data-travel='thought'], [data-travel='thought-from'] { view-transition-name: thought; }
+  [data-travel='plan'], [data-travel='plan-from'] { view-transition-name: plan; }
+  ::view-transition-group(thought), ::view-transition-group(plan) { animation-duration: 480ms; animation-timing-function: cubic-bezier(0.2, 0.75, 0.1, 1); }
+  ::view-transition-old(thought), ::view-transition-old(plan) { animation-duration: 180ms; }
+  ::view-transition-new(thought), ::view-transition-new(plan) { animation-duration: 320ms; animation-delay: 120ms; }
+  ::view-transition-old(root) { animation-duration: 140ms; }
+  ::view-transition-new(root) { animation-duration: 260ms; animation-delay: 80ms; }
+}

@@ -13,6 +13,8 @@ import { planText } from '@/lib/plan'
 import { modeName, statusView } from '@/lib/status'
 import { useSession } from '@/state/session'
 import '@/styles/ideas.css'
+import { withTransition } from '@/lib/transition'
+import { flushSync } from 'react-dom'
 
 /** Public headlines chosen by the server from the reader's own ideas. Never written here. */
 function useBrief() {
@@ -38,6 +40,7 @@ export function Home() {
   const brief = useBrief()
   const create = useCreateIdea()
   const navigate = useNavigate()
+  const [leaving, setLeaving] = useState(false)
   const [params] = useSearchParams()
   const [text, setText] = useState(() => (params.get('idea') ?? '').slice(0, MAX_IDEA))
   const [spark, setSpark] = useState<Spark | null>(null)
@@ -79,7 +82,15 @@ export function Home() {
   const submit = () => {
     const value = text.trim()
     if (!ready || create.isPending) return
-    create.mutate(value, { onSuccess: (idea) => navigate(`/idea/${idea.idea_id}`) })
+    create.mutate(value, {
+      // The words travel from the line to the head of their own page.
+      onSuccess: (idea) => {
+        flushSync(() => setLeaving(true))
+        void import('@/pages/Idea').finally(() =>
+          withTransition(() => navigate(`/idea/${idea.idea_id}`), () => document.querySelector('[data-travel="thought"]') !== null),
+        )
+      },
+    })
   }
 
   const onSubmit = (e: FormEvent) => { e.preventDefault(); submit() }
@@ -126,6 +137,7 @@ export function Home() {
           <textarea
             id="ideas-line"
             ref={line}
+            data-travel={leaving ? 'thought-from' : undefined}
             rows={1}
             value={text}
             maxLength={MAX_IDEA}
