@@ -1,5 +1,6 @@
 import type { ReactNode } from 'react'
 import { Link, NavLink } from 'react-router-dom'
+import { Companion } from '@/components/Companion'
 import { useSession } from '@/state/session'
 
 const links = [
@@ -30,6 +31,7 @@ export function Shell({ children }: { children: ReactNode }) {
         {links.map((l) => <NavLink key={l.to} to={l.to}>{l.label}</NavLink>)}
         <NavLink to="/account">You</NavLink>
       </nav>
+      <Companion />
     </>
   )
 }

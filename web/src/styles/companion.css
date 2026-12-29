@@ -1,0 +1,104 @@
+/*
+ * The companion: the reader's chosen investor as the pointer, a saying now and then,
+ * and one corner control. The dots belong to the portrait only.
+ */
+
+/* ── The pointer ─────────────────────────────────────────────────────────────
+ * The images arrive as custom properties on the root element; each list ends in the
+ * ordinary cursor, which the browser falls back to when it will not show the image
+ * (for instance where the image would reach past the edge of the window).
+ *
+ * Cursors that tell the reader something are left alone because they are set on the
+ * element itself and so never inherit the portrait: the caret in fields, the sideways
+ * arrows on draggable numbers and scrub tracks, the vertical arrows on the chart handle,
+ * and not-allowed or progress on disabled controls.
+ */
+@media (hover: hover) and (pointer: fine) {
+  html[data-cmp-cursor='on'] { cursor: var(--cmp-cursor, auto); }
+
+  /* Anything that can be pressed gets the second image: a dot in a ring instead of the arrow. */
+  html[data-cmp-cursor='on'] :is(
+    a[href], button, summary, select, [role='button'], [role='link'], [role='tab'],
+    input[type='checkbox'], input[type='radio'], input[type='range'], input[type='submit'], input[type='button'],
+    .tok.pick, .onb-tok, .studio-add, .lab-check
+  ):not(:disabled, [aria-disabled='true'], .lab-track, .lab-scrub) { cursor: var(--cmp-cursor-point, pointer); }
+
+  /* One summary sets its cursor inline, which only this can reach. */
+  html[data-cmp-cursor='on'] summary[style*='cursor'] { cursor: var(--cmp-cursor-point, pointer) !important; }
+}
+
+/* ── The corner control ──────────────────────────────────────────────────── */
+/* At rest the control sits inside the page gutter, clear of the left-aligned text. */
+.cmp { position: fixed; left: 6px; bottom: 14px; z-index: 30; }
+.cmp[data-open] { left: 16px; bottom: 16px; }
+.cmp-portrait { color: var(--ink); }
+.cmp-face {
+  position: relative; z-index: 2; display: grid; place-items: center;
+  width: 44px; height: 44px; padding: 0;
+  border: 1px solid var(--rule); border-radius: 50%; background: var(--paper);
+}
+.cmp-face:hover, .cmp-face[aria-expanded='true'] { border-color: var(--ink); }
+.cmp-face:focus-visible { border-radius: 50%; }
+
+/* ── The saying ──────────────────────────────────────────────────────────── */
+/* At rest the card is only an empty, clipped live region. */
+.cmp-card { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
+.cmp-card[data-open] {
+  position: relative; width: min(460px, calc(100vw - 32px)); height: auto; min-height: 88px;
+  overflow: visible; clip-path: none;
+  padding: 16px 48px 12px 88px;
+  background: var(--paper); border: 1px solid var(--ink); border-radius: 14px;
+}
+/* The control grows into the saying's portrait and stays the same button. */
+.cmp[data-open] .cmp-face { position: absolute; left: 15px; top: 15px; width: 58px; height: 58px; border-color: transparent; }
+.cmp[data-open] .cmp-face:hover { border-color: var(--rule); }
+
+.cmp-quote { margin: 0; font-family: var(--serif); font-size: 21px; line-height: 1.24; letter-spacing: -0.008em; text-wrap: pretty; }
+.cmp-quote::before { content: '\201C'; }
+.cmp-quote::after { content: '\201D'; }
+.cmp-by { margin-top: 9px; font-size: var(--t-13); line-height: 1.4; color: var(--graphite); }
+.cmp-by b { display: block; color: var(--ink); font-weight: 600; }
+.cmp-by a { text-decoration: underline; text-decoration-thickness: 1px; text-underline-offset: 3px; }
+.cmp-by a:hover { color: var(--ink); }
+.cmp-more {
+  margin-top: 4px; min-height: 36px; padding: 0; border: 0; background: none;
+  font-size: var(--t-13); font-weight: 600;
+  text-decoration: underline; text-decoration-thickness: 1.5px; text-underline-offset: 4px;
+}
+.cmp-close {
+  position: absolute; top: 7px; right: 7px; display: grid; place-items: center;
+  width: 36px; height: 36px; padding: 0; border: 0; border-radius: 50%; background: none; color: var(--graphite);
+}
+.cmp-close:hover { color: var(--ink); background: var(--wash); }
+
+@media (prefers-reduced-motion: no-preference) {
+  /* One short entrance. The resting style is the finished card, so skipping the animation loses nothing. */
+  .cmp-card[data-open] { animation: cmp-in 260ms var(--ease) backwards; }
+  @keyframes cmp-in { from { opacity: 0; transform: translateY(6px); } }
+}
+
+/* ── The settings ────────────────────────────────────────────────────────── */
+.cmp-menu {
+  position: absolute; left: 10px; bottom: calc(100% + 10px); display: grid; gap: 14px;
+  width: 300px; padding: 16px 16px 14px;
+  background: var(--paper); border: 1px solid var(--ink); border-radius: 14px;
+  font-size: var(--t-15);
+}
+.cmp-who { font-family: var(--serif); font-size: var(--t-20); line-height: 1.2; letter-spacing: -0.008em; }
+.cmp-menu fieldset { min-width: 0; margin: 0; padding: 0; border: 0; }
+.cmp-menu legend { padding: 0; margin-bottom: 7px; font-size: var(--t-13); color: var(--graphite); }
+.cmp-paces { display: flex; flex-wrap: wrap; gap: 6px; }
+.cmp-pace { position: relative; }
+.cmp-pace input { position: absolute; inset: 0; width: 100%; height: 100%; margin: 0; opacity: 0; }
+/* Pencil until chosen, ink once it is. */
+.cmp-pace span {
+  display: inline-flex; align-items: center; min-height: 38px; padding: 0 13px;
+  border: 1.5px dashed var(--pencil); border-radius: 10px; font-size: var(--t-13); font-weight: 600;
+}
+.cmp-pace input:checked + span { border-style: solid; border-color: var(--cobalt); color: var(--cobalt); }
+.cmp-pace input:focus-visible + span { outline: 2px solid var(--cobalt); outline-offset: 3px; }
+.cmp-check { display: flex; align-items: center; gap: 10px; min-height: 36px; font-weight: 500; }
+.cmp-check input { width: 18px; height: 18px; margin: 0; accent-color: var(--cobalt); }
+.cmp-note { font-size: var(--t-13); line-height: 1.4; color: var(--graphite); }
+
+@media print { .cmp { display: none; } }
