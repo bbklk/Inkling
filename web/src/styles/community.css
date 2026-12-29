@@ -5,40 +5,61 @@
  */
 
 .com-head { display: flex; flex-wrap: wrap; align-items: flex-end; justify-content: space-between; gap: 12px 32px; }
-.com-head h1 { font-family: var(--serif); font-weight: 400; font-size: clamp(40px, 6vw, 84px); line-height: 1; letter-spacing: -0.02em; }
-.com-lead { font-family: var(--serif); font-size: clamp(22px, 2.6vw, 34px); line-height: 1.2; color: var(--graphite); margin-top: 8px; max-width: 26em; }
+.com-head h1 { font-family: var(--serif); font-weight: 400; font-size: clamp(40px, 5vw, 72px); line-height: 1; letter-spacing: -0.02em; }
+.com-lead { font-family: var(--serif); font-size: clamp(20px, 1.8vw, 26px); line-height: 1.2; color: var(--graphite); margin-top: 8px; max-width: 40em; text-wrap: balance; }
+.section.com-posts { margin-top: clamp(28px, 4.5vh, 48px); }
 .com-link { font-size: var(--t-15); font-weight: 600; text-underline-offset: 4px; text-decoration-thickness: 1.5px; display: inline-flex; align-items: center; min-height: 44px; }
 
 /* A sentence the reader fills in: the filters, an amount, a fee. */
 .com-say { font-family: var(--serif); font-size: clamp(23px, 2.5vw, 34px); line-height: 1.4; letter-spacing: -0.01em; max-width: 30em; }
-.com-ask { font-family: var(--serif); font-size: clamp(21px, 2.1vw, 29px); line-height: 1.5; letter-spacing: -0.008em; max-width: 36em; margin-top: 16px; }
+.com-ask { font-family: var(--serif); font-size: clamp(21px, 1.9vw, 27px); line-height: 1.5; letter-spacing: -0.008em; max-width: 40em; margin-top: 14px; }
 
-.com-search { display: flex; align-items: center; gap: 12px; border-bottom: 2px solid var(--ink); padding-bottom: 6px; max-width: 760px; }
+.com-search { display: flex; align-items: center; gap: 12px; border-bottom: 2px solid var(--ink); padding-bottom: 4px; max-width: 760px; }
 .com-search:focus-within { border-color: var(--cobalt); }
-.com-search input { flex: 1; min-width: 0; min-height: 46px; padding: 0; border: 0; outline: none; background: transparent; font-family: var(--serif); font-size: clamp(22px, 2.5vw, 32px); }
+.com-search input { flex: 1; min-width: 0; min-height: 44px; padding: 0; border: 0; outline: none; background: transparent; font-family: var(--serif); font-size: clamp(21px, 1.9vw, 27px); }
 .com-search input::placeholder { color: var(--graphite); opacity: 1; }
 .com-search input::-webkit-search-cancel-button { display: none; }
 
-.com-count { margin-top: 18px; font-size: var(--t-15); max-width: 760px; }
-.com-kinds { display: grid; grid-template-columns: 16px minmax(0, 1fr); gap: 8px; margin-top: 8px; font-size: var(--t-13); color: var(--graphite); max-width: 760px; }
+.com-count { margin-top: 18px; font-size: var(--t-15); max-width: 860px; }
+.com-tools { display: flex; flex-wrap: wrap; gap: 0 24px; }
+.com-kinds { display: grid; grid-template-columns: 16px minmax(0, 1fr); gap: 8px; margin-top: 8px; font-size: var(--t-13); color: var(--graphite); max-width: 860px; }
 .com-kinds svg { margin-top: 2px; }
 .com-kinds b { color: var(--ink); font-weight: 600; }
 
-/* One post on the wall. The whole row opens it. */
-.com-post { display: grid; grid-template-columns: minmax(0, 1fr) minmax(260px, 360px); gap: 6px 48px; align-items: start; padding: 22px 0; text-decoration: none; }
+/*
+ * One post on the wall: the rule is the headline, in the same serif as every strategy sentence.
+ * Who posted it and what can be done with it sit under the rule; how it replayed sits beside it.
+ * Rows are told apart by a thin line and by what they say, never by a box.
+ */
+.com-wall { margin-top: 20px; }
+.com-post { display: grid; grid-template-columns: minmax(0, 1fr) minmax(280px, 400px); gap: 4px clamp(32px, 5vw, 72px); align-items: start; padding: 24px 0 16px; }
+.com-idea { grid-column: 1; display: grid; gap: 6px; justify-items: start; text-decoration: none; }
+.com-rule { font-family: var(--serif); font-size: clamp(26px, 2.3vw, 34px); line-height: 1.14; letter-spacing: -0.012em; max-width: 23em; text-wrap: balance; }
+.com-idea:hover .com-rule, .com-follow a.com-title:hover { text-decoration: underline; text-decoration-thickness: 1.5px; text-underline-offset: 5px; }
+.com-name { font-size: var(--t-15); color: var(--graphite); overflow-wrap: anywhere; }
+.com-name b { color: var(--ink); font-weight: 600; }
 .com-title { font-family: var(--serif); font-size: var(--t-34); line-height: 1.12; letter-spacing: -0.012em; overflow-wrap: anywhere; }
-a.com-post:hover .com-title > span:first-child, .com-follow a.com-title:hover { text-decoration: underline; text-decoration-thickness: 1.5px; text-underline-offset: 5px; }
-.com-rule { font-size: var(--t-17); max-width: 40em; }
 .com-by { font-size: var(--t-13); color: var(--graphite); }
-.com-fig { grid-column: 2; grid-row: 1 / span 3; display: grid; gap: 4px; font-size: var(--t-15); }
+.com-post > .com-by { grid-column: 1; }
+.com-fig { grid-column: 2; grid-row: 1 / span 3; display: grid; gap: 4px; padding-top: 6px; font-size: var(--t-15); }
 .com-fig b { font-weight: 600; }
+.com-fig .mark { white-space: normal; }
 .com-fig .com-result { font-size: var(--t-17); line-height: 1.4; }
-.com-demo { display: inline-block; vertical-align: 0.28em; margin-left: 10px; padding: 1px 8px; border: 1.5px dashed var(--pencil); border-radius: 6px; font-family: var(--sans); font-size: var(--t-13); font-weight: 600; letter-spacing: 0; line-height: 1.45; color: var(--graphite); white-space: nowrap; }
+.com-do { grid-column: 1; display: flex; flex-wrap: wrap; align-items: center; gap: 2px 22px; margin-top: 2px; font-size: var(--t-15); }
+.com-do a { display: inline-flex; align-items: center; min-height: 36px; font-weight: 600; text-underline-offset: 4px; text-decoration-thickness: 1.5px; }
+.com-do b { font-weight: 600; }
+.com-do .mark { font-size: var(--t-15); font-weight: 500; white-space: normal; }
+.com-demo { display: inline-block; vertical-align: 0.1em; margin-left: 8px; padding: 0 7px; border: 1.5px dashed var(--pencil); border-radius: 6px; font-family: var(--sans); font-size: var(--t-13); font-weight: 600; letter-spacing: 0; line-height: 1.45; color: var(--graphite); white-space: nowrap; }
 
+/* What the reader follows: one line each, with its two actions. */
 .com-follow { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 4px 24px; align-items: center; padding: 16px 0; }
-.com-follow .com-title { font-size: var(--t-26); text-decoration: none; }
+.com-follow .com-title { grid-column: 1; justify-self: start; font-size: var(--t-26); text-decoration: none; }
 .com-follow .com-by { grid-column: 1; }
-.com-follow .com-open { grid-column: 2; grid-row: 1 / span 2; }
+.com-follow .com-by svg { display: inline-block; vertical-align: -3px; }
+.com-follow .com-open { grid-column: 2; grid-row: 1 / span 3; }
+.com-follow .com-confirm { grid-column: 1 / -1; }
+.com-stopped { display: grid; grid-template-columns: auto minmax(0, 1fr); gap: 4px 14px; align-items: baseline; max-width: 860px; margin-bottom: 14px; }
+.com-stopped a { font-weight: 600; text-underline-offset: 4px; }
 
 /* One post, opened. */
 .com-page { display: grid; grid-template-columns: minmax(0, 1fr); gap: clamp(18px, 3vh, 30px); }
@@ -56,6 +77,7 @@ a.com-post:hover .com-title > span:first-child, .com-follow a.com-title:hover { 
 /* A sliding number is a thumb target as well as a word: its touch area reaches past the highlight. */
 .com-say .tok.drag::before { content: ''; position: absolute; inset: -7px -4px; }
 .com-clear { display: block; min-height: 44px; padding: 0; border: 0; background: none; font-size: var(--t-15); font-weight: 600; text-decoration: underline; text-underline-offset: 4px; text-decoration-thickness: 1.5px; }
+.com-clear:disabled { color: var(--graphite); cursor: progress; }
 .com-form { display: grid; gap: 18px; }
 .com-form .sheet dd { font-weight: 500; }
 .com-sheet dd { font-weight: 500; }
@@ -68,19 +90,36 @@ a.com-post:hover .com-title > span:first-child, .com-follow a.com-title:hover { 
 .com-share input { flex: 1 1 260px; min-width: 0; min-height: 46px; padding: 0 14px; border: 1.5px solid var(--ink); border-radius: 10px; background: #fff; font-size: var(--t-15); }
 .com-fee { display: flex; flex-wrap: wrap; align-items: baseline; gap: 4px 10px; }
 
+/* A record of something the reader did with test money: following, stopping, publishing, unpublishing. */
+.com-receipt { max-width: 720px; }
+.com-receipt > h2 { display: flex; align-items: center; gap: 9px; font-size: var(--t-17); font-weight: 600; }
+.com-stamp { display: inline-flex; flex: none; }
+.com-own { display: grid; gap: 12px; }
+.com-own > p { font-size: var(--t-15); }
+
+/* A question asked inside a record before anything is changed, with what the answer does. */
+.com-confirm { display: grid; gap: 14px; margin-top: 16px; padding-top: 16px; border-top: 1px solid var(--rule); }
+.com-confirm-ask { font-family: var(--serif); font-size: var(--t-26); line-height: 1.2; letter-spacing: -0.01em; }
+.com-confirm .com-say { font-size: clamp(22px, 2.1vw, 28px); }
+.com-confirm .sheet { max-width: none; grid-template-columns: minmax(110px, 180px) minmax(0, 1fr); font-size: var(--t-15); }
+
 /* Earnings: one row per follow. */
 .com-earn { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 4px 32px; padding: 18px 0; align-items: start; }
 .com-earn .com-title { font-size: var(--t-26); }
+.com-earn .com-by .mark { display: inline-flex; vertical-align: -3px; margin-right: 2px; }
 .com-earn .com-sum { grid-column: 2; grid-row: 1 / span 3; text-align: right; font-size: var(--t-15); }
 .com-earn .com-sum b { display: block; font-size: var(--t-20); font-weight: 600; }
+.com-share-line { margin-top: 12px; max-width: 760px; }
+.com-share-line b { font-weight: 600; }
 /* Small links inside a line of text keep a full-height touch area without moving the line. */
 .com-earn .com-by a, .com-follow a.com-title { display: inline-block; padding: 8px 0; margin: -8px 0; }
 .com-earn .com-by a { padding: 14px 0; margin: -14px 0; }
 
 @media (max-width: 700px) {
   .com-post { grid-template-columns: minmax(0, 1fr); gap: 6px; padding: 20px 0; }
-  .com-fig { grid-column: 1; grid-row: auto; margin-top: 4px; }
+  .com-fig { grid-column: 1; grid-row: auto; margin-top: 4px; padding-top: 0; }
   .com-title { font-size: 1.875rem; }
+  .com-do a { min-height: 44px; }
   /* Each highlighted word gets a 44px row of its own to be tapped in, while the highlight keeps its size. */
   .com-ask { line-height: 2.1; }
   .com-ask .tok { line-height: 1.5; }

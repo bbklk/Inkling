@@ -1,31 +1,23 @@
 import { useId, useRef, useState, type FormEvent } from 'react'
 import { Link } from 'react-router-dom'
 import { ApiError } from '@/api/client'
-import { feeText, isReplayed, suggestTitle, useDiscover, usePublish, type Post } from '@/api/community'
+import { feeText, followersText, isReplayed, suggestTitle, useAttempt, useDiscover, usePublish, type Post } from '@/api/community'
 import type { Backtest, Strategy } from '@/api/types'
 import { ChoiceToken, NumberToken } from '@/components/Token'
 import { utcStamp } from '@/lib/format'
 import { exitText, planText } from '@/lib/plan'
-import { useSession } from '@/state/session'
 import '@/styles/community.css'
 
 const TITLE_MAX = 70
 const THESIS_MAX = 240
 
-/** Key order differs between responses, so plans are compared by content. */
-function sameJson(a: unknown, b: unknown): boolean {
-  const canon = (v: unknown): unknown =>
-    Array.isArray(v) ? v.map(canon)
-    : v && typeof v === 'object' ? Object.fromEntries(Object.keys(v).sort().map((k) => [k, canon((v as Record<string, unknown>)[k])]))
-    : v
-  return JSON.stringify(canon(a)) === JSON.stringify(canon(b))
-}
-
+/** A refused publish, in the server's own words, with what to check next. */
 function problem(error: unknown, version: number): string {
   if (!(error instanceof ApiError)) return 'Something went wrong and nothing was published. Try again.'
-  if (error.status === 409 && error.detail === 'Run a 30-day replay first') return `Replay the last 30 days of version ${version} first, then publish.`
-  if (error.status === 409) return 'This strategy changed somewhere else, so nothing was published. Reload the page to see the latest version.'
-  return error.message
+  if (error.status === 409) {
+    return `Nothing was published. The server says: \u201C${error.message}\u201D. A post needs a 30-day replay of version ${version}; if the strategy changed somewhere else, reload the page to see its latest version.`
+  }
+  return `Nothing was published. ${error.message}`
 }
 
 /** A link that can be copied with one tap. Falls back to selecting the text where the clipboard is unavailable. */
@@ -68,9 +60,10 @@ function Published({ post }: { post: Post }) {
         <b>Published.</b> {'\u201C'}{post.title}{'\u201D'} is on Discover as a snapshot of version {post.version}, posted {utcStamp(post.created_at)}.
       </p>
       <ShareLink path={`/post/${post.id}`} />
-      <p className="small quiet" style={{ maxWidth: 640 }}>
-        Later edits to this strategy do not change the post. Followers use test money only, and the {feeText(post.fee_pct)} a year fee
-        is counted on that test money. It is illustrative and never charged.
+      <p className="small quiet num" style={{ maxWidth: 640 }}>
+        {followersText(post) ?? 'Follower counts are on the post'}. Later edits to this strategy do not change the post. Followers use test money only,
+        and the {feeText(post.fee_pct)} a year fee is counted on that test money. It is illustrative and never charged.
+        You can unpublish it from the post{'\u2019'}s page.
       </p>
     </div>
   )
@@ -81,13 +74,17 @@ function Published({ post }: { post: Post }) {
  * The server publishes only the current version, and only once it has a 30-day replay.
  */
 export function Publish({ strategy, versions, backtest }: { strategy: Strategy; versions: Strategy[]; backtest: Backtest | null }) {
-  const me = useSession((s) => s.user)
   const discover = useDiscover()
   const publish = usePublish()
+  const attempt = useAttempt()
   const ids = useId()
 
-  // A copied strategy starts from someone else's sentence, which is theirs to keep.
-  const copied = (strategy.assumptions[0] ?? '').startsWith('Based on ')
+  // A copied strategy starts from someone else's sentence, which is theirs to keep. A copy the reader
+  // still follows with is named by the server. A remix, or the copy of a follow that was stopped, is
+  // named nowhere except in the note the server writes into it, so that note is the fallback.
+  const copied =
+    (discover.data?.following ?? []).some((f) => f.strategy_id === strategy.strategy_id)
+    || (strategy.assumptions[0] ?? '').startsWith('Based on ')
   const suggested = suggestTitle(strategy.plan)
   const [title, setTitle] = useState<string | null>(null)
   const [thesis, setThesis] = useState(() => (copied ? '' : strategy.original_idea.trim().slice(0, THESIS_MAX)))
@@ -99,10 +96,11 @@ export function Publish({ strategy, versions, backtest }: { strategy: Strategy; 
   const titleError = shownTitle.trim() ? '' : 'Give the post a title.'
   const thesisError = thesis.trim() ? '' : 'Write one sentence on why you believe this.'
 
-  // The post made from exactly this version, found again after a reload.
+  // The post made from exactly this version, found again after a reload by the server's own link to the strategy.
+  const made = publish.data && publish.data.version === strategy.version ? publish.data : undefined
   const existing =
-    (publish.data && publish.data.version === strategy.version ? publish.data : undefined)
-    ?? discover.data?.posts.find((p) => !p.demo && p.creator === me?.username && p.version === strategy.version && sameJson(p.plan, strategy.plan))
+    discover.data?.posts.find((p) => p.is_owner && p.strategy_id === strategy.strategy_id && p.version === strategy.version)
+    ?? (made && made.published !== false ? made : undefined)
 
   const options = [...versions]
     .sort((a, b) => b.version - a.version)
@@ -116,7 +114,9 @@ export function Publish({ strategy, versions, backtest }: { strategy: Strategy; 
     e.preventDefault()
     setTouched(true)
     if (!replayed || titleError || thesisError || publish.isPending) return
-    publish.mutate({ strategy_id: strategy.strategy_id, version: strategy.version, title: shownTitle.trim(), thesis: thesis.trim(), fee_pct: String(fee) })
+    // One request id for this exact post: a second click or a retry gets the first post back instead of making another.
+    const details = { strategy_id: strategy.strategy_id, version: strategy.version, title: shownTitle.trim(), thesis: thesis.trim(), fee_pct: String(fee) }
+    publish.mutate({ request_id: attempt.idFor(details), ...details }, { onSuccess: () => attempt.done() })
   }
 
   return (

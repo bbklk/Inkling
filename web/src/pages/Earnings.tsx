@@ -1,24 +1,77 @@
-import { useEffect } from 'react'
+import { useEffect, useMemo } from 'react'
 import { Link, useNavigationType } from 'react-router-dom'
-import { activeFor, centsOrLess, feePerDay, feeText, fineUsd, reason, useDiscover, useEarnings } from '@/api/community'
+import { activeFor, feeText, fineUsd, followersText, reason, remixesText, useDiscover, useEarnings, useStillPublic, type EarningsEntry, type EarningsView } from '@/api/community'
+import { Mark } from '@/components/Mark'
 import { plural, usd, utcClockSeconds, utcDay, utcStamp } from '@/lib/format'
-import { useSession } from '@/state/session'
 import '@/styles/community.css'
+
+/** What the server says about profit sharing: a preview with its rate when it has one, otherwise its reason for having none. */
+function ProfitShare({ data }: { data: Pick<EarningsView, 'profit_share_preview' | 'profit_share_rate_pct' | 'unavailable_reason'> }) {
+  if (data.profit_share_preview != null) {
+    return (
+      <p className="small num com-share-line">
+        <b>Profit share preview: {fineUsd(data.profit_share_preview)}</b>
+        {data.profit_share_rate_pct != null && ` at ${feeText(data.profit_share_rate_pct)}`}. A preview only. No profit sharing is collected.
+      </p>
+    )
+  }
+  return (
+    <p className="small com-share-line">
+      <b>Profit share: none.</b> No profit sharing is collected.
+      {data.unavailable_reason && <> The server gives no preview either: {'\u201C'}{data.unavailable_reason}{'\u201D'}</>}
+    </p>
+  )
+}
+
+function FollowRow({ entry, link }: { entry: EarningsEntry; link: 'open' | 'gone' | 'unknown' }) {
+  const following = entry.status === 'FOLLOWING'
+  const title = `\u201C${entry.title}\u201D`
+  return (
+    <li>
+      <div className="com-earn num">
+        <span className="com-title">{entry.follower}</span>
+        <span className="com-by">
+          {following ? 'follows' : 'followed'}{' '}
+          {link === 'open' ? <Link to={`/post/${entry.post_id}`}>{title}</Link> : title}
+          {link === 'gone' && ', which you unpublished,'}
+          {' '}with {usd(entry.amount)} of test money, at {feeText(entry.rate_pct)} a year
+        </span>
+        <span className="com-by">
+          {following
+            ? <><Mark kind="simulated">Following</Mark> since {utcStamp(entry.started_at)}, active for {activeFor(entry.active_seconds)}</>
+            : (
+              <>
+                <Mark kind="stopped">Stopped</Mark>
+                {entry.stopped_at != null && ` ${utcStamp(entry.stopped_at)}`}, after {activeFor(entry.active_seconds)}. Started {utcStamp(entry.started_at)}
+              </>
+            )}
+        </span>
+        <span className="com-sum">
+          <b>{fineUsd(entry.accrued)}</b>
+          counted {following ? 'so far' : 'in all'}, simulated
+          <br />{following ? `${fineUsd(entry.daily_fee)} a day while it lasts` : 'no longer counting'}
+        </span>
+      </div>
+    </li>
+  )
+}
 
 export function Earnings() {
   const earnings = useEarnings()
   const discover = useDiscover()
-  const me = useSession((s) => s.user)
   // A link opens this page at its top. Going back is left to the browser, which remembers the place.
   const arrivedBy = useNavigationType()
   useEffect(() => { if (arrivedBy !== 'POP') window.scrollTo(0, 0) }, [arrivedBy])
 
   const data = earnings.data
-  const entries = data?.entries ?? []
-  const posts = (discover.data?.posts ?? []).filter((p) => !p.demo && p.creator === me?.username)
-  const titleOf = (id: string) => discover.data?.posts.find((p) => p.id === id)?.title
-  const perDay = entries.reduce((sum, e) => sum + feePerDay(e.amount, e.rate_pct), 0)
-  const counted = entries.some((e) => Number(e.accrued) > 0)
+  const entries = useMemo(() => data?.entries ?? [], [data])
+  const posts = useMemo(() => (discover.data?.posts ?? []).filter((p) => p.is_owner), [discover.data])
+  // The wall lists only public posts, and only the newest. A follow of a post that is missing from it is checked at the post's own address.
+  const listed = useMemo(() => new Set(posts.map((p) => p.id)), [posts])
+  const missing = useMemo(() => (discover.data ? [...new Set(entries.map((e) => e.post_id).filter((id) => !listed.has(id)))] : []), [discover.data, entries, listed])
+  const elsewhere = useStillPublic(missing)
+  const linkOf = (id: string) => (listed.has(id) || elsewhere.get(id) === 'public' ? 'open' : elsewhere.get(id) === 'gone' ? 'gone' : 'unknown')
+  const unpublished = missing.some((id) => elsewhere.get(id) === 'gone')
 
   return (
     <main className="page">
@@ -32,7 +85,7 @@ export function Earnings() {
         <Link className="com-link" to="/discover">Back to Discover</Link>
       </header>
 
-      {earnings.isPending && <p className="busy" role="status" style={{ marginTop: 32 }}>Adding up your simulated fees</p>}
+      {earnings.isPending && <p className="busy" role="status" style={{ marginTop: 32 }}>Reading your simulated fees</p>}
       {earnings.isError && (
         <div style={{ marginTop: 32 }}>
           <p className="notice error" role="alert" style={{ maxWidth: 640 }}>Your simulated fees could not be loaded. {reason(earnings.error)}</p>
@@ -45,21 +98,28 @@ export function Earnings() {
           <section className="section" aria-labelledby="sum-heading">
             <h2 id="sum-heading">So far</h2>
             {entries.length > 0 ? (
-              <p className="result num">
-                <b>{usd(data.aum)}</b> of test money follows your posts, from {plural(data.followers, 'follower')}.
-                At the rates you set, that counts about <b>{fineUsd(perDay)}</b> a day for you.
-                Since 00:00 UTC today it has counted {centsOrLess(data.today, counted)}, and <b>{centsOrLess(data.accrued, counted)}</b> in total.
+              <p className="result num" aria-live="polite">
+                {data.followers > 0
+                  ? (
+                    <>
+                      <b>{usd(data.aum)}</b> of test money follows your posts, from {plural(data.followers, 'follower')}.
+                      At the rates you set, that counts <b>{fineUsd(data.daily_fee)}</b> a day for you.
+                    </>
+                  )
+                  : <>Nobody follows your posts right now, so nothing more is being counted.</>}
+                {' '}Since 00:00 UTC today the count is {fineUsd(data.today)}, and <b>{fineUsd(data.accrued)}</b> in total.
                 <small>
-                  Simulated, not income. The fee is a yearly rate counted by the second on test money, 1% a year unless you set another.
-                  As of {utcClockSeconds(data.as_of)} on {utcDay(data.as_of)}. No wallet is touched.
+                  Simulated, not income. The fee is a yearly rate counted by the second on test money. No wallet is touched.
+                  The server{'\u2019'}s figures as of {utcClockSeconds(data.as_of)} on {utcDay(data.as_of)}.
                 </small>
               </p>
             ) : (
               <p className="empty">
-                Nobody follows your posts yet, so nothing has been counted. When someone follows with test money, a simulated fee
-                of 1% a year (or the rate you set) starts counting by the second. It is never paid out.
+                Nobody has followed your posts yet, so nothing has been counted. When someone follows with test money, a simulated fee
+                at the yearly rate you set on the post starts counting by the second. It is never paid out.
               </p>
             )}
+            <ProfitShare data={data} />
             <div className="actions" style={{ marginTop: 14 }}>
               <button className="btn line" onClick={() => earnings.refetch()} disabled={earnings.isFetching}>Update now</button>
               {earnings.isFetching && <span className="busy" role="status">Updating</span>}
@@ -70,29 +130,7 @@ export function Earnings() {
             <section className="section" aria-labelledby="follows-heading">
               <h2 id="follows-heading">Each follow</h2>
               <ul className="rows">
-                {entries.map((e) => {
-                  const title = titleOf(e.post_id)
-                  return (
-                    <li key={`${e.post_id}-${e.follower}`}>
-                      <div className="com-earn num">
-                        <span className="com-title">{e.follower}</span>
-                        <span className="com-by">
-                          follows{' '}
-                          <Link to={`/post/${e.post_id}`}>{title ? `\u201C${title}\u201D` : 'one of your posts'}</Link>
-                          {' '}with {usd(e.amount)} of test money, at {feeText(e.rate_pct)} a year
-                        </span>
-                        <span className="com-by">
-                          Active for {activeFor(e.active_seconds)}, since {utcStamp(data.as_of - e.active_seconds)}
-                        </span>
-                        <span className="com-sum">
-                          <b>{fineUsd(e.accrued)}</b>
-                          counted so far, simulated
-                          <br />about {fineUsd(feePerDay(e.amount, e.rate_pct))} a day
-                        </span>
-                      </div>
-                    </li>
-                  )
-                })}
+                {entries.map((e) => <FollowRow key={`${e.post_id}-${e.follower}-${e.started_at}`} entry={e} link={linkOf(e.post_id)} />)}
               </ul>
             </section>
           )}
@@ -100,20 +138,20 @@ export function Earnings() {
       )}
 
       <section className="section" aria-labelledby="posts-heading">
-        <h2 id="posts-heading">Your posts</h2>
+        <h2 id="posts-heading">Your posts on Discover</h2>
         {discover.isPending && <p className="busy" role="status">Loading your posts</p>}
         {discover.isError && <p className="notice error" role="alert" style={{ maxWidth: 640 }}>Your posts could not be loaded. {reason(discover.error)}</p>}
         {discover.data && posts.length === 0 && (
           <p className="empty">
-            You have not published anything yet. Open one of your strategies, replay its last 30 days, then publish it from its page.{' '}
+            {unpublished ? 'None of your posts is on Discover now. ' : 'You have no post on Discover. '}
+            Open one of your strategies, replay its last 30 days, then publish it from its page.{' '}
             <Link className="com-link" to="/home">Go to your strategies</Link>
           </p>
         )}
         {posts.length > 0 && (
           <ul className="rows">
             {posts.map((p) => {
-              const follows = entries.filter((e) => e.post_id === p.id)
-              const money = follows.reduce((sum, e) => sum + Number(e.amount), 0)
+              const remixes = remixesText(p)
               return (
                 <li key={p.id}>
                   <Link className="row com-mine" to={`/post/${p.id}`}>
@@ -122,15 +160,18 @@ export function Earnings() {
                       Posted {utcStamp(p.created_at)} {'\u00b7'} version {p.version} {'\u00b7'} simulated fee {feeText(p.fee_pct)} a year
                     </span>
                     <span className="side small num">
-                      {data
-                        ? follows.length > 0 ? `${plural(follows.length, 'follower')}, ${usd(money)} of test money` : 'No followers yet'
-                        : ''}
+                      {followersText(p)}{remixes && <><br />{remixes}</>}
                     </span>
                   </Link>
                 </li>
               )
             })}
           </ul>
+        )}
+        {unpublished && (
+          <p className="small quiet" style={{ marginTop: 12, maxWidth: 640 }}>
+            A post you unpublished is no longer listed here, because the server lists only public posts. Any follows it still has are above, and they keep counting until each follower stops.
+          </p>
         )}
       </section>
     </main>
