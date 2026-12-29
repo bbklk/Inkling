@@ -82,12 +82,17 @@ export function LinePath({ line, ink = 'market', className, ...rest }: LinePathP
     if (!el) return
     let wasInk: boolean | null = null
     let written = ''
+    let grown = -1
     const draw = () => {
-      if (line.ink !== wasInk) {
+      const turned = line.ink !== wasInk
+      if (turned) {
         wasInk = line.ink
         el.dataset.matter = line.ink ? 'ink' : 'pencil'
       }
-      if (line.ink && written && wasInk) return // ink does not change: write it once
+      // Ink does not move, so it is written when the line turns to ink (what is on screen
+      // then is still the last pencil stroke) and again only when more of it is shown.
+      if (line.ink && written && !turned && line.grow === grown) return
+      grown = line.grow
       const d = line.path()
       if (d !== written) {
         el.setAttribute('d', d)
