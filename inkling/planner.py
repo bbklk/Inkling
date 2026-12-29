@@ -1,6 +1,7 @@
 """The model proposes an interpretation. Only validated plans can reach the engine."""
 
 import json
+import logging
 import os
 import re
 from typing import Literal
@@ -101,6 +102,25 @@ def model_budget():
     return count <= int(os.getenv("MODEL_DAILY_LIMIT", "250"))
 
 
+class ModelUnavailable(Exception):
+    """Safe category for the operator. Provider responses stay out of logs."""
+
+
+def parse_response(result):
+    status = getattr(result.status, "value", result.status)
+    if str(status).lower() != "completed":
+        message = str(result.content).lower()
+        if any(
+            hint in message
+            for hint in ("incorrect api key", "401", "authentication", "unauthorized")
+        ):
+            raise ModelUnavailable("AUTH_INVALID")
+        raise ModelUnavailable("PROVIDER_ERROR")
+    if isinstance(result.content, str):
+        return Interpretation.model_validate_json(result.content)
+    return Interpretation.model_validate(result.content)
+
+
 def interpret(text, profile):
     key = os.getenv("MODEL_API_KEY") or os.getenv("OPENAI_API_KEY")
     if not key or not model_budget():
@@ -108,6 +128,8 @@ def interpret(text, profile):
     from agno.agent import Agent
     from agno.models.openai import OpenAIChat
 
+    # Provider errors can contain fragments of credentials and user input.
+    logging.getLogger("agno").disabled = True
     model = OpenAIChat(
         id=os.getenv("MODEL_ID", "gpt-4.1-mini"),
         api_key=key,
@@ -127,9 +149,7 @@ def interpret(text, profile):
             + str(SKILLS.get(profile.get("investor"), SKILLS["Custom"])),
         ],
     )
-    return Interpretation.model_validate(
-        agent.run(json.dumps({"idea": text}, ensure_ascii=False)).content
-    )
+    return parse_response(agent.run(json.dumps({"idea": text}, ensure_ascii=False)))
 
 
 def analyze(text, profile):
@@ -137,8 +157,10 @@ def analyze(text, profile):
     model = None
     try:
         model = interpret(text, profile)
-    except Exception:
-        pass
+    except ModelUnavailable as exc:
+        logging.getLogger(__name__).warning("Model unavailable: %s", exc.args[0])
+    except Exception as exc:
+        logging.getLogger(__name__).warning("Model unavailable: %s", type(exc).__name__)
 
     def has(pattern):
         return re.search(pattern, t)
