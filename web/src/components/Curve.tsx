@@ -1,0 +1,240 @@
+import { useId, useLayoutEffect, useMemo, useRef, useState, type KeyboardEvent, type PointerEvent } from 'react'
+import type { Point } from '@/lib/rule'
+import type { MarkKind } from './Mark'
+import { usd, utcClock, utcDay } from '@/lib/format'
+
+export interface CurveDot { time: number; price: number; kind: MarkKind; pulse?: boolean; title?: string }
+/** A stretch of the pencil rule line, in time, at one price level. */
+export interface CurveSegment { from: number; to: number; level: number }
+export interface CurveHandle {
+  level: number
+  text: string
+  label: string
+  valueNow: number
+  valueText: string
+  onDrag: (level: number, done: boolean) => void
+  onNudge: (direction: 1 | -1) => void
+}
+
+interface Props {
+  points: readonly Point[]
+  segments?: readonly CurveSegment[]
+  /** One rule level per point, drawn as a stepped pencil line. */
+  stepLine?: readonly number[]
+  dots?: readonly CurveDot[]
+  /** Ink is drawn up to this time; the rest stays as a faint trace. */
+  playhead?: number | null
+  onScrub?: (time: number) => void
+  handle?: CurveHandle | null
+  drawIn?: boolean
+  label: string
+  endLabel?: string
+  axis?: 'clock' | 'day' | 'none'
+  /** Space kept clear on the left and right of the line itself. */
+  inset?: number
+  /** The line runs edge to edge while its labels stay on the page's text column. */
+  bleed?: boolean
+}
+
+const PAD_TOP = 18
+const PAD_BOTTOM = 26
+
+function useSize<T extends Element>() {
+  const ref = useRef<T | null>(null)
+  const [size, setSize] = useState({ w: 0, h: 0 })
+  useLayoutEffect(() => {
+    const el = ref.current
+    if (!el) return
+    const read = () => {
+      const r = el.getBoundingClientRect()
+      setSize((s) => (Math.abs(s.w - r.width) < 0.5 && Math.abs(s.h - r.height) < 0.5 ? s : { w: r.width, h: r.height }))
+    }
+    read()
+    const observer = new ResizeObserver(read)
+    observer.observe(el)
+    return () => observer.disconnect()
+  }, [])
+  return [ref, size] as const
+}
+
+/**
+ * The one curve. Time and price keep their true positions: x is linear in time,
+ * y is linear in price, and nothing is smoothed.
+ */
+export function Curve({ points, segments, stepLine, dots, playhead, onScrub, handle, drawIn, label, endLabel, axis = 'day', inset = 0, bleed }: Props) {
+  const [ref, { w, h }] = useSize<HTMLDivElement>()
+  const clip = useId()
+  const frozen = useRef<{ lo: number; hi: number } | null>(null)
+  const [dragging, setDragging] = useState(false)
+
+  const geometry = useMemo(() => {
+    if (points.length < 2 || w < 10 || h < 10) return null
+    let min = Infinity
+    let max = -Infinity
+    for (const p of points) { if (p.price < min) min = p.price; if (p.price > max) max = p.price }
+    const range = Math.max(max - min, max * 0.002)
+    let lo = min
+    const floor = min - range * 0.7
+    for (const s of segments ?? []) if (s.level < lo) lo = Math.max(floor, s.level)
+    for (const v of stepLine ?? []) if (v < lo) lo = Math.max(floor, v)
+    if (handle && handle.level < lo) lo = Math.max(floor, handle.level)
+    let domain = { lo: lo - range * 0.04, hi: max + range * 0.04 }
+    if (dragging && frozen.current) domain = frozen.current
+    else frozen.current = domain
+    const t0 = points[0]!.time
+    const t1 = points[points.length - 1]!.time
+    const left = inset
+    const right = w - inset
+    const x = (t: number) => left + ((t - t0) / (t1 - t0)) * (right - left)
+    const y = (p: number) => PAD_TOP + ((domain.hi - p) / (domain.hi - domain.lo)) * (h - PAD_TOP - PAD_BOTTOM)
+    const yInv = (py: number) => domain.hi - ((py - PAD_TOP) / (h - PAD_TOP - PAD_BOTTOM)) * (domain.hi - domain.lo)
+    const tInv = (px: number) => t0 + (Math.min(right, Math.max(left, px)) - left) / (right - left) * (t1 - t0)
+    let d = ''
+    for (let i = 0; i < points.length; i++) {
+      const p = points[i]!
+      d += (i ? 'L' : 'M') + x(p.time).toFixed(1) + ' ' + y(p.price).toFixed(1)
+    }
+    let rule = ''
+    for (const s of segments ?? []) rule += `M${x(s.from).toFixed(1)} ${y(s.level).toFixed(1)}H${x(s.to).toFixed(1)}`
+    if (stepLine && stepLine.length === points.length) {
+      for (let i = 0; i < points.length; i++) {
+        const px = x(points[i]!.time).toFixed(1)
+        const py = y(stepLine[i]!).toFixed(1)
+        rule += i ? `H${px}V${py}` : `M${px} ${py}`
+      }
+    }
+    const gutter = bleed ? Math.min(56, Math.max(20, w * 0.04)) : 0
+    // The closing label sits above the highest recent price so it never crosses the line.
+    let recent = -Infinity
+    for (let i = Math.floor(points.length * 0.84); i < points.length; i++) recent = Math.max(recent, points[i]!.price)
+    return { x, y, yInv, tInv, d, rule, min, max, t0, t1, left, right, domain, labelLeft: left + gutter + 2, labelRight: right - gutter - 2, recentY: y(recent) }
+  }, [points, segments, stepLine, handle, w, h, inset, bleed, dragging])
+
+  const local = (e: PointerEvent<Element>) => {
+    const box = ref.current!.getBoundingClientRect()
+    return { px: e.clientX - box.left, py: e.clientY - box.top }
+  }
+
+  const scrubbing = useRef(false)
+  const scrub = (e: PointerEvent<SVGRectElement>) => {
+    if (!geometry || !onScrub) return
+    onScrub(geometry.tInv(local(e).px))
+  }
+
+  const handleMove = (e: PointerEvent<SVGGElement>, done: boolean) => {
+    if (!geometry || !handle) return
+    const { py } = local(e)
+    const clamped = Math.min(h - PAD_BOTTOM, Math.max(PAD_TOP, py))
+    handle.onDrag(geometry.yInv(clamped), done)
+  }
+  const handleKey = (e: KeyboardEvent<SVGGElement>) => {
+    if (!handle) return
+    if (e.key === 'ArrowUp' || e.key === 'ArrowRight') { e.preventDefault(); handle.onNudge(-1) }
+    if (e.key === 'ArrowDown' || e.key === 'ArrowLeft') { e.preventDefault(); handle.onNudge(1) }
+  }
+
+  const g = geometry
+  const last = points[points.length - 1]
+  const headX = g && playhead != null ? g.x(Math.min(g.t1, Math.max(g.t0, playhead))) : null
+  const fmtT = axis === 'clock' ? utcClock : utcDay
+
+  return (
+    <div className="curve" ref={ref} style={{ height: '100%' }}>
+      {g && (
+        <svg viewBox={`0 0 ${w} ${h}`} role="img" aria-label={label}>
+          {headX !== null && (
+            <clipPath id={clip}><rect x={0} y={0} width={Math.max(0, headX)} height={h} /></clipPath>
+          )}
+          {axis !== 'none' && (
+            <g className="axis" aria-hidden="true">
+              <text x={g.labelLeft} y={g.y(g.max) - 6}>{usd(g.max)}</text>
+              <text x={g.labelLeft} y={Math.min(h - PAD_BOTTOM - 4, g.y(g.min) + 15)}>{usd(g.min)}</text>
+              <text x={g.labelLeft} y={h - 6}>{fmtT(g.t0)}</text>
+              <text x={g.labelRight} y={h - 6} textAnchor="end">{fmtT(g.t1)}</text>
+            </g>
+          )}
+          {g.rule && <path className="rule-line" d={g.rule} />}
+          {headX !== null && <path className="price ghost" d={g.d} />}
+          <path
+            className={`price${drawIn && headX === null ? ' draw' : ''}`}
+            pathLength={drawIn && headX === null ? 1 : undefined}
+            d={g.d}
+            clipPath={headX !== null ? `url(#${clip})` : undefined}
+          />
+          {(dots ?? []).map((dot, i) => {
+            if (headX !== null && g.x(dot.time) > headX + 0.5) return null
+            const cx = g.x(dot.time)
+            const cy = g.y(dot.price)
+            return (
+              <g key={`${dot.time}-${i}`}>
+                {dot.title && <title>{dot.title}</title>}
+                {dot.pulse && <circle className="pulse" cx={cx} cy={cy} r={6} fill="none" stroke="#3157f6" strokeWidth={2} />}
+                {dot.kind === 'testnet' && <circle cx={cx} cy={cy} r={6} fill="#3157f6" stroke="#fff" strokeWidth={1.5} />}
+                {dot.kind === 'simulated' && <circle cx={cx} cy={cy} r={5.5} fill="#e8ecff" stroke="#3157f6" strokeWidth={2} strokeDasharray="3 2" />}
+                {dot.kind === 'replay' && <circle cx={cx} cy={cy} r={5.5} fill="#fff" stroke="#3157f6" strokeWidth={2.2} />}
+                {dot.kind === 'stopped' && <rect x={cx - 4.5} y={cy - 4.5} width={9} height={9} rx={1.5} fill="#fff" stroke="#171717" strokeWidth={2} />}
+              </g>
+            )
+          })}
+          {headX !== null && <line x1={headX} x2={headX} y1={PAD_TOP - 8} y2={h - PAD_BOTTOM + 4} stroke="#171717" strokeWidth={1.5} />}
+          {endLabel && last && headX === null && (
+            <text
+              x={g.labelRight}
+              y={Math.max(14, g.recentY - 12)}
+              textAnchor="end"
+              fontSize={14}
+              fontWeight={600}
+              fill="#171717"
+              stroke="#fff"
+              strokeWidth={6}
+              paintOrder="stroke"
+              style={{ fontVariantNumeric: 'tabular-nums' }}
+            >
+              {endLabel}
+            </text>
+          )}
+          {onScrub && (
+            <rect
+              className="scrub"
+              x={g.left}
+              y={0}
+              width={g.right - g.left}
+              height={h}
+              fill="transparent"
+              onPointerDown={(e) => { scrubbing.current = true; e.currentTarget.setPointerCapture(e.pointerId); scrub(e) }}
+              onPointerMove={(e) => { if (scrubbing.current) scrub(e) }}
+              onPointerUp={() => { scrubbing.current = false }}
+              onPointerCancel={() => { scrubbing.current = false }}
+            />
+          )}
+          {handle && (() => {
+            const hy = Math.min(h - PAD_BOTTOM, Math.max(PAD_TOP, g.y(handle.level)))
+            const tw = handle.text.length * 9 + 30
+            const hx = g.labelRight - tw
+            return (
+              <g
+                className="handle"
+                role="slider"
+                tabIndex={0}
+                aria-label={handle.label}
+                aria-orientation="vertical"
+                aria-valuenow={handle.valueNow}
+                aria-valuetext={handle.valueText}
+                onPointerDown={(e) => { setDragging(true); e.currentTarget.setPointerCapture(e.pointerId) }}
+                onPointerMove={(e) => { if (dragging) handleMove(e, false) }}
+                onPointerUp={(e) => { if (dragging) { handleMove(e, true); setDragging(false) } }}
+                onPointerCancel={() => setDragging(false)}
+                onKeyDown={handleKey}
+              >
+                <rect x={hx - 8} y={hy - 24} width={tw + 16} height={48} fill="transparent" />
+                <rect x={hx} y={hy - 14} width={tw} height={28} rx={7} fill="#e7ff73" />
+                <path d={`M${hx + 10} ${hy - 4}l4 -4 4 4M${hx + 10} ${hy + 4}l4 4 4 -4`} fill="none" stroke="#3157f6" strokeWidth={1.6} strokeLinecap="round" strokeLinejoin="round" />
+                <text x={hx + 25} y={hy + 5} fontSize={15} fontWeight={600} fill="#3157f6" style={{ fontVariantNumeric: 'tabular-nums' }}>{handle.text}</text>
+              </g>
+            )
+          })()}
+        </svg>
+      )}
+    </div>
+  )
+}

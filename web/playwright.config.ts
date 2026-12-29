@@ -1,0 +1,27 @@
+import { defineConfig, devices } from '@playwright/test'
+
+// E2E runs against a real API. INKLING_URL points at a deployed build; without it
+// the suite starts the Vite dev server, which proxies to INKLING_API.
+const external = process.env.INKLING_URL
+
+export default defineConfig({
+  testDir: './tests',
+  timeout: 60_000,
+  expect: { timeout: 10_000 },
+  fullyParallel: false,
+  workers: 1,
+  reporter: [['list']],
+  outputDir: process.env.INKLING_E2E_OUT ?? 'test-results',
+  use: {
+    baseURL: external ?? 'http://localhost:5173',
+    trace: 'retain-on-failure',
+    screenshot: 'only-on-failure',
+  },
+  projects: [
+    { name: 'desktop', use: { ...devices['Desktop Chrome'], viewport: { width: 1440, height: 900 } } },
+    { name: 'phone', use: { ...devices['Pixel 7'], viewport: { width: 390, height: 844 } } },
+  ],
+  webServer: external
+    ? undefined
+    : { command: 'npm run dev -- --host localhost', url: 'http://localhost:5173', reuseExistingServer: true, timeout: 60_000 },
+})

@@ -1,0 +1,78 @@
+import { lazy, Suspense, useEffect } from 'react'
+import { Navigate, Outlet, Route, Routes, useLocation } from 'react-router-dom'
+import { useQueryClient } from '@tanstack/react-query'
+import { onUnauthorized } from '@/api/client'
+import { useHome } from '@/api/queries'
+import { useEventStream } from '@/api/events'
+import { useSession } from '@/state/session'
+import { Shell } from '@/components/Shell'
+import { Welcome } from '@/pages/Welcome'
+
+// Each screen is its own chunk: the welcome page stays small and a slow connection
+// only pays for the screen it opens.
+const Auth = lazy(() => import('@/pages/Auth').then((m) => ({ default: m.Auth })))
+const Onboarding = lazy(() => import('@/pages/Onboarding').then((m) => ({ default: m.Onboarding })))
+const Home = lazy(() => import('@/pages/Home').then((m) => ({ default: m.Home })))
+const IdeaPage = lazy(() => import('@/pages/Idea').then((m) => ({ default: m.IdeaPage })))
+const StrategyPage = lazy(() => import('@/pages/Strategy').then((m) => ({ default: m.StrategyPage })))
+const PortfolioPage = lazy(() => import('@/pages/Portfolio').then((m) => ({ default: m.PortfolioPage })))
+const ActivityPage = lazy(() => import('@/pages/Activity').then((m) => ({ default: m.ActivityPage })))
+const Discover = lazy(() => import('@/pages/Discover').then((m) => ({ default: m.Discover })))
+const PostPage = lazy(() => import('@/pages/Post').then((m) => ({ default: m.PostPage })))
+const Earnings = lazy(() => import('@/pages/Earnings').then((m) => ({ default: m.Earnings })))
+const Account = lazy(() => import('@/pages/Account').then((m) => ({ default: m.Account })))
+
+const Opening = ({ text = 'Opening' }: { text?: string }) => (
+  <main className="page"><p className="busy" role="status">{text}</p></main>
+)
+
+function Members() {
+  const phase = useSession((s) => s.phase)
+  const location = useLocation()
+  if (phase === 'checking') return <Opening text="Opening your account" />
+  if (phase === 'guest') return <Navigate to={`/login?next=${encodeURIComponent(location.pathname + location.search)}`} replace />
+  return <Shell><Suspense fallback={<Opening />}><Outlet /></Suspense></Shell>
+}
+
+function Guests() {
+  const phase = useSession((s) => s.phase)
+  const next = new URLSearchParams(useLocation().search).get('next')
+  if (phase === 'member') return <Navigate to={next && next.startsWith('/') && !next.startsWith('//') ? next : '/home'} replace />
+  return <Suspense fallback={<Opening />}><Outlet /></Suspense>
+}
+
+export function App() {
+  const client = useQueryClient()
+  useHome()
+  useEventStream()
+  useEffect(() => {
+    // Any authenticated call that comes back 401 ends the local session at once.
+    onUnauthorized(() => {
+      useSession.getState().signOut()
+      client.removeQueries({ predicate: (q) => q.queryKey[0] !== 'preview' && q.queryKey[0] !== 'health' })
+    })
+  }, [client])
+
+  return (
+    <Routes>
+      <Route path="/" element={<Welcome />} />
+      <Route element={<Guests />}>
+        <Route path="/login" element={<Auth mode="login" />} />
+        <Route path="/signup" element={<Auth mode="signup" />} />
+      </Route>
+      <Route element={<Members />}>
+        <Route path="/onboarding" element={<Onboarding />} />
+        <Route path="/home" element={<Home />} />
+        <Route path="/idea/:id" element={<IdeaPage />} />
+        <Route path="/strategy/:id" element={<StrategyPage />} />
+        <Route path="/portfolio" element={<PortfolioPage />} />
+        <Route path="/activity" element={<ActivityPage />} />
+        <Route path="/discover" element={<Discover />} />
+        <Route path="/post/:id" element={<PostPage />} />
+        <Route path="/earnings" element={<Earnings />} />
+        <Route path="/account" element={<Account />} />
+      </Route>
+      <Route path="*" element={<Navigate to="/" replace />} />
+    </Routes>
+  )
+}
