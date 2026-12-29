@@ -1,0 +1,47 @@
+/*
+ * One motion language for the whole app, tied to what the product is doing.
+ *   sketch  a suggestion appears: pencil dashes come in along their path
+ *   ink     something was agreed or is real: the same path turns solid, start to end
+ *   stamp   a record lands: a mark arrives once and settles
+ *   wash    something real just happened to the reader's money: one lemon sweep, once
+ * Nothing loops and nothing moves at rest. With reduced motion every class shows its end state.
+ */
+:root {
+  --m-quick: 140ms;
+  --m-move: 320ms;
+  --m-draw: 900ms;
+  --m-ease: cubic-bezier(0.2, 0.75, 0.1, 1);
+  --m-ease-in: cubic-bezier(0.5, 0, 0.9, 0.4);
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  /* SVG paths: set pathLength="1" on the element. */
+  .m-sketch { stroke-dasharray: 1; animation: m-draw var(--m-move) var(--m-ease) backwards; }
+  .m-ink { animation: m-draw var(--m-draw) var(--m-ease) backwards; }
+  @keyframes m-draw { from { stroke-dasharray: 1; stroke-dashoffset: 1; } to { stroke-dasharray: 1; stroke-dashoffset: 0; } }
+
+  /* Text and boxes: pencil grey to ink, left to right, with the element's own colour as the end state. */
+  .m-ink-text {
+    background: linear-gradient(90deg, currentColor 0 50%, var(--pencil) 50% 100%) 100% 0 / 200% 100% no-repeat;
+    -webkit-background-clip: text; background-clip: text;
+    animation: m-ink-text var(--m-draw) var(--m-ease) both;
+  }
+  @keyframes m-ink-text { from { -webkit-text-fill-color: transparent; background-position: 100% 0; } to { -webkit-text-fill-color: transparent; background-position: 0 0; } }
+
+  .m-stamp { animation: m-stamp 260ms var(--m-ease) backwards; transform-origin: center; transform-box: fill-box; }
+  @keyframes m-stamp { from { opacity: 0; transform: scale(1.6); } 60% { opacity: 1; } to { transform: scale(1); } }
+
+  .m-wash { position: relative; isolation: isolate; }
+  .m-wash::before {
+    content: ''; position: absolute; inset: -6px -10px; z-index: -1; background: var(--lemon);
+    transform-origin: left center; animation: m-wash 1400ms var(--m-ease) both;
+  }
+  @keyframes m-wash { from { transform: scaleX(0); opacity: 1; } 45% { transform: scaleX(1); opacity: 1; } to { transform: scaleX(1); opacity: 0; } }
+
+  .m-rise { animation: m-rise var(--m-move) var(--m-ease) backwards; }
+  @keyframes m-rise { from { opacity: 0; transform: translateY(6px); } }
+
+  /* A control that can be dragged says so once: a single sideways nudge, never repeated. */
+  .m-nudge { animation: m-nudge 700ms var(--m-ease) 1 both; }
+  @keyframes m-nudge { 0%, 100% { transform: translateX(0); } 35% { transform: translateX(7px); } 70% { transform: translateX(-4px); } }
+}

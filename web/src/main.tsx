@@ -5,6 +5,7 @@ import { BrowserRouter } from 'react-router-dom'
 import '@fontsource/instrument-serif/400.css'
 import '@fontsource-variable/instrument-sans/wght.css'
 import './styles/app.css'
+import './styles/motion.css'
 import { App } from './app'
 
 const client = new QueryClient({
