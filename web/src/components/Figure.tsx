@@ -21,6 +21,8 @@ export interface FigureProps {
   agreed?: number
   /** Change this number to put them where they should be at once, with no walk. */
   skip?: number
+  /** A way longer than this many of their own heights is not walked; they are simply there. */
+  leap?: number
   onArrive?: () => void
   /** For callers that need to read where the person is. */
   walker?: RefObject<Walker | null>
@@ -33,7 +35,7 @@ export interface FigureProps {
  * only while the "figures" preview is on. With reduced motion the person is simply standing where
  * they should be. The page must be complete without them.
  */
-export function Figure({ ground, at, from, height = 56, look = 'reader', stance = 'stand', gaze = 1, agreed, skip, onArrive, walker: expose }: FigureProps) {
+export function Figure({ ground, at, from, height = 56, look = 'reader', stance = 'stand', gaze = 1, agreed, skip, leap, onArrive, walker: expose }: FigureProps) {
   const on = useFlags((s) => s.figures)
   const still = useReducedMotion()
   const appearance = typeof look === 'string' ? LOOKS[look] : look
@@ -57,7 +59,7 @@ export function Figure({ ground, at, from, height = 56, look = 'reader', stance 
   }, [walker, expose])
 
   useEffect(() => { walker.still = still }, [walker, still])
-  useEffect(() => { walker.goTo(at) }, [walker, at])
+  useEffect(() => { walker.goTo(at, leap) }, [walker, at]) // eslint-disable-line react-hooks/exhaustive-deps
   useEffect(() => { walker.stand(stance, gaze) }, [walker, stance, gaze])
   const firstAgree = useRef(agreed)
   useEffect(() => {

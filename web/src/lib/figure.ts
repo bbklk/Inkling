@@ -426,12 +426,15 @@ export class Walker {
     this.still = still
   }
 
-  /** Send the person to a place on the line. */
-  goTo(s: number): void {
+  /**
+   * Send the person to a place on the line. With `leap`, a way longer than that many of their own
+   * heights is not walked: they are simply there, because a long walk is a wait.
+   */
+  goTo(s: number, leap?: number): void {
     if (Math.abs(s - this.target) < 0.5) return
     this.target = s
     this.arrived = false
-    if (this.still) { this.settle(); return }
+    if (this.still || (leap !== undefined && Math.abs(s - this.s) > leap * this.height)) { this.settle(); return }
     const way = s >= this.s ? 1 : -1
     this.wantFacing = way
     // A walking pace for a short way; brisker, with a longer step, for a long one, so nobody waits for the walk.

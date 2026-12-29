@@ -181,6 +181,17 @@ describe('Walker', () => {
     expect(walker.state().gait).toBe(0)
   })
 
+  it('does not walk a way that is too long to watch', () => {
+    const walker = new Walker({ height: 40, at: 0 })
+    walker.goTo(100, 8)
+    expect(walker.s).toBe(0)
+    expect(walker.moving).toBe(true)
+    walker.settle()
+    walker.goTo(900, 8)
+    expect(walker.s).toBe(900)
+    expect(walker.moving).toBe(false)
+  })
+
   it('takes a new place while still on the way to the old one', () => {
     const walker = new Walker({ height: 56, at: 0 })
     walker.goTo(300)
