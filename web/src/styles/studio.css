@@ -1,152 +1,309 @@
 /*
- * The strategy workbench. The sentence is the editor, the curve is its picture,
- * and everything else is words about the two.
+ * The strategy studio: one screen, nothing to scroll.
  *
- * The page reads in four steps: the sentence and its curve; the time machine under the
- * curve; one argument in three parts about what the window says; and the records.
+ * Top: the rule as a sentence, with one line under it for changing it in words.
+ * Centre: the stage. The price in ink, and the rule drawn on it: pencil while it is a draft, ink
+ * once it has been confirmed.
+ * Bottom: the time machine, an instrument that moves a playhead along the line, and beside it
+ * the one next action.
+ * Everything else lies on a layer that comes forward over the right third of the stage when its
+ * tab is pressed, and is put away again.
  */
-/* The page itself spans the window so the curve can run edge to edge; everything else keeps to the text column. */
-.page.studio-page { max-width: none; padding-top: clamp(20px, 4vh, 40px); }
-.studio-page > .studio-running, .studio-page > .studio > :not(.chart) { max-width: var(--measure); }
-.studio-running { margin-bottom: clamp(24px, 5vh, 48px); }
+body:has(main.studio-page) #root { display: flex; flex-direction: column; height: 100dvh; min-height: 640px; }
+/* A saying that opens in the corner would lie on the time machine, under the reader's hand. On this page it opens above it. */
+body:has(main.studio-page) .cmp[data-open] { bottom: 172px; }
+.page.studio-page { flex: 1 1 auto; min-height: 0; max-width: none; display: flex; flex-direction: column; padding: 8px var(--gutter) 14px; }
+.studio [hidden] { display: none !important; }
 
-.studio-head { display: grid; gap: 6px; }
-.studio-idea { font-family: var(--serif); font-weight: 400; font-size: var(--t-20); line-height: 1.3; color: var(--graphite); max-width: 60ch; }
+.studio {
+  flex: 1 1 auto; min-height: 0; display: grid; gap: 0;
+  grid-template-columns: minmax(0, 2fr) minmax(0, 1fr);
+  grid-template-rows: auto auto auto auto minmax(220px, 1fr) auto;
+}
+.studio b { font-weight: 600; }
+.studio h3 { font-family: var(--serif); font-weight: 400; font-size: var(--t-20); line-height: 1.15; letter-spacing: -0.01em; }
+.studio h4 { font-size: var(--t-15); font-weight: 600; margin: 14px 0 4px; }
+
+/* ── The rule ────────────────────────────────────────────────────────────── */
+.studio-head { grid-column: 1 / -1; grid-row: 1; display: flex; align-items: baseline; justify-content: space-between; gap: 6px 28px; min-width: 0; }
+.studio-idea { flex: 0 1 auto; min-width: 0; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; font-family: var(--serif); font-weight: 400; font-size: var(--t-17); line-height: 1.3; color: var(--graphite); }
 .studio-idea q { color: var(--ink); }
+.studio-head .statusline { flex: none; flex-wrap: nowrap; gap: 14px; font-size: var(--t-13); }
 .studio-status { display: inline-flex; }
 
-.studio h3 { font-family: var(--serif); font-weight: 400; font-size: var(--t-26); line-height: 1.15; letter-spacing: -0.01em; margin-bottom: 8px; }
-.studio h4 { font-size: var(--t-15); font-weight: 600; margin: 14px 0 4px; }
-.studio b { font-weight: 600; }
+.studio-editor { grid-column: 1 / -1; grid-row: 2; min-width: 0; }
+.studio-ways { grid-column: 1 / -1; grid-row: 3; min-width: 0; }
+.studio-said { grid-column: 1 / -1; grid-row: 4; min-width: 0; }
+/* Once a version has been started, how it is running stands beside its sentence. */
+.studio:not([data-state='draft']) :is(.studio-head, .studio-editor, .studio-ways, .studio-said) { grid-column: 1; padding-right: 28px; }
 
-/* ── The sentence ────────────────────────────────────────────────────────── */
+.studio-sentence { position: relative; padding: 2px 0 9px; }
+.studio-sentence .plan { max-width: none; margin: 0; font-size: clamp(25px, min(2.75vw, 4.5vh), 42px); line-height: 1.24; }
+/* The sentence stands on a line: pencil while it can still be changed, ink once it has been confirmed.
+   While the request to start is on its way the ink runs along it, exactly as far as --hold on the page says:
+   the control that starts the strategy moves that number, and nothing here eases it a second time. */
+.studio-sentence::before, .studio-sentence::after { content: ''; position: absolute; left: 0; right: 0; bottom: 0; }
+.studio-sentence::before { border-bottom: 1.5px solid var(--pencil); opacity: 0.75; }
+.studio-sentence::after { border-bottom: 2.5px solid var(--ink); transform-origin: left center; transform: scaleX(var(--hold, 0)); }
+.studio:not([data-editable]) .studio-sentence::after { transform: none; }
 /* Every word and every value is its own box, so a change can be marked exactly where it stands. */
 .studio-w { position: relative; }
 .studio-u { position: relative; display: inline-block; }
 .studio-v { position: relative; white-space: nowrap; }
 /* Punctuation that touches a value stays on its line. */
 .studio-nb { white-space: nowrap; }
-/* Tokens keep their size in the line but answer to a thumb-sized area around them. */
-.studio-sentence .tok::before { content: ''; position: absolute; inset: -8px -3px; }
-.studio-sentence .tok select { inset: -8px -3px; width: calc(100% + 6px); height: calc(100% + 16px); }
+.studio-sentence .tok::before { content: ''; position: absolute; inset: -5px -3px; }
+.studio-sentence .tok select { inset: -5px -3px; width: calc(100% + 6px); height: calc(100% + 10px); }
 /* While the old words are being struck they are a picture of what was, not controls. */
 .studio-sentence[data-rewriting='strike'] .plan { pointer-events: none; }
 
-/* ── Beside the sentence: ways to change it, and the record of the last change ── */
-.studio-desk { display: grid; grid-template-columns: minmax(0, 1.5fr) minmax(0, 1fr); gap: 16px clamp(28px, 4vw, 64px); align-items: start; }
-.studio-tools { display: grid; gap: 12px; }
-.studio-words, .studio-tool { display: grid; grid-template-columns: 9.6em minmax(0, 1fr); gap: 6px 16px; align-items: start; }
-.studio-tool-name { font-size: var(--t-13); color: var(--graphite); padding-top: 11px; }
-.studio-tool-body { display: grid; gap: 6px; min-width: 0; }
-.studio-parts { display: flex; flex-wrap: wrap; gap: 8px; }
+/* ── One line under the sentence: change it in words, or add and remove a part ── */
+.studio-ways { display: flex; align-items: center; gap: 10px 22px; margin-top: 6px; }
+.studio-words { position: relative; flex: 0 1 540px; min-width: 300px; display: flex; align-items: center; gap: 10px; border-bottom: 1.5px solid var(--rule); }
+.studio-words:focus-within { border-color: var(--cobalt); }
+.studio-words:has(input:focus-visible) { outline: 2px solid var(--cobalt); outline-offset: 4px; border-radius: 2px; }
+.studio-words label { flex: none; font-size: var(--t-13); color: var(--graphite); }
+.studio-words input { flex: 1; min-width: 0; min-height: 36px; border: 0; outline: none; background: transparent; font-family: var(--serif); font-size: var(--t-20); padding: 0; }
+.studio-words input::placeholder { color: var(--pencil); }
+.studio-words .btn.small { min-height: 32px; }
+/* What the server is known to understand, offered when the reader comes to the field. */
+.studio-suggest { position: absolute; z-index: 30; left: 0; top: calc(100% + 7px); display: flex; flex-wrap: wrap; align-items: center; gap: 8px; width: max-content; max-width: min(680px, 80vw); padding: 10px 12px; border: 1.5px solid var(--ink); border-radius: 10px; background: var(--paper); }
+.studio-ways .chip { min-height: 34px; padding: 0 11px; font-size: var(--t-13); white-space: nowrap; }
+.studio-ways .chip:disabled { opacity: 0.5; cursor: not-allowed; }
+.studio-parts { display: flex; flex-wrap: nowrap; gap: 8px; min-width: 0; }
 .studio-add { position: relative; cursor: pointer; }
-.studio-add::after { content: ''; width: 7px; height: 7px; margin-left: 10px; border-right: 1.5px solid currentColor; border-bottom: 1.5px solid currentColor; transform: translateY(-2px) rotate(45deg); }
+.studio-add::after { content: ''; width: 6px; height: 6px; margin-left: 9px; border-right: 1.5px solid currentColor; border-bottom: 1.5px solid currentColor; transform: translateY(-2px) rotate(45deg); }
 .studio-add select { position: absolute; inset: 0; width: 100%; height: 100%; opacity: 0; cursor: pointer; font-size: 16px; }
 .studio-add:focus-within { outline: 2px solid var(--cobalt); outline-offset: 3px; }
-/* The chips are the quick way; the line under them is for anything they do not say. */
-.studio-words-row { display: flex; gap: 10px; align-items: center; max-width: 460px; border-bottom: 1.5px solid var(--rule); }
-.studio-words-row:focus-within { border-color: var(--cobalt); }
-.studio-words input { flex: 1; min-width: 0; min-height: 40px; border: 0; outline: none; background: transparent; font-family: var(--serif); font-size: var(--t-20); padding: 0; }
-.studio-words input::placeholder { color: var(--pencil); }
-.studio-words .chip:disabled { opacity: 0.5; cursor: not-allowed; }
-.studio-lock { display: flex; flex-wrap: wrap; align-items: center; gap: 10px 18px; max-width: 64ch; }
+.studio-lock { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 18px; }
 
-.studio-record { display: grid; gap: 12px; align-content: start; min-width: 0; }
-.studio-feedback { display: grid; gap: 10px; }
-.studio-feedback:empty { display: none; }
-.studio-change { border-left: 2px solid var(--cobalt); padding-left: 14px; }
-.studio-diff { display: grid; gap: 4px; margin-top: 4px; }
+/* What the last change was, or why one was not saved. */
+.studio-said { display: flex; align-items: baseline; justify-content: space-between; gap: 20px; min-height: 24px; margin-top: 4px; }
+.studio-feedback { flex: 1 1 auto; min-width: 0; display: grid; gap: 2px; }
+.studio-note { border-left: 2px solid var(--cobalt); padding-left: 10px; }
+.studio-note.error { border-color: var(--coral); color: var(--coral-ink); }
+.studio-change { display: flex; flex-wrap: wrap; align-items: baseline; gap: 0 10px; }
+.studio-diff { display: flex; flex-wrap: wrap; gap: 0 18px; }
 .studio-diff li { overflow-wrap: anywhere; }
-.studio-notes { display: grid; gap: 4px; max-width: 68ch; }
-.studio-notes:empty { display: none; }
+.studio-notes { display: grid; gap: 6px; }
+.studio-notes:empty::after { content: 'Nothing more needs saying about this rule.'; }
 
-/* ── The chart ───────────────────────────────────────────────────────────── */
-.studio-chart { position: relative; background: var(--paper); }
-.studio-chart-empty { display: grid; align-content: center; }
-.studio-chart-message { padding: 0 var(--gutter); display: grid; gap: 12px; justify-items: start; }
-.studio-dot { position: absolute; width: 44px; height: 44px; margin: -22px 0 0 -22px; padding: 0; border: 0; border-radius: 50%; background: transparent; }
-.studio-dot::after { content: ''; position: absolute; inset: 11px; border-radius: 50%; }
-.studio-dot[aria-pressed='true']::after { box-shadow: 0 0 0 2px var(--ink); }
-.studio-dot:focus-visible { outline-offset: -8px; border-radius: 50%; }
-/* The price and time that ride with the pen. Placed from the pen's own position, so it only ever moves by transform. */
-.studio-tag { position: absolute; left: 0; top: 0; margin: 0; padding: 2px 7px; border-radius: 6px; background: rgba(255, 255, 255, 0.92); font-size: var(--t-13); line-height: 1.35; white-space: nowrap; color: var(--graphite); pointer-events: none; }
-.studio-tag b { color: var(--ink); }
-.studio-tag[data-side='left'] { translate: -100% 0; }
+.studio-pop { position: relative; flex: none; }
+.studio-pop-button { min-height: 26px; padding: 0 2px; border: 0; background: none; font-size: var(--t-13); color: var(--graphite); text-decoration: underline; text-underline-offset: 3px; white-space: nowrap; }
+.studio-pop-panel { position: absolute; z-index: 30; right: 0; top: calc(100% + 6px); display: block; width: min(60ch, 80vw); padding: 12px 14px; border: 1.5px solid var(--ink); border-radius: 10px; background: var(--paper); }
 
-/* ── Under the chart: the time machine ───────────────────────────────────── */
-.studio-replay { display: grid; grid-template-columns: minmax(0, 1fr); gap: clamp(16px, 2.6vh, 24px); }
-.studio-caption { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 10px 24px; }
-.studio-caption > p { max-width: 92ch; }
-.studio-caption .mark, .studio-pen .mark { color: var(--ink); margin-right: 2px; }
-.studio-states { display: grid; gap: 8px; max-width: 760px; }
-.studio-states:empty { display: none; }
-.studio-error { display: grid; gap: 10px; justify-items: start; }
+/* ── The stage ───────────────────────────────────────────────────────────── */
+.studio-stage { grid-column: 1 / -1; grid-row: 5; min-width: 0; min-height: 0; display: flex; flex-direction: column; margin-top: 6px; padding-top: 5px; border-top: 1.5px solid var(--ink); }
+/* A layer that is forward has the right third. The stage keeps the rest, and the whole line with it. */
+.studio[data-layer] .studio-stage { grid-column: 1; padding-right: 22px; }
+.studio-says { flex: none; min-height: 24px; }
+.studio-says p { max-width: none; }
+.studio-error { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 12px; }
+.studio-error .notice { padding: 6px 10px; }
+.studio-pencil-word { color: var(--graphite); font-weight: 600; }
+/* The run's figures on one line beside the price: each value with what it is a value of. */
+.studio-strip { flex: none; display: flex; flex-wrap: wrap; gap: 0 26px; margin: 1px 0 0; }
+.studio-strip > div { display: flex; align-items: baseline; gap: 7px; white-space: nowrap; }
+.studio-strip dt { font-size: var(--t-13); color: var(--graphite); }
+/* Beside a layer the stage is narrower, and each label is said in fewer words. */
+.studio-strip dt abbr { display: none; text-decoration: none; }
+.studio[data-layer] .studio-strip { gap: 0 18px; }
+.studio[data-layer] .studio-strip dt span { display: none; }
+.studio[data-layer] .studio-strip dt abbr { display: inline; }
+.studio-strip dd { font-size: var(--t-15); font-weight: 600; }
+.studio-strip dd span { font-weight: 400; color: var(--graphite); }
+.studio-strip dd[data-tone='loss'] { color: var(--coral-ink); }
+.studio-strip[data-stale] { opacity: 0.45; }
+.studio-caption { flex: none; padding-top: 2px; }
+.studio-caption .mark { margin-right: 2px; }
 
-.studio-machine { display: grid; gap: 12px; }
-.studio-speeds { display: inline-flex; gap: 6px; margin-left: 8px; }
-.studio-jumps { gap: 8px; }
-/* The figures count as the pen moves. Each has the width of the widest value it takes in this run, so the line never changes shape. */
-.studio-pen { display: grid; gap: 2px; max-width: 1020px; }
-.studio-pen-line { line-height: 1.65; }
-.studio-slot { display: inline-block; text-align: right; white-space: nowrap; }
-.studio-pen-note { min-height: 1.5em; }
-.studio-picked { max-width: 78ch; border-left: 2px solid var(--cobalt); padding-left: 14px; }
+.studio-plot { position: relative; flex: 1 1 auto; min-height: 0; transform-origin: left center; }
+.studio-plot > svg { position: absolute; inset: 0; width: 100%; height: 100%; overflow: visible; touch-action: none; cursor: ew-resize; }
+.studio-plot > svg[data-over='rule'], .studio-plot[data-dragging] > svg { cursor: ns-resize; }
+.studio-grid { fill: none; stroke: var(--rule); stroke-width: 1; }
+.studio-axis text { font-size: 12px; fill: var(--graphite); font-variant-numeric: tabular-nums; stroke: #fff; stroke-width: 4px; paint-order: stroke; }
+/* The price is ink: exact, and still. Ahead of the playhead it is only faint. */
+.studio-price { fill: none; stroke: var(--cobalt); stroke-width: 2; stroke-linejoin: round; stroke-linecap: round; pointer-events: none; }
+.studio-price.ahead { opacity: 0.2; }
+
+.studio-rule { pointer-events: none; }
+.studio-rule .line[data-matter='pencil'] { stroke-width: 1.8; }
+.studio-rule-ghost { fill: none; stroke: var(--pencil); stroke-width: 1.2; stroke-dasharray: 2 5; stroke-linecap: round; opacity: 0.75; }
+/* The rule line in ink, drawn as far along its length as --hold says, in step with the sentence's line. */
+.studio-rule-ink { fill: none; stroke: var(--ink); stroke-width: 2.2; stroke-dasharray: 1 1; stroke-dashoffset: calc(1 - var(--hold, 0)); }
+.studio-rule[data-matter='ink'] .studio-rule-ink { display: none; }
+/* Where the condition was first met on a day: a ring the server found, a pencil ring while it is only estimated. */
+.studio-hit { fill: var(--paper); stroke: var(--pencil); stroke-width: 1.3; }
+.studio-hit[data-sure] { fill: var(--lemon); stroke: var(--ink); }
+
+/* A replayed trade. Ahead of the playhead it is a faint ring; passed, it is stamped on the line. */
+.studio-mark { pointer-events: none; }
+.studio-mark-ahead { fill: var(--paper); stroke: var(--pencil); stroke-width: 1.3; opacity: 0.6; }
+.studio-mark-ink path { fill: none; stroke: var(--ink); stroke-width: 1.5; }
+.studio-mark-ink circle { fill: var(--ink); stroke: var(--paper); stroke-width: 2; }
+.studio-mark[data-role='exit'] .studio-mark-ink circle { fill: var(--paper); stroke: var(--ink); }
+.studio-mark-ink text { font-size: 12px; font-weight: 600; fill: var(--ink); stroke: #fff; stroke-width: 4px; paint-order: stroke; }
+.studio-mark[data-on='no'] .studio-mark-ink, .studio-mark[data-on='lift'] .studio-mark-ink { opacity: 0; }
+.studio-mark[data-picked] .studio-mark-ink circle { stroke: var(--cobalt); }
+
+.studio-hair path { fill: none; stroke: var(--ink); stroke-width: 1; }
+.studio-tip { fill: var(--cobalt); stroke: var(--paper); stroke-width: 2; pointer-events: none; }
+.studio-hair { pointer-events: none; }
+/* Away from the end the playhead is a crosshair: the price it reads is drawn across to the scale, with the moment under it. */
+.studio-cross { pointer-events: none; }
+.studio-cross path { fill: none; stroke: var(--ink); stroke-width: 1; stroke-dasharray: 2 4; opacity: 0.5; }
+.studio-cross text { font-size: 12px; font-weight: 600; fill: var(--ink); stroke: #fff; stroke-width: 5px; paint-order: stroke; font-variant-numeric: tabular-nums; }
+
+/* Real buttons over the trade marks, so each can be pressed or reached with Tab. */
+.studio-dot { position: absolute; width: 36px; height: 36px; margin: -18px 0 0 -18px; padding: 0; border: 0; border-radius: 50%; background: transparent; cursor: pointer; }
+.studio-dot:focus-visible { outline-offset: -6px; border-radius: 50%; }
+
+/* The rule line's own number, at its end: the same control as the number in the sentence. */
+.studio-knob { position: absolute; left: 0; top: 0; width: 0; height: 0; cursor: ns-resize; touch-action: none; user-select: none; -webkit-user-select: none; }
+.studio-knob span { position: absolute; right: 0; top: -13px; padding: 2px 8px 2px 7px; border-radius: 0.5em 0.2em 0.55em 0.2em / 0.3em 0.6em 0.25em 0.5em; background: var(--lemon); color: var(--cobalt); font-size: var(--t-15); font-weight: 600; line-height: 22px; white-space: nowrap; }
+.studio-knob:focus-visible { outline: none; }
+.studio-knob:focus-visible span { outline: 2px solid var(--cobalt); outline-offset: 3px; }
+
+/* The result rides on the playhead: money first, then what it is the money of. */
+.studio-rider { position: absolute; left: 0; top: 0; pointer-events: none; }
+.studio-rider > p.num { display: inline-block; margin: 0; padding: 0 8px 1px; background: rgb(255 255 255 / 0.9); font-size: var(--t-15); line-height: 28px; white-space: nowrap; color: var(--graphite); }
+.studio-rider b { font-size: var(--t-20); font-weight: 650; color: var(--ink); margin-right: 3px; }
+.studio-rider b[data-tone='loss'] { color: var(--coral-ink); }
+.studio-picked { margin: 2px 0 0; padding: 6px 10px 7px; max-width: 58ch; background: rgb(255 255 255 / 0.94); border-left: 2px solid var(--cobalt); white-space: normal; }
 .studio-picked .mark { margin-right: 4px; }
 
-/* ── One argument in three parts: how often, the one run, what it came to ── */
-.studio-argument { margin-top: clamp(16px, 3vh, 32px); border-top: 1.5px solid var(--ink); padding-top: 20px; }
-.studio-argument > h2 { font-family: var(--serif); font-weight: 400; font-size: var(--t-34); letter-spacing: -0.012em; line-height: 1.1; margin-bottom: 4px; }
-.studio-step { display: grid; grid-template-columns: minmax(170px, 0.34fr) minmax(0, 1fr); gap: 8px clamp(24px, 4vw, 56px); padding: clamp(18px, 3vh, 28px) 0; border-top: 1px solid var(--rule); }
-.studio-argument > h2 + .studio-step { border-top: 0; }
-.studio-step > h3 { margin-bottom: 0; }
-.studio-step > div { display: grid; gap: 10px; min-width: 0; align-content: start; }
-.studio-lead { font-size: clamp(17px, 1.35vw, 20px); max-width: 64ch; }
-.studio-lead.result { max-width: 68ch; }
-.studio-step p.tiny, .studio-step p.small { max-width: 70ch; }
+/* With no replay yet: a pencil line across the stage, and what is being waited for. */
+.studio-waiting { position: absolute; left: 0; right: 0; top: 34%; width: 100%; overflow: visible; }
+.studio-plot-message { position: absolute; left: 0; top: 12%; display: grid; gap: 10px; justify-items: start; max-width: 70ch; }
+
+/* ── Layers: put away behind tabs on the stage's edge ────────────────────── */
+.studio-edge { grid-column: 2; grid-row: 5; position: relative; min-height: 0; margin-top: 6px; pointer-events: none; }
+.studio-edge-clip { position: absolute; inset: 0; overflow: hidden; }
+.studio-sheet {
+  position: absolute; inset: 0; overflow: auto; overscroll-behavior: contain; pointer-events: auto;
+  padding: 12px 18px 18px; border: 1.5px solid var(--ink); border-radius: 10px 0 0 10px; background: var(--paper);
+  transform: translateX(calc((1 - var(--out, 0)) * 104%));
+}
+.studio-sheet:focus-visible { outline-offset: -4px; }
+.studio-sheet-away { float: right; margin: -2px -6px 6px 12px; min-height: 30px; padding: 0 6px; border: 0; background: none; font-size: var(--t-13); color: var(--graphite); text-decoration: underline; text-underline-offset: 3px; }
+.studio-sheet-away kbd { margin-left: 6px; padding: 1px 5px; border: 1px solid var(--pencil); border-radius: 4px; font: inherit; font-size: 11px; text-decoration: none; display: inline-block; }
+.studio-layer { display: grid; gap: 12px; align-content: start; min-width: 0; }
+.studio-layer h2 { font-family: var(--serif); font-weight: 400; font-size: var(--t-26); line-height: 1.12; letter-spacing: -0.01em; margin: 0; }
+.studio-layer > .panel, .studio-layer .panel { border-top: 0; padding-top: 0; }
+
+.studio-tabs { position: absolute; left: 100%; top: 12px; display: flex; flex-direction: column; gap: 6px; pointer-events: auto; }
+.studio-tab { writing-mode: vertical-rl; min-width: 30px; padding: 12px 4px; border: 1.5px solid var(--ink); border-left-width: 0; border-radius: 0 8px 8px 0; background: var(--paper); font-size: var(--t-13); font-weight: 600; line-height: 1; cursor: pointer; }
+.studio-tab:hover { background: var(--wash); }
+.studio-tab[aria-expanded='true'] { background: var(--lemon); }
+.studio-tab:focus-visible { outline-offset: 2px; }
+
+/* How a started version is running: a readout beside the sentence, which unfolds over the right third when asked. */
+.studio-running-cell { grid-column: 2; grid-row: 1 / 5; position: relative; min-height: 0; z-index: 4; }
+.studio[data-layer='running'] .studio-running-cell { grid-row: 1 / 6; }
+.studio-running { position: absolute; inset: 0; overflow: hidden; padding: 0 0 0 24px; border-left: 1px solid var(--rule); background: var(--paper); }
+.studio-running[data-open] { overflow: auto; overscroll-behavior: contain; padding: 12px 18px 18px; border: 1.5px solid var(--ink); border-radius: 10px 0 0 10px; }
+
+/* ── The one next action ─────────────────────────────────────────────────── */
+.studio-action { grid-column: 2; grid-row: 6; display: grid; align-content: center; gap: 6px; margin-top: 6px; padding-left: 22px; min-width: 0; }
+.studio-next { width: 100%; min-height: 58px; font-size: var(--t-20); }
+.studio-next[data-waiting] { cursor: progress; background: var(--wash); border-color: var(--rule); color: var(--graphite); }
+.studio-action p { min-height: 2.9em; }
+
+/* ── The time machine ────────────────────────────────────────────────────── */
+.studio-machine { grid-column: 1; grid-row: 6; min-width: 0; display: grid; grid-template-columns: auto minmax(0, 1fr); gap: 7px 12px; align-items: stretch; margin-top: 6px; padding: 8px 10px 9px; border: 1.5px solid var(--ink); border-radius: 12px; }
+.studio-machine[data-empty] { display: flex; align-items: center; border-style: dashed; border-color: var(--pencil); min-height: 96px; }
+
+/* The counter: three windows that read the moment under the playhead. */
+.studio-counter { grid-column: 1; grid-row: 1; display: grid; align-content: center; min-width: 13.5em; padding: 2px 9px; border: 1.5px solid var(--ink); border-radius: 8px; }
+.studio-counter p { display: flex; align-items: center; justify-content: space-between; gap: 12px; margin: 0; height: 19px; font-size: var(--t-13); color: var(--graphite); }
+.studio-counter p + p { border-top: 1px solid var(--rule); }
+.studio-counter-unit { margin-left: 6px; }
+.studio-odo { display: inline-flex; height: 18px; font-size: var(--t-15); font-weight: 600; line-height: 18px; color: var(--ink); font-variant-numeric: tabular-nums; }
+.studio-counter p[data-tone='loss'] .studio-odo { color: var(--coral-ink); }
+.studio-odo-cell { position: relative; display: inline-block; width: 1ch; height: 18px; overflow: hidden; }
+.studio-odo-cell[data-kind='narrow'] { width: 0.55ch; }
+.studio-odo-column { display: block; will-change: transform; }
+.studio-odo-column i { display: block; height: 18px; font-style: normal; text-align: center; }
+.studio-odo-cell:not([data-kind='digit']) .studio-odo-column { visibility: hidden; }
+.studio-odo-char { position: absolute; inset: 0; text-align: center; }
+.studio-odo-cell[data-kind='digit'] .studio-odo-char { visibility: hidden; }
+
+/* The jog wheel: a knurled drum under a fixed index. */
+.studio-wheel { grid-column: 2; grid-row: 1; position: relative; height: 60px; overflow: hidden; border: 1.5px solid var(--ink); border-radius: 8px; background: var(--paper); cursor: grab; touch-action: none; user-select: none; -webkit-user-select: none; }
+.studio-wheel[data-held] { cursor: grabbing; }
+.studio-wheel[aria-disabled] { cursor: default; opacity: 0.5; }
+.studio-wheel::before { content: ''; position: absolute; left: calc(50% - 13px); top: 0; bottom: 0; width: 26px; background: var(--lemon); }
+.studio-wheel svg { position: relative; display: block; width: 100%; height: 60px; }
+.studio-wheel path { fill: none; }
+.studio-wheel-fine { stroke: var(--graphite); stroke-width: 1; }
+.studio-wheel-hour { stroke: var(--ink); stroke-width: 1; }
+.studio-wheel-day { stroke: var(--ink); stroke-width: 1.6; }
+.studio-wheel-end { stroke: var(--ink); stroke-width: 2; }
+.studio-wheel-names text { font-size: 12px; font-weight: 600; fill: var(--ink); font-variant-numeric: tabular-nums; }
+.studio-wheel-index { position: absolute; left: 50%; top: 0; bottom: 0; width: 2px; margin-left: -1px; background: var(--ink); pointer-events: none; }
+.studio-wheel-index::before { content: ''; position: absolute; left: -5px; top: 0; border: 6px solid transparent; border-top: 8px solid var(--ink); border-bottom: 0; }
+.studio-wheel:focus-visible { outline-offset: 2px; border-radius: 8px; }
+
+/* Transport keys go down under the finger, and stay down while they are engaged. */
+.studio-keys { grid-column: 1 / -1; grid-row: 2; display: flex; flex-wrap: nowrap; align-items: flex-start; gap: 7px; min-width: 0; padding-bottom: 3px; }
+.studio-keys .key { min-width: 0; min-height: 34px; padding: 0 11px; font-size: var(--t-13); white-space: nowrap; }
+.studio-key-play { min-width: 64px !important; }
+.studio-window { grid-column: 2; grid-row: 2; justify-self: end; align-self: center; display: flex; align-items: center; gap: 2px; }
+.studio-window-key { min-height: 32px; padding: 0 6px; border: 0; background: none; font-size: var(--t-13); color: var(--graphite); white-space: nowrap; cursor: pointer; }
+.studio-window-key[aria-pressed='true'] { color: var(--ink); font-weight: 600; text-decoration: underline; text-decoration-color: var(--cobalt); text-decoration-thickness: 2px; text-underline-offset: 6px; }
+@media (max-width: 1340px) {
+  .studio-window > span { display: none; }
+  .studio-keys { gap: 5px; }
+  .studio-keys .key { padding: 0 8px; }
+  .studio-key-play { min-width: 52px !important; }
+  .studio-window-key { padding: 0 4px; }
+}
+
+/* ── On the layers ───────────────────────────────────────────────────────── */
+/* The figures: one argument in three parts, then every figure with what it is a figure of. */
+.studio-figures { display: grid; gap: 4px; min-width: 0; }
+.studio-jumps { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; margin: 8px 0 2px; }
+.studio-step { display: grid; gap: 6px; padding: 14px 0; border-top: 1px solid var(--rule); }
+.studio-step > div { display: grid; gap: 8px; min-width: 0; align-content: start; }
+.studio-lead { font-size: var(--t-15); }
 .studio-dates { display: flex; flex-wrap: wrap; gap: 6px; }
-.studio-date { min-height: 38px; padding: 0 12px; border: 1.5px solid var(--cobalt); border-radius: 999px; background: #fff; font-size: var(--t-13); font-weight: 600; }
+.studio-date { min-height: 32px; padding: 0 10px; border: 1.5px solid var(--cobalt); border-radius: 999px; background: #fff; font-size: var(--t-13); font-weight: 600; }
 .studio-date:hover { background: var(--cobalt-wash); }
-.studio-trades { max-width: 760px; }
 .studio-trades li { border-top: 1px solid var(--rule); }
 .studio-trades li:last-child { border-bottom: 1px solid var(--rule); }
-.studio-trade { display: grid; grid-template-columns: 5.2em minmax(0, 1fr) auto; gap: 4px 14px; align-items: center; width: 100%; min-height: 48px; padding: 8px 6px; border: 0; background: transparent; text-align: left; font-size: var(--t-15); }
+.studio-trade { display: grid; grid-template-columns: 5.2em minmax(0, 1fr); gap: 2px 12px; align-items: center; width: 100%; min-height: 44px; padding: 6px; border: 0; background: transparent; text-align: left; font-size: var(--t-15); }
+.studio-trade .quiet { grid-column: 2; font-size: var(--t-13); }
 .studio-trade:hover, .studio-trade[aria-pressed='true'] { background: var(--wash); }
 .studio-trade[aria-pressed='true'] { box-shadow: inset 2px 0 0 var(--cobalt); }
-
+.studio-result .result small { display: block; margin-top: 6px; }
 .studio-result .result small .mark { margin-right: 4px; vertical-align: -2px; }
 /* While a number is moving, or a newer edit is being replayed, the run and its result still describe the older rule. */
-.studio-result[data-stale], .studio-run[data-stale], .studio-replay[data-moving] .studio-result, .studio-replay[data-moving] .studio-run { opacity: 0.45; }
-/* Every figure with what it is a figure of, read down two columns like a statement. */
-.studio-ledger { columns: 2; column-gap: clamp(28px, 4vw, 56px); max-width: 900px; margin-top: 4px; }
-.studio-ledger > div { display: flex; justify-content: space-between; align-items: baseline; gap: 16px; padding: 7px 0; border-bottom: 1px solid var(--rule); break-inside: avoid; }
-.studio-ledger dt { font-size: var(--t-15); color: var(--graphite); }
+.studio-result[data-stale], .studio-run[data-stale], .studio-figures[data-moving] .studio-result, .studio-figures[data-moving] .studio-run { opacity: 0.45; }
+.studio-ledger > div { display: flex; justify-content: space-between; align-items: baseline; gap: 14px; padding: 6px 0; border-bottom: 1px solid var(--rule); }
+.studio-ledger dt { font-size: var(--t-13); color: var(--graphite); }
 .studio-ledger dd { font-size: var(--t-15); font-weight: 600; text-align: right; white-space: nowrap; }
-.studio-facts { display: grid; gap: 5px; max-width: 78ch; margin-top: 4px; }
+.studio-facts { display: grid; gap: 5px; }
 .studio-facts:empty { display: none; }
-.studio-details { max-width: 78ch; font-size: var(--t-15); }
-.studio-details summary { display: inline-flex; align-items: center; min-height: 44px; cursor: pointer; font-weight: 600; text-decoration: underline; text-underline-offset: 4px; text-decoration-thickness: 1.5px; }
+.studio-details { font-size: var(--t-15); }
+.studio-details summary { display: inline-flex; align-items: center; min-height: 40px; cursor: pointer; font-weight: 600; text-decoration: underline; text-underline-offset: 4px; text-decoration-thickness: 1.5px; }
 .studio-details ul { display: grid; gap: 4px; padding-left: 1.1em; list-style: disc; color: var(--graphite); }
 .studio-details p { color: var(--graphite); }
 
-/* Think before confirming: the investor's method and the way to the challenge page. */
-.studio-think { margin-top: clamp(28px, 5vh, 48px); }
-.studio-challenge { display: flex; flex-wrap: wrap; align-items: center; gap: 10px 16px; margin-top: 20px; max-width: 760px; }
+.studio-challenge { display: grid; gap: 8px; justify-items: start; margin-top: 6px; padding-top: 14px; border-top: 1px solid var(--rule); }
 
-/* ── Versions: a quiet record under the work ─────────────────────────────── */
-.studio-versions { display: grid; gap: 10px; margin-top: clamp(24px, 5vh, 48px); border-top: 1px solid var(--rule); padding-top: 18px; }
-.studio-versions > h2 { font-size: var(--t-15); font-weight: 600; }
-.studio-versions-steps { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 12px; }
-.studio-versions-steps p { flex: 1 1 280px; }
-.studio-version-list > li { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 2px 20px; align-items: center; padding: 10px 0; border-top: 1px solid var(--rule); }
+.studio-versions { display: grid; gap: 10px; }
+.studio-versions-steps { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
+.studio-versions-steps p { flex: 1 1 100%; }
+.studio-version-list > li { display: grid; gap: 2px; padding: 10px 0; border-top: 1px solid var(--rule); }
 .studio-version-list > li:last-child { border-bottom: 1px solid var(--rule); }
-.studio-version-rule { grid-column: 1; font-size: var(--t-15); color: var(--graphite); max-width: 84ch; }
+.studio-version-rule { font-size: var(--t-15); color: var(--graphite); }
 .studio-version-list > li[data-current] .studio-version-rule { color: var(--ink); }
-.studio-version-list > li > .tiny { grid-column: 1; }
-.studio-version-actions { grid-column: 2; grid-row: 1 / span 2; display: flex; flex-wrap: wrap; gap: 6px; justify-content: flex-end; align-items: center; }
+.studio-version-actions { display: flex; flex-wrap: wrap; gap: 6px; align-items: center; margin-top: 4px; }
+.studio-version-actions .btn.plain { padding-left: 0; }
 .studio-confirmed { display: inline-flex; align-items: center; gap: 4px; color: var(--cobalt); font-weight: 600; }
-.studio-compare { grid-column: 1 / -1; padding: 6px 0 4px; max-width: 760px; }
+.studio-compare { padding: 6px 0 4px; }
+.studio-compare .studio-diff { display: grid; gap: 4px; }
 .studio-versions-all { justify-self: start; padding-left: 0; }
-.studio-publish { margin-top: clamp(36px, 6vh, 64px); }
 
 /*
  * Motion on this page, and what each piece means.
@@ -154,12 +311,14 @@
  * A change the reader asked for in words, or by undo, redo or restore, is written into the
  * sentence where it stands: what goes is struck through in pencil, what comes is inked in its
  * place, and a part that is new to the rule is sketched in, because it is a suggestion until
- * the version is confirmed.
+ * the version is confirmed. On the stage the old rule line stays for a moment as a ghost while
+ * the pencil line travels into its new place.
  *
- * When a strategy starts, nothing in the sentence can be changed any more, so the lemon drains
- * from its values; then the ink runs through it from the first word to the last, then along
- * the rule line on the chart, and the state is stamped. The page carries data-moment="started"
- * for exactly that long.
+ * Trades are stamped onto the line as the playhead passes them and lifted off when it goes back.
+ *
+ * When a strategy starts the ink has already run along the sentence's line and the rule line,
+ * while the request was on its way. Then the lemon drains from the values, the ink runs through the
+ * words, and the state is stamped. The page carries data-moment="started" for exactly that long.
  *
  * With reduced motion none of this is set and every element is simply in its end state.
  */
@@ -194,14 +353,31 @@
   }
   @keyframes studio-sketch { 0% { clip-path: inset(0 100% 0 0); opacity: 1; } 40%, 70% { clip-path: inset(0 0 0 0); opacity: 1; } 100% { clip-path: inset(0 0 0 0); opacity: 0; } }
 
+  /* The ghost of the rule line as it was, fading while the pencil line travels away from it. */
+  .studio-rule-ghost { animation: studio-ghost 1500ms linear both; }
+  @keyframes studio-ghost { 0%, 55% { opacity: 0.75; } 100% { opacity: 0; } }
+
+  /* A trade is stamped as the playhead passes it, and lifted off when the playhead goes back over it. */
+  .studio-mark[data-on='stamp'] .studio-mark-ink { animation: studio-stamp 280ms var(--m-ease) both; }
+  .studio-mark[data-on='lift'] .studio-mark-ink { animation: studio-lift 200ms var(--m-ease-in) both; }
+  @keyframes studio-stamp { 0% { opacity: 0; transform: scale(2.2); } 55% { opacity: 1; transform: scale(0.9); } 100% { opacity: 1; transform: scale(1); } }
+  @keyframes studio-lift { from { opacity: 1; transform: translateY(0); } to { opacity: 0; transform: translateY(-10px); } }
+
+  /* A digit of the counter is a column that slides. */
+  .studio-odo-column { transition: transform 170ms cubic-bezier(0.2, 0.7, 0.2, 1); }
+  .studio-counter[data-fast] .studio-odo-column { transition: none; }
+  .studio-keys .key { transition: transform 70ms var(--m-ease), box-shadow 70ms var(--m-ease), background-color 120ms linear; }
+
+  /* The record of what was started unfolds from the readout beside the sentence. */
+  .studio-running[data-open] { animation: studio-unfold 360ms var(--m-ease) both; }
+  @keyframes studio-unfold { from { clip-path: inset(0 0 52% 0); } to { clip-path: inset(0 0 0 0); } }
+
   /* Before the ink: the values of a rule that has just started still look the way the draft left them. */
   .studio-sentence[data-inking] .studio-v { isolation: isolate; }
   .studio-sentence[data-inking] .studio-v::before {
     content: ''; position: absolute; z-index: -1; inset: 14% -0.14em 10%; background: var(--lemon);
     border-radius: 0.32em 0.1em 0.36em 0.12em / 0.2em 0.42em 0.16em 0.36em; transform-origin: center bottom;
   }
-  .studio-sentence[data-inking='wait'] .studio-v { color: var(--cobalt); }
-  .studio-head[data-inking='wait'] .studio-status { opacity: 0; }
 
   /* The lemon drains: nothing here can be changed any more. */
   main[data-moment='started'] .studio-sentence .studio-v::before {
@@ -215,36 +391,34 @@
     background: linear-gradient(90deg, currentColor 0 50%, var(--pencil) 50% 100%) 100% 0 / 200% 100% no-repeat;
     -webkit-background-clip: text; background-clip: text;
     animation: m-ink-text 280ms var(--m-ease) both;
-    animation-delay: calc(300ms + var(--i) / var(--n) * 900ms);
+    animation-delay: calc(200ms + var(--i) / var(--n) * 900ms);
   }
   main[data-moment='started'] .studio-sentence .studio-v { background-image: linear-gradient(90deg, currentColor 0 50%, var(--cobalt) 50% 100%); }
 
-  /* Then along the rule line. Its stretches are separate strokes, so it is uncovered from the left
-     instead of being drawn stroke by stroke, which would ink every day at the same time. */
-  main[data-moment='started'] .studio-chart .rule-line.inked.m-ink {
-    stroke-dasharray: none;
-    animation: studio-rule-ink 900ms var(--m-ease) 1300ms backwards;
-  }
-  @keyframes studio-rule-ink { from { clip-path: inset(-8px 100% -8px 0 view-box); } to { clip-path: inset(-8px 0 -8px 0 view-box); } }
-
   /* And the state is stamped. */
-  main[data-moment='started'] .studio-status { animation: m-stamp 260ms var(--m-ease) 2100ms backwards; transform-origin: left center; }
+  main[data-moment='started'] .studio-status { animation: m-stamp 260ms var(--m-ease) 1500ms backwards; transform-origin: left center; }
 }
 
-@media (max-width: 700px) {
-  /* The curve stays in view while the sentence and the time machine scroll under it. */
-  .studio-chart { position: sticky; top: 0; z-index: 10; border-bottom: 1px solid var(--rule); }
-  .studio-sentence .plan { line-height: 1.5; }
-  .studio .chip { min-height: 44px; }
-  .studio-desk, .studio-words, .studio-tool, .studio-step { grid-template-columns: minmax(0, 1fr); }
-  .studio-tool-name { padding-top: 0; }
-  .studio-ledger { columns: 1; }
-  .studio-date { min-height: 44px; }
-  .studio-jumps .btn.small, .studio-versions .btn.small, .studio-lock .btn.small { min-height: 44px; }
-  .studio-speeds { margin-left: 0; }
-  .studio-trade { grid-template-columns: 5.2em minmax(0, 1fr); }
-  .studio-trade .quiet { grid-column: 2; }
-  .studio-version-list > li { grid-template-columns: minmax(0, 1fr); }
-  .studio-version-actions { grid-column: 1; grid-row: auto; justify-content: flex-start; }
-  .studio-words input { font-size: var(--t-17); }
+/* A narrow window is not what this screen is composed for: there it becomes a column that scrolls. */
+@media (max-width: 900px) {
+  body:has(main.studio-page) #root { display: block; height: auto; }
+  .page.studio-page { display: block; padding-bottom: 120px; }
+  .studio { display: flex; flex-direction: column; gap: 10px; }
+  .studio-head, .studio-ways, .studio-said { flex-wrap: wrap; }
+  .studio-idea { white-space: normal; }
+  .studio-sentence .plan { line-height: 1.4; }
+  .studio-parts { flex-wrap: wrap; }
+  .studio-stage { min-height: 380px; }
+  .studio-edge { min-height: 0; margin: 0; }
+  .studio-edge-clip { position: static; overflow: visible; }
+  .studio-sheet { position: static; transform: none; border-radius: 10px; }
+  .studio:not([data-layer]) .studio-sheet { display: none; }
+  .studio-tabs { position: static; flex-direction: row; flex-wrap: wrap; }
+  .studio-tab { writing-mode: horizontal-tb; border-left-width: 1.5px; border-radius: 8px; padding: 10px 12px; }
+  .studio-running-cell { position: static; }
+  .studio-running, .studio-running[data-open] { position: static; padding: 0; border: 0; overflow: visible; }
+  .studio-machine { grid-template-columns: minmax(0, 1fr); }
+  .studio-counter, .studio-wheel, .studio-keys, .studio-window { grid-column: 1; grid-row: auto; justify-self: stretch; }
+  .studio-keys { flex-wrap: wrap; }
+  .studio-action { padding-left: 0; }
 }

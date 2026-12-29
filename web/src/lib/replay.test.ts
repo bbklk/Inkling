@@ -4,6 +4,7 @@ import {
   addCondition, assumptionsAbout, countGaps, coveredDays, dayEndIndex, dayStartIndex, entryChange, estimateHitDays, exactHitDates, happenedBy, indexAt,
   meetsDrop, metTimes, planDiff, readRange, reasonText, redoTarget, replaceAt, replayCurrent, restorable, ruleLine, runCounts, sentenceChange,
   sentenceMoves, sentenceStrikes, summarise, testnetBar, tidy, tradeRole, tradeTitle, travelAt, undoTarget, type Trade,
+  counterCells, dayLabel, dayStarts, Jog, Playhead, posAt, ruleCorners, tapeOf, timeAt, WHEEL,
 } from './replay'
 
 const plan = (over: Partial<Plan> = {}): Plan => ({
@@ -303,5 +304,132 @@ describe('reading a replay', () => {
     expect(readRange('?days=7')).toBe(7)
     expect(readRange('?days=12')).toBe(30)
     expect(readRange('')).toBe(30)
+  })
+})
+
+describe('the time machine', () => {
+  // Three UTC days of 15-minute bars, starting at midnight.
+  const START = Date.UTC(2026, 10, 29) / 1000
+  const bars = Array.from({ length: 96 * 3 }, (_, i) => ({ time: START + i * 900 }))
+  const tape = tapeOf(bars)
+  const settle = (jog: Jog, seconds = 12) => {
+    for (let t = 0; t < seconds * 60 && jog.step(1 / 60); t++) { /* turning */ }
+    return jog
+  }
+
+  it('reads the tape: one notch per bar, a firmer one where a UTC day starts', () => {
+    expect(dayStarts(bars)).toEqual([0, 96, 192])
+    expect(tape).toEqual({ count: 288, days: [0, 96, 192], barPx: 3 })
+    expect(tapeOf(bars.filter((_, i) => i % 96 === 0)).barPx).toBe(48)
+    expect(dayLabel(START)).toBe('29 Nov')
+  })
+
+  it('places a moment between two bars and back, and never outside the window', () => {
+    expect(timeAt(bars, 1.5)).toBe(START + 1350)
+    expect(posAt(bars, START + 1350)).toBe(1.5)
+    expect(timeAt(bars, -4)).toBe(START)
+    expect(timeAt(bars, 999)).toBe(bars[287]!.time)
+    expect(posAt(bars, START - 60)).toBe(0)
+    expect(posAt(bars, START + 1e9)).toBe(287)
+  })
+
+  it('starts at the end of the window and follows the hand exactly while it is held', () => {
+    const jog = new Jog(tape)
+    expect(jog.pos).toBe(287)
+    jog.grab()
+    jog.drag(140.37)
+    expect(jog.pos).toBe(140.37)
+    expect(jog.step(1 / 60)).toBe(false)
+    expect(jog.pos).toBe(140.37)
+    jog.drag(-20)
+    expect(jog.pos).toBe(0)
+  })
+
+  it('let go slowly, it drops into the nearest bar, or into a day boundary within reach', () => {
+    const far = new Jog(tape)
+    far.drag(140.37)
+    far.release(0)
+    expect(settle(far).pos).toBe(140)
+    expect(far.mode).toBe('rest')
+
+    const reach = WHEEL.dayReach / tape.barPx
+    const near = new Jog(tape)
+    near.drag(96 + reach - 1)
+    near.release(0)
+    expect(settle(near).pos).toBe(96)
+    expect(near.notch(96 + reach + 2)).toEqual({ to: Math.round(96 + reach + 2), firm: false })
+  })
+
+  it('thrown, it keeps turning, slows, and comes to rest in a notch inside the window', () => {
+    const jog = new Jog(tape)
+    jog.drag(250)
+    jog.release(-400)
+    expect(jog.mode).toBe('coast')
+    jog.step(0.1)
+    expect(jog.pos).toBeLessThan(250)
+    settle(jog)
+    expect(jog.mode).toBe('rest')
+    expect(Number.isInteger(jog.pos)).toBe(true)
+    expect(jog.pos).toBeLessThan(200)
+    expect(jog.pos).toBeGreaterThanOrEqual(0)
+
+    const hard = new Jog(tape)
+    hard.drag(40)
+    hard.release(-5000)
+    expect(settle(hard).pos).toBe(0)
+  })
+
+  it('travels to a bar and arrives exactly, and runs at a steady rate until the end stops it', () => {
+    const jog = new Jog(tape)
+    jog.travel(12.4)
+    expect(jog.moving).toBe(true)
+    expect(settle(jog).pos).toBe(12)
+    jog.travel(12)
+    expect(jog.moving).toBe(false)
+
+    jog.run(48)
+    jog.step(0.1)
+    jog.step(0.1)
+    expect(jog.pos).toBeCloseTo(21.6, 1)
+    jog.stop()
+    settle(jog)
+    expect(Number.isInteger(jog.pos)).toBe(true)
+    jog.run(4000)
+    expect(settle(jog).pos).toBe(287)
+    expect(jog.mode).toBe('rest')
+  })
+
+  it('steps by UTC days from anywhere', () => {
+    const jog = new Jog(tape)
+    expect(jog.dayFrom(287, -1)).toBe(192)
+    expect(jog.dayFrom(192, -1)).toBe(96)
+    expect(jog.dayFrom(100, 1)).toBe(192)
+    expect(jog.dayFrom(200, 1)).toBe(287)
+    expect(jog.dayFrom(0, -1)).toBe(0)
+  })
+
+  it('lays a figure out in the counter: right-aligned, a column for each digit', () => {
+    expect(counterCells('-$0.44', 8).map((c) => c.char)).toEqual(['', '', '-', '$', '0', '.', '4', '4'])
+    expect(counterCells('$1,575', 6).map((c) => c.digit)).toEqual([null, 1, null, 5, 7, 5])
+    expect(counterCells('123456', 4).map((c) => c.char).join('')).toBe('3456')
+  })
+
+  it('gives the rule line a corner at both ends of every level stretch', () => {
+    expect(ruleCorners([{ from: 0, to: 10, level: 97 }, { from: 10, to: 20, level: 94 }])).toEqual([
+      { time: 0, level: 97 }, { time: 10, level: 97 }, { time: 10, level: 94 }, { time: 20, level: 94 },
+    ])
+  })
+
+  it('tells every reader where the playhead is, once per change', () => {
+    const head = new Playhead()
+    const seen: [number, boolean][] = []
+    const stop = head.watch((pos, moving) => seen.push([pos, moving]))
+    head.set(4, true)
+    head.set(4, true)
+    head.set(4, false)
+    stop()
+    head.set(9, false)
+    expect(seen).toEqual([[4, true], [4, false]])
+    expect(head.pos).toBe(9)
   })
 })

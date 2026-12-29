@@ -461,3 +461,281 @@ export function readRange(search: string): number {
   const days = Number(new URLSearchParams(search).get('days'))
   return RANGES.some((r) => r.days === days) ? days : 30
 }
+
+// ── The time machine ────────────────────────────────────────────────────────
+
+const MONTHS = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec']
+
+/** A UTC day as it is written on the wheel and under the chart: "29 Nov". */
+export function dayLabel(time: number): string {
+  const d = new Date(time * 1000)
+  return `${d.getUTCDate()} ${MONTHS[d.getUTCMonth()]}`
+}
+
+/** The bars that begin a UTC day, in order: where the wheel has its firm notches. */
+export function dayStarts(points: readonly Timed[]): number[] {
+  const out: number[] = []
+  let day = NaN
+  points.forEach((p, i) => {
+    const d = Math.floor(p.time / DAY)
+    if (d !== day) out.push(i)
+    day = d
+  })
+  return out
+}
+
+/** How the wheel is geared: its length in bars, where its firm notches are, and how wide a bar is on its surface. */
+export interface Tape {
+  /** Bars in the window. Positions run from 0 to count − 1. */
+  count: number
+  /** Bars that start a UTC day, ascending. */
+  days: readonly number[]
+  /** Width of one bar on the wheel's surface, in px. */
+  barPx: number
+}
+
+/**
+ * The tape for a series. A day is about a hand's width on the wheel whatever the bar size, and a
+ * bar is never narrower than a tick can be drawn.
+ */
+export function tapeOf(points: readonly Timed[]): Tape {
+  const days = dayStarts(points)
+  const spans = days.slice(1).map((d, i) => d - days[i]!).sort((a, b) => a - b)
+  const perDay = spans[spans.length >> 1] ?? Math.max(1, points.length)
+  return { count: points.length, days, barPx: Math.min(48, Math.max(3, 288 / perDay)) }
+}
+
+/** The time under a position on the tape: between two bars it is between their times. */
+export function timeAt(points: readonly Timed[], pos: number): number {
+  if (points.length === 0) return 0
+  const p = Math.min(points.length - 1, Math.max(0, pos))
+  const i = Math.min(points.length - 2, Math.floor(p))
+  if (i < 0) return points[0]!.time
+  return points[i]!.time + (points[i + 1]!.time - points[i]!.time) * (p - i)
+}
+
+/** The position on the tape of a moment: the bar at or before it, plus how far it is towards the next. */
+export function posAt(points: readonly Timed[], time: number): number {
+  if (points.length < 2) return 0
+  const i = indexAt(points, time)
+  const a = points[i]!.time
+  const b = points[i + 1]?.time
+  if (b === undefined || time <= a) return time < a ? 0 : i
+  return i + Math.min(1, (time - a) / (b - a))
+}
+
+/** How the wheel feels. Distances are px on its surface, so the feel is the same whatever the bar size. */
+export const WHEEL = {
+  /** Per second: a wheel left to itself loses nine tenths of its speed in a second. */
+  friction: 2.3,
+  /** px per second under which the nearest notch takes hold of it. */
+  catchSpeed: 150,
+  /** px either side of a day boundary inside which that notch wins over a bar's. */
+  dayReach: 44,
+  /** Stiffness and damping of a day's notch: firm enough to rock once as the wheel drops in. */
+  day: [300, 24] as const,
+  /** Of a bar's notch: it settles without rocking. */
+  bar: [240, 31] as const,
+} as const
+
+type JogMode = 'rest' | 'held' | 'coast' | 'settle' | 'travel' | 'run'
+
+/**
+ * The jog wheel of the time machine as a body with weight. Under the hand it goes exactly where
+ * it is put. Let go, it keeps turning and slows; once slow it drops into a notch: a day boundary
+ * when one is near where it would have stopped, the nearest bar otherwise. Thrown hard, it passes
+ * notches until it has slowed. Positions are in bars.
+ */
+export class Jog {
+  pos: number
+  /** Bars per second. */
+  vel = 0
+  mode: JogMode = 'rest'
+  private goal = 0
+  private k = 0
+  private c = 0
+  private from = 0
+  private clock = 0
+  private length = 0
+
+  constructor(readonly tape: Tape, pos?: number) {
+    this.pos = this.clamp(pos ?? tape.count - 1)
+  }
+
+  get max(): number {
+    return Math.max(0, this.tape.count - 1)
+  }
+
+  /** Turning by itself: not at rest and not under the hand. */
+  get moving(): boolean {
+    return this.mode !== 'rest' && this.mode !== 'held'
+  }
+
+  private clamp(pos: number): number {
+    return Math.min(this.max, Math.max(0, pos))
+  }
+
+  /** The notch a wheel stopping at `at` drops into, and whether it is a day's. */
+  notch(at: number): { to: number; firm: boolean } {
+    const days = this.tape.days
+    let lo = 0
+    let hi = days.length - 1
+    while (lo < hi) {
+      const mid = (lo + hi + 1) >> 1
+      if (days[mid]! <= at) lo = mid
+      else hi = mid - 1
+    }
+    let near = Infinity
+    for (const d of [days[lo], days[lo + 1]]) {
+      if (d !== undefined && Math.abs(d - at) < Math.abs(near - at)) near = d
+    }
+    if (Math.abs(near - at) * this.tape.barPx <= WHEEL.dayReach) return { to: this.clamp(near), firm: true }
+    return { to: this.clamp(Math.round(at)), firm: false }
+  }
+
+  /** The next day boundary in a direction, or the end of the tape. */
+  dayFrom(at: number, direction: 1 | -1): number {
+    const days = this.tape.days
+    if (direction > 0) return days.find((d) => d > at + 1e-6) ?? this.max
+    for (let i = days.length - 1; i >= 0; i--) if (days[i]! < at - 1e-6) return days[i]!
+    return 0
+  }
+
+  grab(): void {
+    this.mode = 'held'
+    this.vel = 0
+  }
+
+  /** While held the wheel is under the hand: no easing, no lag. */
+  drag(pos: number): void {
+    this.mode = 'held'
+    this.pos = this.clamp(pos)
+  }
+
+  /** Let go with the hand's speed, in bars per second. */
+  release(vel: number): void {
+    this.vel = vel
+    this.mode = 'coast'
+    if (Math.abs(vel) * this.tape.barPx <= WHEEL.catchSpeed) this.settle()
+  }
+
+  private settle(): void {
+    const { to, firm } = this.notch(this.pos + this.vel / WHEEL.friction)
+    const [k, c] = firm ? WHEEL.day : WHEEL.bar
+    this.goal = to
+    this.k = k
+    this.c = c
+    this.mode = 'settle'
+  }
+
+  /** Turn at a steady rate, in bars per second, until an end of the tape stops it. */
+  run(rate: number): void {
+    this.vel = rate
+    this.mode = rate === 0 ? 'rest' : 'run'
+  }
+
+  /** Stop turning: the wheel drops into the notch it is passing. */
+  stop(): void {
+    if (this.mode === 'rest' || this.mode === 'held') return
+    this.vel *= 0.2
+    this.settle()
+  }
+
+  /** Go to a bar and stop there, leaving quickly and arriving gently. A longer way takes a little longer. */
+  travel(to: number): void {
+    const goal = this.clamp(Math.round(to))
+    if (goal === this.pos) { this.mode = 'rest'; this.vel = 0; return }
+    const px = Math.abs(goal - this.pos) * this.tape.barPx
+    this.from = this.pos
+    this.goal = goal
+    this.clock = 0
+    this.length = Math.min(0.9, 0.26 + 0.08 * Math.log2(1 + px / 60))
+    this.mode = 'travel'
+  }
+
+  /** Be somewhere at once, without motion. */
+  put(pos: number): void {
+    this.pos = this.clamp(pos)
+    this.vel = 0
+    this.mode = 'rest'
+  }
+
+  /** Advance by `dt` seconds. Returns whether the wheel is still turning by itself. */
+  step(dt: number): boolean {
+    let left = Math.min(Math.max(dt, 0), 0.1)
+    while (left > 1e-9 && this.moving) {
+      const h = Math.min(left, 1 / 240)
+      left -= h
+      this.tick(h)
+    }
+    return this.moving
+  }
+
+  private tick(h: number): void {
+    if (this.mode === 'run') {
+      this.pos += this.vel * h
+      if (this.pos <= 0 || this.pos >= this.max) this.put(this.pos)
+    } else if (this.mode === 'coast') {
+      this.vel *= Math.exp(-WHEEL.friction * h)
+      this.pos += this.vel * h
+      if (this.pos <= 0 || this.pos >= this.max) this.put(this.pos)
+      else if (Math.abs(this.vel) * this.tape.barPx <= WHEEL.catchSpeed) this.settle()
+    } else if (this.mode === 'settle') {
+      this.vel += (-this.k * (this.pos - this.goal) - this.c * this.vel) * h
+      this.pos += this.vel * h
+      const px = this.tape.barPx
+      if (Math.abs(this.pos - this.goal) * px < 0.25 && Math.abs(this.vel) * px < 5) this.put(this.goal)
+    } else if (this.mode === 'travel') {
+      this.clock += h
+      const k = this.clock / this.length
+      const before = this.pos
+      this.pos = travelAt(this.from, this.goal, k)
+      this.vel = (this.pos - before) / h
+      if (k >= 1) this.put(this.goal)
+    }
+  }
+}
+
+/** One window of a counter: the character it shows and, for a digit, which one, so its column can be rolled to it. */
+export interface CounterCell { char: string; digit: number | null }
+
+/** A text set right-aligned in a counter of `width` windows. Text that is too long keeps its right end. */
+export function counterCells(text: string, width: number): CounterCell[] {
+  const chars = [...text].slice(-width)
+  const out: CounterCell[] = []
+  for (let i = 0; i < width - chars.length; i++) out.push({ char: '', digit: null })
+  for (const char of chars) out.push({ char, digit: char >= '0' && char <= '9' ? Number(char) : null })
+  return out
+}
+
+/**
+ * The rule line as one stroke from left to right: level through each stretch, stepping where the
+ * next one begins. Each entry is a corner, in time and price.
+ */
+export function ruleCorners(segments: readonly CurveSegment[]): { time: number; level: number }[] {
+  const out: { time: number; level: number }[] = []
+  for (const s of segments) {
+    out.push({ time: s.from, level: s.level }, { time: s.to, level: s.level })
+  }
+  return out
+}
+
+/** A store for where the playhead is, read by everything that follows it without a render in between. */
+export class Playhead {
+  /** Position in bars; between two bars while the wheel turns. */
+  pos = 0
+  moving = false
+  private readers = new Set<(pos: number, moving: boolean) => void>()
+
+  watch(reader: (pos: number, moving: boolean) => void): () => void {
+    this.readers.add(reader)
+    return () => { this.readers.delete(reader) }
+  }
+
+  set(pos: number, moving: boolean): void {
+    if (pos === this.pos && moving === this.moving) return
+    this.pos = pos
+    this.moving = moving
+    for (const reader of this.readers) reader(pos, moving)
+  }
+}

@@ -9,15 +9,16 @@ import { Analysis } from '@/components/Analysis'
 import { Mark } from '@/components/Mark'
 import { PlanNotes, PlanParts, PlanSentence, type Live, type Rewrite } from '@/components/PlanSentence'
 import { Publish } from '@/components/Publish'
-import { Replay, type Frozen, type ReplayView } from '@/components/Replay'
+import { Replay, type Frozen, type ReplayHandle, type ReplayView } from '@/components/Replay'
 import { Review } from '@/components/Review'
 import { Running } from '@/components/Running'
+import { LayerTabs, Popover, Sheet, type LayerTab } from '@/components/studio/Layers'
 import { DiffList, Versions } from '@/components/Versions'
 import { newId, utcStamp } from '@/lib/format'
 import { reducedMotion } from '@/lib/motion'
 import { amountLimits } from '@/lib/plan'
 import {
-  planDiff, rangeLabel, readRange, redoTarget, replayCurrent, sentenceChange, sentenceMoves, sentenceStrikes, travelAt, undoTarget,
+  planDiff, rangeLabel, readRange, redoTarget, replayCurrent, sentenceChange, sentenceMoves, sentenceStrikes, undoTarget,
   type PlanDiff, type Trail,
 } from '@/lib/replay'
 import { statusView } from '@/lib/status'
@@ -48,11 +49,28 @@ const NEVER_STARTED = new Set(['REJECTED', 'PRECHECK_FAILED', 'EXPIRED', 'CANCEL
 /** A change written into the sentence: the old words are struck for this long, then the new ones are inked for this long. */
 const STRIKE_MS = 620
 const INK_MS = 1000
-/** The moment a strategy starts: the screen settles, the sentence is brought into view if it is not, then the ink runs. */
-const START_SETTLE_MS = 520
-const START_MS = 2400
-/** Room left above the sentence's heading when the page is moved to it. */
-const HERO_AIR = 24
+/** The moment a strategy starts: the lemon drains from the sentence, the ink runs through its words and the state is stamped. */
+const START_MS = 2000
+
+/**
+ * What is put away behind a tab until it is asked for, and the two sheets that belong to the
+ * next action: the review of a draft, and the record of a version that has been started.
+ */
+type Layer = 'figures' | 'method' | 'versions' | 'publish' | 'review' | 'running'
+const TABS: readonly (LayerTab & { id: Layer })[] = [
+  { id: 'figures', label: 'Figures' },
+  { id: 'method', label: 'Method' },
+  { id: 'versions', label: 'Versions' },
+  { id: 'publish', label: 'Publish' },
+]
+const LAYER_NAMES: Record<Layer, string> = {
+  figures: 'Costs and every figure of the replay',
+  method: 'The method and its analysis',
+  versions: 'Versions',
+  publish: 'Publishing',
+  review: 'Review and confirm',
+  running: 'How it is running',
+}
 
 const isAbort = (error: unknown) => (error as { name?: string } | null)?.name === 'AbortError'
 const capital = (text: string) => text.charAt(0).toUpperCase() + text.slice(1)
@@ -128,8 +146,15 @@ function Workbench({ id }: { id: string }) {
   const [rewrite, setRewrite] = useState<Rewrite | null>(null)
   /** A finished run whose sentence the reader has opened again, to change it into a new draft. */
   const [unlocked, setUnlocked] = useState(false)
-  /** The strategy started while this page was open: first the page settles ('wait'), then the ink runs ('play'). */
-  const [moment, setMoment] = useState<'wait' | 'play' | null>(null)
+  /** The strategy started while this page was open: for a moment the page shows it being inked. */
+  const [moment, setMoment] = useState(false)
+  /** The one layer that is forward, if any. */
+  const [layer, setLayer] = useState<Layer | null>(null)
+  /** Where the full figures of the replay are drawn: the layer they lie on. */
+  const [figures, setFigures] = useState<HTMLElement | null>(null)
+  /** The reader has run the replay or moved through it, so the next thing to do is to review it. */
+  const [watched, setWatched] = useState(false)
+  const [suggesting, setSuggesting] = useState(false)
 
   const queue = useRef<Pending | null>(null)
   const saving = useRef(false)
@@ -145,10 +170,11 @@ function Workbench({ id }: { id: string }) {
   /** Versions whose stored replay was in an older format and has been asked for again, so it is asked for once. */
   const renewed = useRef(new Set<number>())
   const rewriteTimers = useRef<ReturnType<typeof setTimeout>[]>([])
-  const head = useRef<HTMLElement | null>(null)
-  const sentence = useRef<HTMLElement | null>(null)
-  const think = useRef<HTMLDivElement | null>(null)
-  const thinkHeight = useRef(0)
+  const stage = useRef<ReplayHandle>(null)
+  const wordsField = useRef<HTMLInputElement>(null)
+  /** What had the focus when a layer was asked for: it gets it back when the layer is put away. */
+  const opener = useRef<HTMLElement | null>(null)
+  const lastSheet = useRef<Layer | null>(null)
 
   const read = useCallback(() => client.getQueryData<StrategyBundle>(keys.strategy(id)), [client, id])
 
@@ -414,50 +440,31 @@ function Workbench({ id }: { id: string }) {
     const before = seenStatus.current
     seenStatus.current = statusNow
     if (!before || !DRAFT.has(before) || DRAFT.has(statusNow)) return
+    // The review has done its work. What was started comes forward in its place.
+    setLayer(confirmed && !NEVER_STARTED.has(statusNow) ? 'running' : null)
+    // What was said about the last edit belongs to the draft, not to what is running now.
+    setNote(null)
     if (!confirmed || NEVER_STARTED.has(statusNow) || reducedMotion()) return
-    setMoment('wait')
+    setMoment(true)
   }, [statusNow, confirmed])
 
   useEffect(() => {
-    if (moment !== 'wait') return
-    let frame = 0
-    const begin = () => setMoment('play')
-    const settle = setTimeout(() => {
-      const top = head.current
-      const words = sentence.current?.getBoundingClientRect()
-      // The sentence is where the ink starts. Only when it cannot be seen is the page moved, and the ink waits for it.
-      if (!top || !words || (words.top >= 0 && words.bottom <= window.innerHeight)) { begin(); return }
-      const from = window.scrollY
-      const goal = () => Math.max(0, Math.min(
-        top.getBoundingClientRect().top + window.scrollY - HERO_AIR,
-        document.documentElement.scrollHeight - window.innerHeight,
-      ))
-      const length = Math.min(720, 380 + Math.abs(goal() - from) * 0.3)
-      const start = performance.now()
-      const step = (now: number) => {
-        const k = Math.min(1, (now - start) / length)
-        // The page above may still be settling, so the goal is read again on every frame.
-        window.scrollTo({ top: travelAt(from, goal(), k), behavior: 'instant' })
-        if (k < 1) frame = requestAnimationFrame(step)
-        else begin()
-      }
-      frame = requestAnimationFrame(step)
-    }, START_SETTLE_MS)
-    // A reader who scrolls for themselves is not moved anywhere: the ink runs where the page is.
-    const events = ['wheel', 'touchstart', 'keydown', 'pointerdown'] as const
-    for (const e of events) window.addEventListener(e, begin, { passive: true })
-    return () => {
-      clearTimeout(settle)
-      cancelAnimationFrame(frame)
-      for (const e of events) window.removeEventListener(e, begin)
-    }
-  }, [moment])
-
-  useEffect(() => {
-    if (moment !== 'play') return
-    const done = setTimeout(() => setMoment(null), START_MS)
+    if (!moment) return
+    const done = setTimeout(() => setMoment(false), START_MS)
     return () => clearTimeout(done)
   }, [moment])
+
+  const putAway = useCallback(() => {
+    setLayer(null)
+    const back = opener.current
+    opener.current = null
+    if (back?.isConnected) back.focus({ preventScroll: true })
+  }, [])
+  const bring = (id: Layer, from: HTMLElement | null) => {
+    if (layer === id) { putAway(); return }
+    if (layer === null) opener.current = from
+    setLayer(id)
+  }
 
   // Whether the reader's own words could have been a testnet order, asked only where the page says something about it.
   const ideaId = bundle?.strategy.idea_id
@@ -470,11 +477,8 @@ function Workbench({ id }: { id: string }) {
     retry: false,
   })
 
-  // The analysis belongs to one version. While another is being saved its place is kept, and nothing older is shown in it.
+  // The analysis belongs to one version. While another is being saved nothing older is shown in its place.
   const between = draft !== null || phase === 'saving'
-  useLayoutEffect(() => {
-    if (!between && think.current) thinkHeight.current = think.current.offsetHeight
-  })
 
   if (query.isPending) return <main className="page"><p className="busy" role="status">Opening your strategy</p></main>
   if (!bundle) {
@@ -558,6 +562,7 @@ function Workbench({ id }: { id: string }) {
     const instruction = text.trim()
     if (!instruction || busy) return
     setWords('')
+    setSuggesting(false)
     act({ instruction, how: 'words' })
   }
 
@@ -573,27 +578,52 @@ function Workbench({ id }: { id: string }) {
     fresh: `/strategy/${strategy.strategy_id}/lab`,
   }
   const offered = editable ? suggestions(plan) : []
+  const replayFailed = failure !== null && failure.version === strategy.version
+  const savingNow = phase === 'saving' || draft !== null
+  // One next action, always in the same place. What it is follows from where the rule stands.
+  const next: { label: string; says: string; press?: (from: HTMLElement) => void; quiet?: boolean; waiting?: boolean } = !isDraft
+    ? layer === 'running'
+      ? { label: 'Put it away', says: 'The rule and its line stay as they were confirmed.', quiet: true, press: putAway }
+      : { label: finished ? 'See how it ran' : 'See it run', says: status.detail, press: (from) => bring('running', from) }
+    : replayFailed
+      ? { label: 'Try the replay again', says: 'The replay of this version could not be calculated.', press: () => setFailure(null) }
+      : busy || !official
+        ? {
+          label: savingNow ? `Saving version ${strategy.version + 1}` : `Replaying version ${strategy.version}`,
+          says: 'Each change is saved as a new version and replayed before anything else can happen.',
+          waiting: true,
+        }
+        : !watched
+          ? {
+            label: 'Replay it',
+            says: `Version ${strategy.version} has been replayed on the last ${rangeLabel(shown?.days ?? days)}. Watch it happen before you start anything.`,
+            press: () => { setWatched(true); stage.current?.play() },
+          }
+          : layer === 'review'
+            ? { label: 'Not yet: back to the rule', says: 'Nothing runs until you start it on the sheet above.', quiet: true, press: putAway }
+            : { label: 'Review and confirm', says: `Nothing runs until you confirm version ${strategy.version}.`, press: (from) => bring('review', from) }
+  const sheet = layer === 'running' ? null : layer
+  // What lies on the sheet: the layer that is forward, or the last one while the sheet is on its way back.
+  if (sheet) lastSheet.current = sheet
+  const lying = sheet ?? lastSheet.current
 
   return (
-    <main className="page studio-page" data-moment={moment === 'play' ? 'started' : undefined}>
-      {!isDraft && <div className="studio-running"><Running bundle={bundle} /></div>}
-
-      <div className="studio">
-        <header className="studio-head" ref={head} data-inking={moment ?? undefined}>
-          <h1 className="studio-idea">You wrote: <q>{strategy.original_idea}</q></h1>
+    <main className="page studio-page" data-moment={moment ? 'started' : undefined}>
+      <div className="studio" data-layer={layer ?? undefined} data-state={isDraft ? 'draft' : finished ? 'finished' : 'started'} data-editable={editable || undefined}>
+        <header className="studio-head" data-inking={moment ? 'play' : undefined}>
+          <h1 className="studio-idea" title={strategy.original_idea}>You wrote: <q>{strategy.original_idea}</q></h1>
           <p className="statusline">
             <span className="studio-status"><Mark kind={status.kind}>{status.label}</Mark></span>
             <span className="num" data-testid="version">Version {strategy.version}</span>
             {strategy.created_at ? <span className="quiet num">saved {utcStamp(strategy.created_at)}</span> : null}
-            {isDraft && <span className="quiet">{status.detail}</span>}
           </p>
         </header>
 
-        <section className="studio-editor" aria-label="Your rule" ref={sentence}>
+        <section className="studio-editor" aria-label="Your rule">
           <PlanSentence
             plan={plan}
             locked={!editable}
-            inking={moment}
+            inking={moment ? 'play' : null}
             rewrite={rewrite}
             onSettle={endRewrite}
             live={live}
@@ -603,88 +633,95 @@ function Workbench({ id }: { id: string }) {
           />
         </section>
 
-        <div className="studio-desk">
-          <div className="studio-tools">
-            {editable ? (
-              <>
-                <form className="studio-words" onSubmit={(e: FormEvent) => { e.preventDefault(); submitWords(words) }}>
-                  <p className="studio-tool-name" id="studio-words-name">Change it in words</p>
-                  <div className="studio-tool-body">
-                    {offered.length > 0 && (
-                      <div className="chips" role="group" aria-label="Things you can ask for">
-                        {offered.map((s) => (
-                          <button key={s} type="button" className="chip" disabled={busy} onClick={() => submitWords(s)}>{s}</button>
-                        ))}
-                      </div>
-                    )}
-                    <div className="studio-words-row">
-                      <input
-                        id="studio-words-input"
-                        aria-labelledby="studio-words-name"
-                        value={words}
-                        maxLength={280}
-                        autoComplete="off"
-                        placeholder="or say it your own way"
-                        onChange={(e) => setWords(e.target.value)}
-                      />
-                      <button type="submit" className="btn line small" disabled={busy || !words.trim()}>Change it</button>
-                    </div>
+        <div className="studio-ways">
+          {editable ? (
+            <>
+              <form
+                className="studio-words"
+                data-suggesting={suggesting || undefined}
+                onSubmit={(e: FormEvent) => { e.preventDefault(); submitWords(words) }}
+                onFocus={() => setSuggesting(true)}
+                onBlur={(e) => { if (!e.currentTarget.contains(e.relatedTarget)) setSuggesting(false) }}
+                onKeyDown={(e) => { if (e.key === 'Escape' && suggesting) { e.stopPropagation(); setSuggesting(false) } }}
+              >
+                <label id="studio-words-name" htmlFor="studio-words-input">Change it in words</label>
+                <input
+                  id="studio-words-input"
+                  ref={wordsField}
+                  aria-labelledby="studio-words-name"
+                  value={words}
+                  maxLength={280}
+                  autoComplete="off"
+                  placeholder="say it your own way"
+                  onChange={(e) => { setWords(e.target.value); setSuggesting(true) }}
+                  onClick={() => setSuggesting(true)}
+                />
+                <button type="submit" className="btn line small" disabled={busy || !words.trim()}>Change it</button>
+                {offered.length > 0 && (
+                  <div className="studio-suggest" role="group" aria-label="Things you can ask for" hidden={!suggesting}>
+                    <span className="tiny quiet">or ask for one of these</span>
+                    {offered.map((s) => (
+                      <button key={s} type="button" className="chip" disabled={busy} onMouseDown={(e) => e.preventDefault()} onClick={() => { submitWords(s); wordsField.current?.blur() }}>{s}</button>
+                    ))}
                   </div>
-                </form>
-                <div className="studio-tool">
-                  <p className="studio-tool-name">Add or remove a part</p>
-                  <div className="studio-tool-body"><PlanParts plan={plan} onEdit={editParts} /></div>
-                </div>
-              </>
-            ) : (
-              <div className="studio-lock">
-                <p className="small quiet">
-                  {finished
-                    ? 'This run is finished, so its sentence is fixed and stays in the record. You can change the rule as a new draft.'
-                    : 'This version has been started, so its sentence is fixed. To change the rule, pause and cancel it first.'}
-                </p>
-                {finished && (
-                  <button type="button" className="btn line small" onClick={() => setUnlocked(true)}>Change this rule as a new draft</button>
                 )}
-              </div>
-            )}
+              </form>
+              <PlanParts plan={plan} onEdit={editParts} />
+            </>
+          ) : (
+            <div className="studio-lock">
+              <p className="small quiet">
+                {finished
+                  ? 'This run is finished, so its sentence is fixed and stays in the record. You can change the rule as a new draft.'
+                  : 'This version has been started, so its sentence is fixed. To change the rule, pause and cancel it first.'}
+              </p>
+              {finished && (
+                <button type="button" className="btn line small" onClick={() => setUnlocked(true)}>Change this rule as a new draft</button>
+              )}
+            </div>
+          )}
+        </div>
+
+        <div className="studio-said">
+          <div className="studio-feedback" aria-live="polite">
+            {note && <p className={`small studio-note${note.tone === 'error' ? ' error' : ''}`} role={note.tone === 'error' ? 'alert' : 'status'} data-testid="note">{note.text}</p>}
             {editable && !isDraft && (
               <p className="small quiet" data-testid="unlocked">
                 Change anything in the sentence. Your first change is saved as version {strategy.version + 1}, a new draft, and the finished run stays in the record.
               </p>
             )}
+            {latest && (
+              <div className="studio-change" data-testid="change" hidden={note !== null}>
+                <p className="small">
+                  <b>Version {latest.version}</b>{' '}
+                  {latest.how === 'words' ? <>from your words “{latest.text}”{reader && <>, as read by {reader}</>}</>
+                    : latest.how === 'undo' ? <>undid back to version {latest.target}</>
+                      : latest.how === 'redo' ? <>went forward again to version {latest.target}</>
+                        : latest.how === 'restore' ? <>brought back version {latest.target} as a new draft</>
+                          : <>changed version {latest.from}</>}
+                  {Object.keys(latest.diff).length > 0 ? ':' : '.'}
+                </p>
+                <DiffList diff={latest.diff} basis={strategy.plan.basis} empty="Nothing in the rule changed." />
+              </div>
+            )}
+            {!note && !latest && editable && isDraft && (
+              <p className="small quiet">Drag a highlighted number sideways, or click it to type. The pencil line on the chart is the same number: drag it up or down.</p>
+            )}
           </div>
-
-          <div className="studio-record">
-            <div className="studio-feedback" aria-live="polite">
-              {note && <p className={`notice${note.tone === 'error' ? ' error' : ''}`} role={note.tone === 'error' ? 'alert' : 'status'} data-testid="note">{note.text}</p>}
-              {latest && (
-                <div className="studio-change" data-testid="change">
-                  <p className="small">
-                    <b>Version {latest.version}</b>{' '}
-                    {latest.how === 'words' ? <>from your words “{latest.text}”{reader && <>, as read by {reader}</>}</>
-                      : latest.how === 'undo' ? <>undid back to version {latest.target}</>
-                        : latest.how === 'redo' ? <>went forward again to version {latest.target}</>
-                          : latest.how === 'restore' ? <>brought back version {latest.target} as a new draft</>
-                            : <>changed version {latest.from}</>}
-                    {Object.keys(latest.diff).length > 0 ? ':' : '.'}
-                  </p>
-                  <DiffList diff={latest.diff} basis={strategy.plan.basis} empty="Nothing in the rule changed." />
-                </div>
-              )}
-            </div>
+          <Popover label="About this rule">
             <PlanNotes plan={plan} editable={editable} idea={strategy.original_idea} testnetIdea={idea.data?.understood.testnet_eligible ?? null} />
-          </div>
+          </Popover>
         </div>
 
         <Replay
+          ref={stage}
           plan={pictured}
           viewPlan={viewPlan}
           view={shown}
           version={strategy.version}
           stale={shown !== null && !fresh}
           phase={phase === 'idle' && draft ? 'saving' : phase}
-          error={failure && failure.version === strategy.version ? failure.message : null}
+          error={replayFailed ? failure.message : null}
           onRetry={() => setFailure(null)}
           days={days}
           onDays={chooseRange}
@@ -693,47 +730,82 @@ function Workbench({ id }: { id: string }) {
           onLive={(v) => onLive(v, 'chart')}
           onDrop={(value) => edit({ entry: { op: 'drop', value } })}
           locked={!editable}
-          ruleInk={editable ? false : moment === 'wait' ? false : moment === 'play' ? 'draw' : true}
+          inked={!editable}
           frozen={frozen}
           missing={isDraft ? undefined : 'No replay was saved with this version, so there is no picture of it to show here.'}
+          figures={figures}
+          onHand={() => setWatched(true)}
         />
 
-        <div className="studio-think" ref={think} style={between && thinkHeight.current ? { minHeight: thinkHeight.current } : undefined}>
-          {between
-            ? <p className="small quiet">The analysis belongs to one version. It comes back when the new version is saved.</p>
-            : <Analysis analysis={strategy.analysis ?? official?.analysis} />}
-          <p className="studio-challenge">
-            <Link className="btn line" to={`/strategy/${strategy.strategy_id}/lab`}>Challenge this strategy</Link>
-            <span className="small quiet">See what else you could have done, what would have to happen for it to hurt, and how three investors would question it.</span>
-          </p>
+        <div className="studio-edge">
+          <div className="studio-edge-clip">
+            <Sheet id="studio-sheet" open={sheet} name={sheet ? LAYER_NAMES[sheet] : 'Put away'} onClose={putAway}>
+              <section className="studio-layer" hidden={lying !== 'figures'} ref={setFigures} />
+              <section className="studio-layer" hidden={lying !== 'method'}>
+                {between
+                  ? <p className="small quiet">The analysis belongs to one version. It comes back when the new version is saved.</p>
+                  : <Analysis analysis={strategy.analysis ?? official?.analysis} />}
+                <p className="studio-challenge">
+                  <Link className="btn line" to={`/strategy/${strategy.strategy_id}/lab`}>Challenge this strategy</Link>
+                  <span className="small quiet">See what else you could have done, what would have to happen for it to hurt, and how three investors would question it.</span>
+                </p>
+              </section>
+              <section className="studio-layer" hidden={lying !== 'versions'}>
+                <Versions
+                  versions={versions}
+                  current={strategy}
+                  busy={busy}
+                  blocked={isDraft || finished ? null : 'This version is running. Pause and cancel it, or close its position, before bringing back another version.'}
+                  undoTo={undoTo}
+                  redoTo={redoTo}
+                  onUndo={() => undoTo !== null && stepTo(undoTo, 'undo')}
+                  onRedo={() => redoTo !== null && stepTo(redoTo, 'redo')}
+                  onRestore={(v) => bringBack(v, 'restore')}
+                />
+              </section>
+              <section className="studio-layer" hidden={lying !== 'publish'}>
+                <Publish strategy={strategy} versions={versions} backtest={official} />
+              </section>
+              {isDraft && (
+                <section className="studio-layer" data-slot="review" hidden={lying !== 'review'}>
+                  {/* The review is only in the page while it lies on the sheet, so its controls always have a size. */}
+                  {lying === 'review' && (
+                    <Review
+                      strategy={strategy}
+                      backtest={official}
+                      busy={busy}
+                      onRecheck={() => void refetch()}
+                      onChangeMode={changeMode}
+                    />
+                  )}
+                </section>
+              )}
+            </Sheet>
+          </div>
+          <LayerTabs tabs={TABS} open={sheet} sheet="studio-sheet" onToggle={(id, from) => bring(id as Layer, from)} />
         </div>
 
-        {isDraft && (
-          <div className="studio-review">
-            <Review
-              strategy={strategy}
-              backtest={official}
-              busy={busy}
-              onRecheck={() => void refetch()}
-              onChangeMode={changeMode}
-            />
+        {!isDraft && (
+          <div className="studio-running-cell">
+            <div className="studio-running" data-slot="running" data-open={layer === 'running' || undefined}>
+              <Running bundle={bundle} />
+            </div>
           </div>
         )}
 
-        <Versions
-          versions={versions}
-          current={strategy}
-          busy={busy}
-          blocked={isDraft || finished ? null : 'This version is running. Pause and cancel it, or close its position, before bringing back another version.'}
-          undoTo={undoTo}
-          redoTo={redoTo}
-          onUndo={() => undoTo !== null && stepTo(undoTo, 'undo')}
-          onRedo={() => redoTo !== null && stepTo(redoTo, 'redo')}
-          onRestore={(v) => bringBack(v, 'restore')}
-        />
-
-        <div className="studio-publish">
-          <Publish strategy={strategy} versions={versions} backtest={official} />
+        <div className="studio-action">
+          <button
+            type="button"
+            className={`btn ${next.quiet ? 'line' : 'ink'} studio-next`}
+            data-testid="next-action"
+            data-waiting={next.waiting || undefined}
+            aria-disabled={next.waiting || undefined}
+            aria-expanded={next.press && (layer === 'review' || layer === 'running') ? true : undefined}
+            onClick={(e) => { if (!next.waiting) next.press?.(e.currentTarget) }}
+          >
+            {next.label}
+          </button>
+          <p className="tiny quiet" aria-live="polite">{next.says}</p>
         </div>
       </div>
     </main>

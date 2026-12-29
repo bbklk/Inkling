@@ -21,6 +21,19 @@ async function createStrategy(page: Page, text = 'If ETH drops 3% today, buy $10
 const SLOW = { timeout: 45_000 }
 const dropToken = (page: Page) => page.getByRole('slider', { name: 'Drop that triggers the rule, in percent' })
 
+/** What is put away lies on a layer behind a tab on the stage's edge. Safe to call when the layer is already forward. */
+async function bring(page: Page, name: 'Figures' | 'Method' | 'Versions' | 'Publish') {
+  const tab = page.getByRole('button', { name, exact: true })
+  if ((await tab.getAttribute('aria-expanded')) !== 'true') await tab.click()
+  await expect(tab).toHaveAttribute('aria-expanded', 'true')
+}
+
+/** The changes the server is known to understand are offered once the reader comes to the words field. */
+async function suggest(page: Page, name: string) {
+  await page.getByLabel('Change it in words').focus()
+  await page.getByRole('button', { name, exact: true }).click()
+}
+
 /** The day count carries its number as data only once the server's replay for the current version is on screen. */
 async function triggerDays(page: Page): Promise<number> {
   const days = page.getByTestId('trigger-days')
@@ -28,7 +41,7 @@ async function triggerDays(page: Page): Promise<number> {
   return Number(await days.getAttribute('data-days'))
 }
 
-test.describe('strategy workbench', () => {
+test.describe('strategy studio', () => {
   test.setTimeout(150_000)
 
   test('an edit in the sentence becomes a new version with its own replay, and survives a reload', async ({ page }) => {
@@ -40,8 +53,18 @@ test.describe('strategy workbench', () => {
     const at3 = await triggerDays(page)
     await expect(page.getByText('Replay, not a trade.').first()).toBeVisible()
     await expect(page.getByTestId('version')).toHaveText('Version 1')
+    // The run's figures are on the first screen, each with what it is a figure of.
+    const strip = page.getByTestId('strip')
+    await expect(strip).toContainText(/Return on the \$100 it uses/)
+    await expect(strip).toContainText(/Effect on the whole \$[\d,]+ test account/)
+    await expect(strip).toContainText('Deepest loss of the account')
+    await expect(strip).toContainText(/Fills\s*\d/)
+    // The full argument is put away until it is asked for, and goes back with Escape.
+    await bring(page, 'Figures')
     await expect(page.getByRole('heading', { name: 'Day by day' })).toBeVisible()
     await expect(page.getByRole('heading', { name: 'The one run you would start' })).toBeVisible()
+    await page.keyboard.press('Escape')
+    await expect(page.getByRole('heading', { name: 'Day by day' })).toBeHidden()
 
     // Four keyboard steps of half a point: 3% to 5%. The picture answers before the server does.
     const drop = dropToken(page)
@@ -83,36 +106,56 @@ test.describe('strategy workbench', () => {
     await page.goto(`/strategy/${id}`)
     await triggerDays(page)
 
+    // At rest the playhead is at the end: the result of the whole window rides on the line, money first.
     const readout = page.getByTestId('readout')
-    await expect(readout).toContainText('whole window')
+    await expect(readout).toHaveAttribute('data-at', 'end')
+    await expect(readout).toContainText(/^[+\u2212-]?\$[\d,.]+\s+over the last 30 days, replayed/)
 
-    // Scrub with the slider: the moment, the price and the account value appear in words.
+    // The wheel is a slider: a bar at a time with the arrow keys. The result so far is said with its moment.
     const slider = page.getByRole('slider', { name: 'Moment in the replay' })
     await slider.focus()
     for (let i = 0; i < 5; i++) await page.keyboard.press('ArrowLeft')
-    await expect(readout).toContainText(/By \d{4}-\d{2}-\d{2} \d{2}:\d{2} UTC ETH was \$/)
-    await expect(readout).toContainText('test account was worth $')
-    await expect(readout).toContainText(/met on \d+ of \d+ days/)
-    await expect(readout).toContainText('Replay, not a trade.')
+    await expect(readout).toHaveAttribute('data-at', 'pen')
+    await expect(readout).toContainText(/so far in this replay, by \d{4}-\d{2}-\d{2} \d{2}:\d{2} UTC/)
+    await expect(slider).toHaveAttribute('aria-valuetext', /\d{4}-\d{2}-\d{2} \d{2}:\d{2} UTC, ETH at \$/)
+    await expect(page.locator('.studio-caption')).toContainText('Replay, not a trade.')
 
-    // Play and pause.
-    await page.getByRole('button', { name: 'Play backwards' }).click()
-    await expect(page.getByRole('button', { name: 'Pause' })).toBeVisible()
-    await page.getByRole('button', { name: 'Pause' }).click()
-    await expect(page.getByRole('button', { name: 'Play', exact: true })).toBeVisible()
-    await page.getByRole('button', { name: '5 times speed' }).click()
-    await expect(page.getByRole('button', { name: '5 times speed' })).toHaveAttribute('aria-pressed', 'true')
+    // Transport keys stay down while they are engaged, and come up when pressed again.
+    const reverse = page.getByRole('button', { name: 'Reverse' })
+    await reverse.click()
+    await expect(reverse).toHaveAttribute('aria-pressed', 'true')
+    await reverse.click()
+    await expect(reverse).toHaveAttribute('aria-pressed', 'false')
+    await page.getByRole('button', { name: 'Half speed' }).click()
+    await expect(page.getByRole('button', { name: 'Half speed' })).toHaveAttribute('aria-pressed', 'true')
+    // From the first bar, so the end of the window is far away while it plays.
+    await slider.press('Home')
+    const play = page.getByRole('button', { name: 'Play', exact: true })
+    await play.click()
+    await expect(play).toHaveAttribute('aria-pressed', 'true')
+    await slider.focus()
+    await page.keyboard.press(' ')
+    await expect(play).toHaveAttribute('aria-pressed', 'false')
 
-    // A replayed trade can be chosen, and its reason is given in words.
+    // A replayed trade can be gone to, and its reason is given in words.
     const trades = page.locator('.studio-trade')
     if (await trades.count()) {
-      await page.getByRole('button', { name: 'Next trade' }).click()
-      await expect(page.getByTestId('picked-trade')).toContainText('Reason recorded by the replay')
-      await expect(readout).toContainText('Trade 1 of')
+      await slider.press('End')
+      await page.getByRole('button', { name: 'Previous trade' }).click()
+      await expect(page.getByTestId('picked-trade')).toContainText('Reason recorded by the replay', SLOW)
+      await expect(page.getByTestId('picked-trade')).toContainText(/Replayed trade \d+ of \d+/)
       await expect(page.locator('.studio-dot').first()).toHaveAttribute('aria-label', /(Bought|Sold) .* at \$.* UTC\./)
+      // So can the deepest loss of the run, which the server names.
+      const deepest = page.getByRole('button', { name: 'Deepest loss' })
+      if (await deepest.isEnabled()) {
+        await deepest.click()
+        await expect(page.getByTestId('landmark').or(page.getByTestId('picked-trade'))).toBeVisible(SLOW)
+      }
     }
+    await bring(page, 'Figures')
     await page.getByRole('button', { name: 'Show the whole window' }).click()
-    await expect(readout).toContainText('whole window')
+    await expect(readout).toHaveAttribute('data-at', 'end', SLOW)
+    await page.keyboard.press('Escape')
     if (await trades.count()) {
       // Each dot on the chart is a real control: focusing it gives the same reason in words.
       await expect(page.getByTestId('picked-trade')).toHaveCount(0)
@@ -141,7 +184,7 @@ test.describe('strategy workbench', () => {
     const change = page.getByTestId('change')
     const sentence = page.getByTestId('plan-sentence')
 
-    await page.getByRole('button', { name: 'Make it safer' }).click()
+    await suggest(page, 'Make it safer')
     await expect(version).toHaveText('Version 2', SLOW)
     await expect(change).toContainText('from your words “Make it safer”')
     await expect(change.locator('.diff')).toHaveCount(2)
@@ -163,10 +206,12 @@ test.describe('strategy workbench', () => {
     // Words that ask for what the rule already says save nothing either.
     await words.fill('Add a stop loss')
     await page.getByRole('button', { name: 'Change it', exact: true }).click()
-    await expect(page.getByTestId('note')).toContainText(/(no new version|nothing) was saved/, SLOW)
+    await expect(page.getByTestId('note')).toContainText(/(no new version|nothing) was saved/i, SLOW)
     await expect(version).toHaveText('Version 2')
     await words.fill('')
 
+    // The record of versions is put away behind its tab.
+    await bring(page, 'Versions')
     await page.getByRole('button', { name: /^Undo, back to version 1/ }).click()
     await expect(version).toHaveText('Version 3', SLOW)
     await expect(sentence).toContainText('$100')
@@ -260,15 +305,19 @@ test.describe('strategy workbench', () => {
     await expect(where.locator('option[value="Testnet"]')).toHaveCount(0)
     const way = page.getByTestId('testnet-way')
     await expect(way).toContainText('can never become a testnet order')
+    await page.getByRole('button', { name: 'About this rule' }).click()
     await expect(way.getByRole('link', { name: 'Start a new testnet idea from your words' })).toHaveAttribute('href', `/home?idea=${encodeURIComponent(text)}`)
+    await page.keyboard.press('Escape')
 
     // Nothing offers a way back: undo stops here, and the testnet version is a record that cannot be restored.
+    await bring(page, 'Versions')
     await expect(page.getByRole('button', { name: 'Undo', exact: true })).toBeDisabled()
     const first = page.locator('.studio-version-list > li[data-version="1"]')
     await expect(first.getByTestId('one-way')).toBeVisible()
     await expect(first.getByRole('button', { name: 'Restore as a new draft' })).toHaveCount(0)
 
     // It can still move on to watch only, and away from the testnet the amount may pass the testnet's limit.
+    await page.keyboard.press('Escape')
     const amount = page.getByRole('slider', { name: 'Amount, in dollars of test money' })
     await amount.focus()
     await page.keyboard.press('ArrowRight')
@@ -288,15 +337,27 @@ test.describe('strategy workbench', () => {
     await page.getByLabel('Where it runs').selectOption('Simulation')
     await expect(page.getByTestId('version')).toHaveText('Version 2', SLOW)
     await triggerDays(page)
-    await expect(page.locator('.studio-chart .rule-line.inked')).toHaveCount(0)
+    const ruleLine = page.getByTestId('rule-line')
+    await expect(ruleLine).toHaveAttribute('data-matter', 'pencil')
 
-    await page.getByRole('button', { name: 'Confirm and start' }).click()
+    // The one next action follows the state: replay it, then review and confirm.
+    const next = page.getByTestId('next-action')
+    await expect(next).toHaveText('Replay it', SLOW)
+    await next.click()
+    await expect(next).toHaveText('Review and confirm')
+    await next.click()
+    await expect(page.getByRole('heading', { name: 'Review your strategy' })).toBeVisible()
+    const start = page.getByTestId('start')
+    await expect(start).not.toHaveAttribute('aria-disabled', 'true', SLOW)
+    await start.click()
     const main = page.locator('main')
     await expect(main).toHaveAttribute('data-moment', 'started', SLOW)
     await expect(main).not.toHaveAttribute('data-moment', 'started', SLOW)
-    // The end state: a sentence with nothing left to change, and a rule line that is ink only.
-    await expect(page.locator('.studio-chart .rule-line.inked')).toHaveCount(1)
-    await expect(page.locator('.studio-chart .rule-line:not(.inked)')).toHaveCount(0)
+    // The end state: a sentence with nothing left to change, a rule line that is ink only, and the way to see it run.
+    await expect(ruleLine).toHaveCount(1)
+    await expect(ruleLine).toHaveAttribute('data-matter', 'ink')
+    await expect(page.locator('[data-slot="running"]')).toBeVisible()
+    await expect(next).toHaveText(/See it run|Put it away/)
     await expect(page.getByTestId('plan-sentence').locator('.tok')).toHaveCount(0)
     await expect(page.locator('.studio-caption')).toContainText('was confirmed on')
   })
@@ -315,14 +376,16 @@ test.describe('strategy workbench', () => {
     await page.goto(`/strategy/${id}`)
     await triggerDays(page)
     await expect(page.getByRole('button', { name: 'Play', exact: true })).toHaveCount(0)
-    await page.getByRole('button', { name: 'Step forward' }).click()
-    await expect(page.getByTestId('readout')).toContainText(/By \d{4}-\d{2}-\d{2} \d{2}:\d{2} UTC/)
+    // The playhead rests at the end, so the step that can be taken is a day back.
+    await expect(page.getByRole('button', { name: 'Step forward' })).toBeDisabled()
+    await page.getByRole('button', { name: 'Step back' }).click()
+    await expect(page.getByTestId('readout')).toContainText(/so far in this replay, by \d{4}-\d{2}-\d{2} \d{2}:\d{2} UTC/)
     // A jump lands at once.
-    await page.getByRole('button', { name: 'Show the whole window' }).click()
-    await expect(page.getByTestId('readout')).toContainText('whole window')
+    await page.getByRole('button', { name: 'Step forward' }).click()
+    await expect(page.getByTestId('readout')).toHaveAttribute('data-at', 'end')
 
     // A change in words is never struck or inked: the sentence reads the new rule and nothing is marked.
-    await page.getByRole('button', { name: 'Make it safer' }).click()
+    await suggest(page, 'Make it safer')
     await expect(page.getByTestId('version')).toHaveText('Version 2', SLOW)
     await expect(page.getByTestId('plan-sentence')).toContainText('$50')
     await expect(page.locator('.studio-sentence [data-rw]')).toHaveCount(0)

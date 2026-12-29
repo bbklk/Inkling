@@ -335,7 +335,7 @@ export function PlanSentence({ plan: current, locked, inking, rewrite, onSettle,
   )
 }
 
-/** Adding or removing a part of the rule sits in its own row so every target is a full-sized button. */
+/** Adding or removing a part of the rule: a few buttons beside the line for words, so each is one press. */
 export function PlanParts({ plan, onEdit }: { plan: Plan; onEdit: (patch: Partial<Plan>) => void }) {
   const watch = plan.mode === 'Watch'
   const entry = (next: Condition | null) => onEdit({ entry: tidy(next ?? { op: 'now' }) })
@@ -364,11 +364,21 @@ export function PlanParts({ plan, onEdit }: { plan: Plan; onEdit: (patch: Partia
           </select>
         </label>
       )}
-      {members.map((child, k) => (
-        <button key={k} type="button" className="chip on" onClick={() => entry(replaceAt(plan.entry, [k], null))}>
-          Remove “{conditionText(child, plan.basis).replace(/^(if|once|when) /, '')}”
-        </button>
-      ))}
+      {members.length > 0 && (
+        <label className="chip on studio-add">
+          <span>Remove a condition</span>
+          <select
+            aria-label="Remove a condition"
+            value=""
+            onChange={(e) => { if (e.target.value !== '') entry(replaceAt(plan.entry, [Number(e.target.value)], null)) }}
+          >
+            <option value="" disabled>Choose a condition to remove</option>
+            {members.map((child, k) => (
+              <option key={k} value={k}>{conditionText(child, plan.basis).replace(/^(if|once|when) /, '')}</option>
+            ))}
+          </select>
+        </label>
+      )}
     </div>
   )
 }
