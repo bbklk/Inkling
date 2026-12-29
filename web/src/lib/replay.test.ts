@@ -1,9 +1,9 @@
 import { describe, expect, it } from 'vitest'
 import type { Condition, Plan, Strategy } from '@/api/types'
 import {
-  addCondition, assumptionsAbout, countGaps, coveredDays, dayEndIndex, dayStartIndex, estimateHitDays, exactHitDates, indexAt, meetsDrop,
-  modeAdjustments, modePatch, planDiff, readRange, reasonText, redoTarget, replaceAt, restorePatch, ruleLine, summarise, testnetBar, tidy, tradeTitle,
-  undoTarget, type Trade,
+  addCondition, assumptionsAbout, countGaps, coveredDays, dayEndIndex, dayStartIndex, entryChange, estimateHitDays, exactHitDates, happenedBy, indexAt,
+  meetsDrop, metTimes, planDiff, readRange, reasonText, redoTarget, replaceAt, replayCurrent, restorable, ruleLine, runCounts, sentenceChange,
+  sentenceMoves, sentenceStrikes, summarise, testnetBar, tidy, tradeRole, tradeTitle, travelAt, undoTarget, type Trade,
 } from './replay'
 
 const plan = (over: Partial<Plan> = {}): Plan => ({
@@ -53,40 +53,88 @@ describe('versions', () => {
     expect(redoTarget(versions, { at: 4, top: 4 }, versions[3]!.plan)).toBeNull()
   })
 
-  it('restates the order when moving to the testnet, and keeps it inside the limits', () => {
-    const entry = { op: 'drop', value: 3 } as Condition
-    const far = plan({ mode: 'Simulation', amount: '500', exit_minutes: 60 })
-    expect(modePatch(far, 'Testnet')).toEqual({ mode: 'Testnet', symbol: 'ETH', side: 'buy', amount: '100', entry, exit_minutes: 5 })
-    expect(modePatch(plan({ mode: 'Watch', amount: '50' }), 'Testnet')).toEqual({ mode: 'Testnet', symbol: 'ETH', side: 'buy', amount: '50', entry })
-    expect(modePatch(plan({ mode: 'Simulation', amount: '10' }), 'Testnet').amount).toBe('15')
-    // Leaving the testnet needs nothing but the venue.
-    expect(modePatch(plan(), 'Watch')).toEqual({ mode: 'Watch' })
-    expect(modePatch(plan(), 'Simulation')).toEqual({ mode: 'Simulation' })
+  it('never offers a way back onto the testnet once a rule has left it', () => {
+    const testnet = plan()
+    const simulation = plan({ mode: 'Simulation' })
+    expect(restorable(testnet, simulation)).toBe(false)
+    expect(restorable(testnet, plan({ mode: 'Watch' }))).toBe(false)
+    expect(restorable(testnet, plan({ amount: '50' }))).toBe(true)
+    expect(restorable(simulation, testnet)).toBe(true)
+    expect(restorable(plan({ mode: 'Watch' }), simulation)).toBe(true)
   })
 
-  it('says what a move to the testnet changed besides the venue', () => {
-    const far = plan({ mode: 'Simulation', amount: '500', exit_minutes: 60 })
-    expect(modeAdjustments(far, modePatch(far, 'Testnet'))).toBe(
-      'To fit the testnet, the amount was changed from $500 to $100, the most one testnet order allows, and the holding time was changed from 1 hour to 5 minutes, the longest the testnet allows. You can change either back by leaving the testnet.',
-    )
-    const small = plan({ mode: 'Simulation', amount: '10' })
-    expect(modeAdjustments(small, modePatch(small, 'Testnet'))).toContain('from $10 to $15, the least one testnet order allows')
-    const fits = plan({ mode: 'Simulation', amount: '50' })
-    expect(modeAdjustments(fits, modePatch(fits, 'Testnet'))).toBeNull()
-    expect(modeAdjustments(plan(), modePatch(plan(), 'Watch'))).toBeNull()
-  })
-
-  it('restates the order when an older testnet version is brought back from another venue', () => {
-    const older = plan({ amount: '60' })
-    expect(restorePatch(older, plan({ mode: 'Simulation', amount: '500' }))).toEqual({ symbol: 'ETH', side: 'buy', amount: '60', entry: older.entry })
-    expect(restorePatch(older, plan())).toBeUndefined()
-    expect(restorePatch(plan({ mode: 'Simulation' }), plan())).toBeUndefined()
+  it('stops undo and redo at the version where the rule left the testnet', () => {
+    const at = (version: number, over: Partial<Plan>) => ({ version, plan: plan(over) }) as Strategy
+    const versions = [at(1, {}), at(2, { amount: '50' }), at(3, { amount: '50', mode: 'Simulation' }), at(4, { amount: '80', mode: 'Simulation' })]
+    expect(undoTarget(versions, { at: 4, top: 4 }, versions[3]!.plan)).toBe(3)
+    // Version 2 and version 1 are testnet rules: from a simulation there is nothing further back to go to.
+    expect(undoTarget(versions, { at: 3, top: 4 }, versions[2]!.plan)).toBeNull()
+    expect(redoTarget(versions, { at: 3, top: 4 }, versions[2]!.plan)).toBe(4)
+    // While the rule is still on the testnet, undo works as usual.
+    expect(undoTarget(versions.slice(0, 2), { at: 2, top: 2 }, versions[1]!.plan)).toBe(1)
   })
 
   it('says why a plan cannot go to the testnet', () => {
     expect(testnetBar(plan())).toBeNull()
     expect(testnetBar(plan({ symbol: 'BTC', mode: 'Simulation' }))).toContain('only trades ETH')
     expect(testnetBar(plan({ installments: 4, mode: 'Simulation' }))).toContain('single order')
+  })
+})
+
+describe('what a new version changed in the sentence', () => {
+  const rsi: Condition = { op: 'rsi_below', value: 30, period: 14 }
+
+  it('names the numbers that moved inside the same conditions', () => {
+    expect(entryChange(drop, drop)).toEqual({ kind: 'same' })
+    expect(entryChange(drop, { op: 'drop', value: 5 })).toEqual({ kind: 'values', moved: [':value'] })
+    expect(entryChange({ op: 'all', children: [drop, rsi] }, { op: 'all', children: [drop, { ...rsi, value: 25, period: 10 }] }))
+      .toEqual({ kind: 'values', moved: ['1:value', '1:period'] })
+  })
+
+  it('finds a condition that was joined on or taken off, and where', () => {
+    expect(entryChange(drop, { op: 'all', children: [drop, friday] })).toEqual({ kind: 'members', added: [1], removed: [] })
+    expect(entryChange({ op: 'all', children: [drop, friday] }, drop)).toEqual({ kind: 'members', added: [], removed: [1] })
+    expect(entryChange({ op: 'all', children: [drop, friday] }, { op: 'all', children: [rsi, drop, friday] })).toEqual({ kind: 'members', added: [0], removed: [] })
+    expect(entryChange({ op: 'all', children: [rsi, drop, friday] }, { op: 'all', children: [rsi, friday] })).toEqual({ kind: 'members', added: [], removed: [1] })
+  })
+
+  it('reads anything else as a condition written again', () => {
+    expect(entryChange({ op: 'now' }, drop)).toEqual({ kind: 'replaced' })
+    expect(entryChange(drop, rsi)).toEqual({ kind: 'replaced' })
+    expect(entryChange({ op: 'all', children: [drop, friday] }, { op: 'any', children: [drop, friday, rsi] })).toEqual({ kind: 'replaced' })
+  })
+
+  it('marks every place one change in words can touch at once', () => {
+    // "Make it safer" halves the amount and adds a stop loss in one version.
+    const safer = sentenceChange(plan(), plan({ amount: '50.00', stop_pct: 3 }))
+    expect(safer).toMatchObject({ amount: true, stop: 'added', take: 'same', side: false, where: false, hold: false, opening: false, exit: 'same' })
+    expect(safer.entry).toEqual({ kind: 'same' })
+    expect(sentenceMoves(safer)).toBe(true)
+    expect(sentenceStrikes(safer)).toBe(true)
+
+    const three = sentenceChange(plan({ stop_pct: 3 }), plan({ side: 'sell', stop_pct: null, take_pct: 5, exit_minutes: 3 }))
+    expect(three).toMatchObject({ side: true, stop: 'removed', take: 'added', hold: true })
+  })
+
+  it('has nothing to strike when a change only adds, and nothing to do when the rule is the same', () => {
+    const added = sentenceChange(plan(), plan({ stop_pct: 3, entry: { op: 'all', children: [drop, friday] } }))
+    expect(sentenceMoves(added)).toBe(true)
+    expect(sentenceStrikes(added)).toBe(false)
+    expect(sentenceStrikes(sentenceChange(plan({ stop_pct: 3 }), plan({ stop_pct: 4 })))).toBe(true)
+    expect(sentenceStrikes(sentenceChange(plan({ entry: { op: 'all', children: [drop, friday] } }), plan()))).toBe(true)
+
+    const none = sentenceChange(plan(), plan({ amount: '100.00' }))
+    expect(sentenceMoves(none)).toBe(false)
+    expect(sentenceStrikes(none)).toBe(false)
+  })
+
+  it('treats watch only as a sentence without an order in it', () => {
+    const toWatch = sentenceChange(plan({ stop_pct: 3 }), plan({ mode: 'Watch', stop_pct: 3 }))
+    expect(toWatch).toMatchObject({ opening: true, exit: 'removed', where: true, amount: false, side: false, stop: 'same', hold: false })
+    const fromWatch = sentenceChange(plan({ mode: 'Watch' }), plan({ mode: 'Simulation' }))
+    expect(fromWatch).toMatchObject({ opening: true, exit: 'added', where: true })
+    // Between two watch-only plans the amount is not in the sentence, so a different amount is no change to it.
+    expect(sentenceMoves(sentenceChange(plan({ mode: 'Watch' }), plan({ mode: 'Watch', amount: '50' })))).toBe(false)
   })
 })
 
@@ -172,6 +220,9 @@ describe('reading a replay', () => {
   it('describes a trade with its time, price and reason', () => {
     expect(tradeTitle(buy, 'ETH')).toBe('Bought 0.0618 ETH at $1,617.51, 2026-11-29 00:15 UTC. Next open after drop')
     expect(reasonText(buy, plan())).toContain('known at 00:14 UTC')
+    // The fill price carries slippage, so the words say where it filled and not that it paid the open exactly.
+    expect(reasonText(buy, plan())).toContain('filled at the next bar\u2019s open')
+    expect(reasonText(buy, plan())).not.toContain('opening price')
     expect(reasonText(sell, plan())).toContain('5 minutes')
     expect(reasonText({ ...sell, reason: 'Something new' }, plan())).toBe('Something new')
   })
@@ -180,6 +231,66 @@ describe('reading a replay', () => {
     expect(summarise([buy, sell], 'buy')).toMatchObject({ open: false })
     expect(summarise([buy], 'buy').open).toBe(true)
     expect(summarise([], 'buy')).toEqual({ entries: [], exits: [], open: false })
+  })
+
+  it('takes the server\u2019s word for what a trade was, and its side otherwise', () => {
+    expect(tradeRole(buy, 'buy')).toBe('entry')
+    expect(tradeRole(sell, 'buy')).toBe('exit')
+    expect(tradeRole(sell, 'sell')).toBe('entry')
+    // A short entry and a long exit are both sells: only the server's role tells them apart for certain.
+    expect(tradeRole({ ...sell, role: 'entry' }, 'buy')).toBe('entry')
+    expect(tradeRole({ ...buy, role: 'exit' }, 'buy')).toBe('exit')
+    expect(summarise([{ ...buy, role: 'entry' }, { ...buy, role: 'exit' }], 'buy')).toMatchObject({ open: false })
+  })
+
+  it('counts a run from the server\u2019s figures when it sends them, and from the trades when it does not', () => {
+    expect(runCounts({ trades: [buy, sell] }, 'buy')).toEqual({ entries: 1, exits: 1, fills: 2, closed: null, open: false })
+    expect(runCounts({ trades: [buy], trade_count: 1, closed_trade_count: 0 }, 'buy')).toEqual({ entries: 1, exits: 0, fills: 1, closed: 0, open: true })
+    expect(runCounts({ trades: [buy, sell], trade_count: 2, closed_trade_count: 1, entry_count: 3, exit_count: 3, fill_count: 6, round_trip_count: 3 }, 'buy'))
+      .toEqual({ entries: 3, exits: 3, fills: 6, closed: 3, open: false })
+    expect(runCounts({ trades: [buy, sell], position_status: 'open' }, 'buy').open).toBe(true)
+    expect(runCounts({ trades: [buy], position_status: 'closed' }, 'buy').open).toBe(false)
+  })
+
+  it('knows a replay in the current format from an older one', () => {
+    expect(replayCurrent({ replay_version: 2 })).toBe(true)
+    expect(replayCurrent({ replay_version: 3 })).toBe(true)
+    expect(replayCurrent({ replay_version: 1 })).toBe(false)
+    expect(replayCurrent({ replay_version: null })).toBe(false)
+    expect(replayCurrent({})).toBe(false)
+  })
+
+  it('counts what had happened by a moment in the replay', () => {
+    const times = [100, 200, 200, 350]
+    expect(happenedBy(times, 99)).toBe(0)
+    expect(happenedBy(times, 100)).toBe(1)
+    expect(happenedBy(times, 200)).toBe(3)
+    expect(happenedBy(times, 349)).toBe(3)
+    expect(happenedBy(times, 1000)).toBe(4)
+    expect(happenedBy([], 5)).toBe(0)
+  })
+
+  it('orders the moments the condition was first met, and puts a day without one at its end', () => {
+    const met = metTimes({
+      trigger_dates: ['2026-11-30', '2026-11-29', '2026-12-01'],
+      daily_first_hits: [{ date: '2026-11-29', signal_time: day0 + 600 }, { date: '2026-11-30', signal_time: day0 + 86400 + 60 }],
+    })
+    expect(met).toEqual([day0 + 600, day0 + 86400 + 60, day0 + 3 * 86400 - 1])
+    expect(happenedBy(met, day0 + 599)).toBe(0)
+    expect(happenedBy(met, day0 + 86400)).toBe(1)
+    expect(metTimes({ trigger_dates: [] })).toEqual([])
+  })
+
+  it('travels from one moment to another without overshooting either end', () => {
+    expect(travelAt(100, 200, 0)).toBe(100)
+    expect(travelAt(100, 200, 0.5)).toBe(150)
+    expect(travelAt(100, 200, 1)).toBe(200)
+    expect(travelAt(100, 200, 4)).toBe(200)
+    expect(travelAt(100, 200, -1)).toBe(100)
+    expect(travelAt(200, 100, 0.25)).toBeGreaterThan(travelAt(200, 100, 0.75))
+    // It leaves slowly and arrives slowly: the first quarter covers less ground than the second.
+    expect(travelAt(0, 1, 0.25)).toBeLessThan(0.25)
+    expect(travelAt(0, 1, 0.75)).toBeGreaterThan(0.75)
   })
 
   it('picks the fee and fill lines out of the assumptions', () => {

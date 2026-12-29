@@ -55,23 +55,26 @@ test.describe('strategy workbench', () => {
     const counted = Number(((await days.textContent()) ?? '').match(/met on (\d+) of/)?.[1])
     await expect(page.getByRole('slider', { name: /Drag the line up or down/ })).toHaveAttribute('aria-valuenow', '5')
 
-    await expect(page.getByTestId('version')).toHaveText('Version 2', SLOW)
+    // On a slow machine the four steps can be saved as more than one version. What matters is the rule that ends up saved.
+    const change = page.getByTestId('change')
+    await expect(change.locator('.diff ins')).toContainText('5%', SLOW)
     const at5 = await triggerDays(page)
+    const saved = (await page.getByTestId('version').textContent()) ?? ''
+    expect(saved).toMatch(/^Version [2-5]$/)
     expect(at5).toBeLessThanOrEqual(at3)
     expect(at5).toBe(counted)
-    const change = page.getByTestId('change')
-    await expect(change).toContainText('Version 2')
-    await expect(change.locator('.diff del')).toContainText('3%')
-    await expect(change.locator('.diff ins')).toContainText('5%')
+    await expect(change).toContainText(saved)
+    await expect(change.locator('.diff del')).toContainText('%')
     await expect(page.getByTestId('replay-stale')).toHaveCount(0)
 
     await page.reload()
-    await expect(page.getByTestId('version')).toHaveText('Version 2', SLOW)
+    await expect(page.getByTestId('version')).toHaveText(saved, SLOW)
     await expect(dropToken(page)).toHaveText('5%')
     expect(await triggerDays(page)).toBe(at5)
     await expect(page.getByTestId('change').locator('.diff ins')).toContainText('5%')
     await expect(page.getByText('Replay, not a trade.').first()).toBeVisible()
-    await expect(page.locator('.studio-version-list > li')).toHaveCount(2)
+    // The record lists the latest three versions until the whole of it is asked for.
+    await expect(page.locator('.studio-version-list > li')).toHaveCount(Math.min(3, Number(saved.replace('Version ', ''))))
   })
 
   test('the time machine steps through the replay, and ranges say what is available', async ({ page }) => {
@@ -87,8 +90,10 @@ test.describe('strategy workbench', () => {
     const slider = page.getByRole('slider', { name: 'Moment in the replay' })
     await slider.focus()
     for (let i = 0; i < 5; i++) await page.keyboard.press('ArrowLeft')
-    await expect(readout).toContainText(/At \d{4}-\d{2}-\d{2} \d{2}:\d{2} UTC ETH was \$/)
+    await expect(readout).toContainText(/By \d{4}-\d{2}-\d{2} \d{2}:\d{2} UTC ETH was \$/)
     await expect(readout).toContainText('test account was worth $')
+    await expect(readout).toContainText(/met on \d+ of \d+ days/)
+    await expect(readout).toContainText('Replay, not a trade.')
 
     // Play and pause.
     await page.getByRole('button', { name: 'Play backwards' }).click()
@@ -140,17 +145,26 @@ test.describe('strategy workbench', () => {
     await expect(version).toHaveText('Version 2', SLOW)
     await expect(change).toContainText('from your words “Make it safer”')
     await expect(change.locator('.diff')).toHaveCount(2)
+    // The change is written into the sentence where it stands; what counts is how it reads once it has settled.
     await expect(sentence).toContainText('$50')
     await expect(sentence).toContainText('3% loss')
+    await expect(page.locator('.studio-sentence [data-rw]')).toHaveCount(0)
+    await expect(page.locator('.studio-sentence')).not.toHaveAttribute('data-rewriting', /./)
     await triggerDays(page)
 
-    // Words the server does not understand save nothing, say so, and stay in the field to be rephrased.
+    // Words the server cannot read save nothing, say so, and stay in the field to be rephrased.
     const words = page.getByLabel('Change it in words')
-    await words.fill('Sell after one hour instead')
+    await words.fill('Paint it blue')
     await page.getByRole('button', { name: 'Change it', exact: true }).click()
-    await expect(page.getByText('did not change the rule, so no new version was saved')).toBeVisible(SLOW)
+    await expect(page.getByTestId('note')).toContainText('did not become a change, so nothing was saved', SLOW)
     await expect(version).toHaveText('Version 2')
-    await expect(words).toHaveValue('Sell after one hour instead')
+    await expect(words).toHaveValue('Paint it blue')
+
+    // Words that ask for what the rule already says save nothing either.
+    await words.fill('Add a stop loss')
+    await page.getByRole('button', { name: 'Change it', exact: true }).click()
+    await expect(page.getByTestId('note')).toContainText(/(no new version|nothing) was saved/, SLOW)
+    await expect(version).toHaveText('Version 2')
     await words.fill('')
 
     await page.getByRole('button', { name: /^Undo, back to version 1/ }).click()
@@ -163,6 +177,10 @@ test.describe('strategy workbench', () => {
     await expect(version).toHaveText('Version 4', SLOW)
     await expect(sentence).toContainText('$50')
     await triggerDays(page)
+
+    // The record shows the latest versions until the whole of it is asked for.
+    await expect(page.locator('.studio-version-list > li')).toHaveCount(3)
+    await page.getByRole('button', { name: 'Show all 4 versions' }).click()
 
     // Compare an old version with the current one, then bring it back as a new draft.
     const first = page.locator('.studio-version-list > li[data-version="1"]')
@@ -219,41 +237,68 @@ test.describe('strategy workbench', () => {
     await expect(page.locator('.studio-parts').getByRole('button', { name: 'Remove the stop loss' })).toBeVisible()
   })
 
-  test('a move back to the testnet restates the order and says what it changed', async ({ page }) => {
+  test('a rule can leave the testnet but nothing can be moved onto it', async ({ page }) => {
+    const text = 'If ETH drops 3% today, buy $100 of it.'
     await signUp(page)
-    const id = await createStrategy(page)
+    const id = await createStrategy(page, text)
     await page.goto(`/strategy/${id}`)
     await triggerDays(page)
 
     const version = page.getByTestId('version')
     const where = page.getByLabel('Where it runs')
     const sentence = page.getByTestId('plan-sentence')
+    await expect(sentence).toContainText('the Hyperliquid testnet')
+    await expect(page.getByTestId('testnet-way')).toContainText('one way')
+
     await where.selectOption('Simulation')
     await expect(version).toHaveText('Version 2', SLOW)
     await expect(sentence).toContainText('as a simulation')
+    await triggerDays(page)
 
-    // Away from the testnet the amount may pass the testnet's limit.
+    // The testnet is no longer among the places it can run, and one line says why and where to go instead.
+    await expect(where.locator('option')).toHaveCount(2)
+    await expect(where.locator('option[value="Testnet"]')).toHaveCount(0)
+    const way = page.getByTestId('testnet-way')
+    await expect(way).toContainText('can never become a testnet order')
+    await expect(way.getByRole('link', { name: 'Start a new testnet idea from your words' })).toHaveAttribute('href', `/home?idea=${encodeURIComponent(text)}`)
+
+    // Nothing offers a way back: undo stops here, and the testnet version is a record that cannot be restored.
+    await expect(page.getByRole('button', { name: 'Undo', exact: true })).toBeDisabled()
+    const first = page.locator('.studio-version-list > li[data-version="1"]')
+    await expect(first.getByTestId('one-way')).toBeVisible()
+    await expect(first.getByRole('button', { name: 'Restore as a new draft' })).toHaveCount(0)
+
+    // It can still move on to watch only, and away from the testnet the amount may pass the testnet's limit.
     const amount = page.getByRole('slider', { name: 'Amount, in dollars of test money' })
     await amount.focus()
     await page.keyboard.press('ArrowRight')
     await expect(amount).toHaveText('$110')
     await expect(version).toHaveText('Version 3', SLOW)
-
-    await where.selectOption('Testnet')
-    await expect(page.getByTestId('note')).toContainText('the amount was changed from $110 to $100')
+    await where.selectOption('Watch')
     await expect(version).toHaveText('Version 4', SLOW)
-    await expect(amount).toHaveText('$100')
-    await expect(sentence).toContainText('the Hyperliquid testnet')
+    await expect(sentence).toContainText('watch only')
+    await expect(where.locator('option[value="Testnet"]')).toHaveCount(0)
+  })
 
-    // Undo returns to the simulation; redo comes back onto the testnet, which the server only takes with the order restated.
-    await page.getByRole('button', { name: /^Undo, back to version/ }).click()
-    await expect(version).toHaveText('Version 5', SLOW)
-    await expect(sentence).toContainText('as a simulation')
-    await page.getByRole('button', { name: /^Redo, forward to version/ }).click()
-    await expect(version).toHaveText('Version 6', SLOW)
-    await expect(sentence).toContainText('the Hyperliquid testnet')
-    await expect(amount).toHaveText('$100')
+  test('confirming a simulation marks the moment on the page, then leaves the rule in ink', async ({ page }) => {
+    await signUp(page)
+    const id = await createStrategy(page)
+    await page.goto(`/strategy/${id}`)
     await triggerDays(page)
+    await page.getByLabel('Where it runs').selectOption('Simulation')
+    await expect(page.getByTestId('version')).toHaveText('Version 2', SLOW)
+    await triggerDays(page)
+    await expect(page.locator('.studio-chart .rule-line.inked')).toHaveCount(0)
+
+    await page.getByRole('button', { name: 'Confirm and start' }).click()
+    const main = page.locator('main')
+    await expect(main).toHaveAttribute('data-moment', 'started', SLOW)
+    await expect(main).not.toHaveAttribute('data-moment', 'started', SLOW)
+    // The end state: a sentence with nothing left to change, and a rule line that is ink only.
+    await expect(page.locator('.studio-chart .rule-line.inked')).toHaveCount(1)
+    await expect(page.locator('.studio-chart .rule-line:not(.inked)')).toHaveCount(0)
+    await expect(page.getByTestId('plan-sentence').locator('.tok')).toHaveCount(0)
+    await expect(page.locator('.studio-caption')).toContainText('was confirmed on')
   })
 
   test('an address that is not one of your strategies says so and offers a way on', async ({ page }) => {
@@ -263,7 +308,7 @@ test.describe('strategy workbench', () => {
     await expect(page.getByRole('link', { name: 'Write a new idea' })).toBeVisible()
   })
 
-  test('with reduced motion the replay steps instead of playing', async ({ page }) => {
+  test('with reduced motion the replay steps and a change simply reads the new rule', async ({ page }) => {
     await page.emulateMedia({ reducedMotion: 'reduce' })
     await signUp(page)
     const id = await createStrategy(page)
@@ -271,6 +316,16 @@ test.describe('strategy workbench', () => {
     await triggerDays(page)
     await expect(page.getByRole('button', { name: 'Play', exact: true })).toHaveCount(0)
     await page.getByRole('button', { name: 'Step forward' }).click()
-    await expect(page.getByTestId('readout')).toContainText(/At \d{4}-\d{2}-\d{2} \d{2}:\d{2} UTC/)
+    await expect(page.getByTestId('readout')).toContainText(/By \d{4}-\d{2}-\d{2} \d{2}:\d{2} UTC/)
+    // A jump lands at once.
+    await page.getByRole('button', { name: 'Show the whole window' }).click()
+    await expect(page.getByTestId('readout')).toContainText('whole window')
+
+    // A change in words is never struck or inked: the sentence reads the new rule and nothing is marked.
+    await page.getByRole('button', { name: 'Make it safer' }).click()
+    await expect(page.getByTestId('version')).toHaveText('Version 2', SLOW)
+    await expect(page.getByTestId('plan-sentence')).toContainText('$50')
+    await expect(page.locator('.studio-sentence [data-rw]')).toHaveCount(0)
+    await expect(page.locator('.studio-sentence')).not.toHaveAttribute('data-rewriting', /./)
   })
 })

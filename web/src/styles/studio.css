@@ -1,46 +1,64 @@
 /*
  * The strategy workbench. The sentence is the editor, the curve is its picture,
  * and everything else is words about the two.
+ *
+ * The page reads in four steps: the sentence and its curve; the time machine under the
+ * curve; one argument in three parts about what the window says; and the records.
  */
 /* The page itself spans the window so the curve can run edge to edge; everything else keeps to the text column. */
-.page.studio-page { max-width: none; }
+.page.studio-page { max-width: none; padding-top: clamp(20px, 4vh, 40px); }
 .studio-page > .studio-running, .studio-page > .studio > :not(.chart) { max-width: var(--measure); }
 .studio-running { margin-bottom: clamp(24px, 5vh, 48px); }
 
-.studio-head { display: grid; gap: 8px; }
+.studio-head { display: grid; gap: 6px; }
 .studio-idea { font-family: var(--serif); font-weight: 400; font-size: var(--t-20); line-height: 1.3; color: var(--graphite); max-width: 60ch; }
 .studio-idea q { color: var(--ink); }
+.studio-status { display: inline-flex; }
 
 .studio h3 { font-family: var(--serif); font-weight: 400; font-size: var(--t-26); line-height: 1.15; letter-spacing: -0.01em; margin-bottom: 8px; }
 .studio h4 { font-size: var(--t-15); font-weight: 600; margin: 14px 0 4px; }
 .studio b { font-weight: 600; }
 
 /* ── The sentence ────────────────────────────────────────────────────────── */
-.studio-editor { display: grid; gap: 18px; }
+/* Every word and every value is its own box, so a change can be marked exactly where it stands. */
+.studio-w { position: relative; }
+.studio-u { position: relative; display: inline-block; }
+.studio-v { position: relative; white-space: nowrap; }
+/* Punctuation that touches a value stays on its line. */
+.studio-nb { white-space: nowrap; }
 /* Tokens keep their size in the line but answer to a thumb-sized area around them. */
 .studio-sentence .tok::before { content: ''; position: absolute; inset: -8px -3px; }
 .studio-sentence .tok select { inset: -8px -3px; width: calc(100% + 6px); height: calc(100% + 16px); }
-.studio-parts { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 16px; }
+/* While the old words are being struck they are a picture of what was, not controls. */
+.studio-sentence[data-rewriting='strike'] .plan { pointer-events: none; }
+
+/* ── Beside the sentence: ways to change it, and the record of the last change ── */
+.studio-desk { display: grid; grid-template-columns: minmax(0, 1.5fr) minmax(0, 1fr); gap: 16px clamp(28px, 4vw, 64px); align-items: start; }
+.studio-tools { display: grid; gap: 12px; }
+.studio-words, .studio-tool { display: grid; grid-template-columns: 9.6em minmax(0, 1fr); gap: 6px 16px; align-items: start; }
+.studio-tool-name { font-size: var(--t-13); color: var(--graphite); padding-top: 11px; }
+.studio-tool-body { display: grid; gap: 6px; min-width: 0; }
+.studio-parts { display: flex; flex-wrap: wrap; gap: 8px; }
 .studio-add { position: relative; cursor: pointer; }
 .studio-add::after { content: ''; width: 7px; height: 7px; margin-left: 10px; border-right: 1.5px solid currentColor; border-bottom: 1.5px solid currentColor; transform: translateY(-2px) rotate(45deg); }
 .studio-add select { position: absolute; inset: 0; width: 100%; height: 100%; opacity: 0; cursor: pointer; font-size: 16px; }
 .studio-add:focus-within { outline: 2px solid var(--cobalt); outline-offset: 3px; }
-.studio-notes { display: grid; gap: 3px; margin-top: 14px; max-width: 68ch; }
-.studio-lock { display: flex; flex-wrap: wrap; align-items: center; gap: 10px 18px; }
+/* The chips are the quick way; the line under them is for anything they do not say. */
+.studio-words-row { display: flex; gap: 10px; align-items: center; max-width: 460px; border-bottom: 1.5px solid var(--rule); }
+.studio-words-row:focus-within { border-color: var(--cobalt); }
+.studio-words input { flex: 1; min-width: 0; min-height: 40px; border: 0; outline: none; background: transparent; font-family: var(--serif); font-size: var(--t-20); padding: 0; }
+.studio-words input::placeholder { color: var(--pencil); }
+.studio-words .chip:disabled { opacity: 0.5; cursor: not-allowed; }
+.studio-lock { display: flex; flex-wrap: wrap; align-items: center; gap: 10px 18px; max-width: 64ch; }
 
-.studio-feedback { display: grid; gap: 10px; max-width: 760px; }
+.studio-record { display: grid; gap: 12px; align-content: start; min-width: 0; }
+.studio-feedback { display: grid; gap: 10px; }
 .studio-feedback:empty { display: none; }
 .studio-change { border-left: 2px solid var(--cobalt); padding-left: 14px; }
 .studio-diff { display: grid; gap: 4px; margin-top: 4px; }
 .studio-diff li { overflow-wrap: anywhere; }
-
-.studio-words { display: grid; gap: 8px; max-width: 760px; }
-.studio-words label { font-size: var(--t-15); font-weight: 600; }
-.studio-words-row { display: flex; gap: 10px; align-items: center; border-bottom: 1.5px solid var(--ink); padding-bottom: 6px; }
-.studio-words-row:focus-within { border-color: var(--cobalt); }
-.studio-words input { flex: 1; min-width: 0; min-height: 44px; border: 0; outline: none; background: transparent; font-family: var(--serif); font-size: var(--t-26); padding: 0; }
-.studio-words input::placeholder { color: var(--pencil); }
-.studio-words .chip:disabled { opacity: 0.5; cursor: not-allowed; }
+.studio-notes { display: grid; gap: 4px; max-width: 68ch; }
+.studio-notes:empty { display: none; }
 
 /* ── The chart ───────────────────────────────────────────────────────────── */
 .studio-chart { position: relative; background: var(--paper); }
@@ -50,11 +68,16 @@
 .studio-dot::after { content: ''; position: absolute; inset: 11px; border-radius: 50%; }
 .studio-dot[aria-pressed='true']::after { box-shadow: 0 0 0 2px var(--ink); }
 .studio-dot:focus-visible { outline-offset: -8px; border-radius: 50%; }
+/* The price and time that ride with the pen. Placed from the pen's own position, so it only ever moves by transform. */
+.studio-tag { position: absolute; left: 0; top: 0; margin: 0; padding: 2px 7px; border-radius: 6px; background: rgba(255, 255, 255, 0.92); font-size: var(--t-13); line-height: 1.35; white-space: nowrap; color: var(--graphite); pointer-events: none; }
+.studio-tag b { color: var(--ink); }
+.studio-tag[data-side='left'] { translate: -100% 0; }
 
-/* ── Under the chart ─────────────────────────────────────────────────────── */
-.studio-replay { display: grid; grid-template-columns: minmax(0, 1fr); gap: clamp(18px, 3vh, 28px); }
+/* ── Under the chart: the time machine ───────────────────────────────────── */
+.studio-replay { display: grid; grid-template-columns: minmax(0, 1fr); gap: clamp(16px, 2.6vh, 24px); }
 .studio-caption { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 10px 24px; }
-.studio-caption .mark { color: var(--ink); }
+.studio-caption > p { max-width: 92ch; }
+.studio-caption .mark, .studio-pen .mark { color: var(--ink); margin-right: 2px; }
 .studio-states { display: grid; gap: 8px; max-width: 760px; }
 .studio-states:empty { display: none; }
 .studio-error { display: grid; gap: 10px; justify-items: start; }
@@ -62,62 +85,166 @@
 .studio-machine { display: grid; gap: 12px; }
 .studio-speeds { display: inline-flex; gap: 6px; margin-left: 8px; }
 .studio-jumps { gap: 8px; }
-.studio-readout { max-width: 78ch; min-height: 3.1em; }
+/* The figures count as the pen moves. Each has the width of the widest value it takes in this run, so the line never changes shape. */
+.studio-pen { display: grid; gap: 2px; max-width: 1020px; }
+.studio-pen-line { line-height: 1.65; }
+.studio-slot { display: inline-block; text-align: right; white-space: nowrap; }
+.studio-pen-note { min-height: 1.5em; }
 .studio-picked { max-width: 78ch; border-left: 2px solid var(--cobalt); padding-left: 14px; }
 .studio-picked .mark { margin-right: 4px; }
 
-.studio-two { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: 28px clamp(28px, 5vw, 72px); border-top: 1px solid var(--rule); padding-top: clamp(18px, 3vh, 28px); }
-.studio-days, .studio-run { display: grid; gap: 8px; align-content: start; }
-.studio-days p, .studio-run p { max-width: 52ch; }
-.studio-dates { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 4px; }
+/* ── One argument in three parts: how often, the one run, what it came to ── */
+.studio-argument { margin-top: clamp(16px, 3vh, 32px); border-top: 1.5px solid var(--ink); padding-top: 20px; }
+.studio-argument > h2 { font-family: var(--serif); font-weight: 400; font-size: var(--t-34); letter-spacing: -0.012em; line-height: 1.1; margin-bottom: 4px; }
+.studio-step { display: grid; grid-template-columns: minmax(170px, 0.34fr) minmax(0, 1fr); gap: 8px clamp(24px, 4vw, 56px); padding: clamp(18px, 3vh, 28px) 0; border-top: 1px solid var(--rule); }
+.studio-argument > h2 + .studio-step { border-top: 0; }
+.studio-step > h3 { margin-bottom: 0; }
+.studio-step > div { display: grid; gap: 10px; min-width: 0; align-content: start; }
+.studio-lead { font-size: clamp(17px, 1.35vw, 20px); max-width: 64ch; }
+.studio-lead.result { max-width: 68ch; }
+.studio-step p.tiny, .studio-step p.small { max-width: 70ch; }
+.studio-dates { display: flex; flex-wrap: wrap; gap: 6px; }
 .studio-date { min-height: 38px; padding: 0 12px; border: 1.5px solid var(--cobalt); border-radius: 999px; background: #fff; font-size: var(--t-13); font-weight: 600; }
 .studio-date:hover { background: var(--cobalt-wash); }
-.studio-trades { margin-top: 4px; }
+.studio-trades { max-width: 760px; }
 .studio-trades li { border-top: 1px solid var(--rule); }
 .studio-trades li:last-child { border-bottom: 1px solid var(--rule); }
 .studio-trade { display: grid; grid-template-columns: 5.2em minmax(0, 1fr) auto; gap: 4px 14px; align-items: center; width: 100%; min-height: 48px; padding: 8px 6px; border: 0; background: transparent; text-align: left; font-size: var(--t-15); }
 .studio-trade:hover, .studio-trade[aria-pressed='true'] { background: var(--wash); }
 .studio-trade[aria-pressed='true'] { box-shadow: inset 2px 0 0 var(--cobalt); }
 
-.studio-result { display: grid; gap: 16px; border-top: 1px solid var(--rule); padding-top: clamp(18px, 3vh, 28px); }
-.studio-result h3 { margin-bottom: 0; }
 .studio-result .result small .mark { margin-right: 4px; vertical-align: -2px; }
 /* While a number is moving, or a newer edit is being replayed, the run and its result still describe the older rule. */
 .studio-result[data-stale], .studio-run[data-stale], .studio-replay[data-moving] .studio-result, .studio-replay[data-moving] .studio-run { opacity: 0.45; }
-.studio-facts { display: grid; gap: 5px; max-width: 78ch; }
+/* Every figure with what it is a figure of, read down two columns like a statement. */
+.studio-ledger { columns: 2; column-gap: clamp(28px, 4vw, 56px); max-width: 900px; margin-top: 4px; }
+.studio-ledger > div { display: flex; justify-content: space-between; align-items: baseline; gap: 16px; padding: 7px 0; border-bottom: 1px solid var(--rule); break-inside: avoid; }
+.studio-ledger dt { font-size: var(--t-15); color: var(--graphite); }
+.studio-ledger dd { font-size: var(--t-15); font-weight: 600; text-align: right; white-space: nowrap; }
+.studio-facts { display: grid; gap: 5px; max-width: 78ch; margin-top: 4px; }
+.studio-facts:empty { display: none; }
 .studio-details { max-width: 78ch; font-size: var(--t-15); }
 .studio-details summary { display: inline-flex; align-items: center; min-height: 44px; cursor: pointer; font-weight: 600; text-decoration: underline; text-underline-offset: 4px; text-decoration-thickness: 1.5px; }
 .studio-details ul { display: grid; gap: 4px; padding-left: 1.1em; list-style: disc; color: var(--graphite); }
 .studio-details p { color: var(--graphite); }
 
-/* ── Versions ────────────────────────────────────────────────────────────── */
-.studio-versions .actions { margin-bottom: 14px; }
-.studio-versions .actions p { flex: 1 1 280px; }
-.studio-versions .notice { margin-bottom: 14px; max-width: 760px; }
-.studio-version-list .row { align-items: start; }
-.studio-version-list .title { font-size: var(--t-20); line-height: 1.3; max-width: 46ch; }
-.studio-version-actions { display: flex; flex-wrap: wrap; gap: 6px; justify-content: flex-end; align-items: center; }
+/* Think before confirming: the investor's method and the way to the challenge page. */
+.studio-think { margin-top: clamp(28px, 5vh, 48px); }
+.studio-challenge { display: flex; flex-wrap: wrap; align-items: center; gap: 10px 16px; margin-top: 20px; max-width: 760px; }
+
+/* ── Versions: a quiet record under the work ─────────────────────────────── */
+.studio-versions { display: grid; gap: 10px; margin-top: clamp(24px, 5vh, 48px); border-top: 1px solid var(--rule); padding-top: 18px; }
+.studio-versions > h2 { font-size: var(--t-15); font-weight: 600; }
+.studio-versions-steps { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 12px; }
+.studio-versions-steps p { flex: 1 1 280px; }
+.studio-version-list > li { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 2px 20px; align-items: center; padding: 10px 0; border-top: 1px solid var(--rule); }
+.studio-version-list > li:last-child { border-bottom: 1px solid var(--rule); }
+.studio-version-rule { grid-column: 1; font-size: var(--t-15); color: var(--graphite); max-width: 84ch; }
+.studio-version-list > li[data-current] .studio-version-rule { color: var(--ink); }
+.studio-version-list > li > .tiny { grid-column: 1; }
+.studio-version-actions { grid-column: 2; grid-row: 1 / span 2; display: flex; flex-wrap: wrap; gap: 6px; justify-content: flex-end; align-items: center; }
 .studio-confirmed { display: inline-flex; align-items: center; gap: 4px; color: var(--cobalt); font-weight: 600; }
-.studio-compare { padding: 0 0 16px; max-width: 760px; }
+.studio-compare { grid-column: 1 / -1; padding: 6px 0 4px; max-width: 760px; }
+.studio-versions-all { justify-self: start; padding-left: 0; }
+.studio-publish { margin-top: clamp(36px, 6vh, 64px); }
+
+/*
+ * Motion on this page, and what each piece means.
+ *
+ * A change the reader asked for in words, or by undo, redo or restore, is written into the
+ * sentence where it stands: what goes is struck through in pencil, what comes is inked in its
+ * place, and a part that is new to the rule is sketched in, because it is a suggestion until
+ * the version is confirmed.
+ *
+ * When a strategy starts, nothing in the sentence can be changed any more, so the lemon drains
+ * from its values; then the ink runs through it from the first word to the last, then along
+ * the rule line on the chart, and the state is stamped. The page carries data-moment="started"
+ * for exactly that long.
+ *
+ * With reduced motion none of this is set and every element is simply in its end state.
+ */
+@media (prefers-reduced-motion: no-preference) {
+  /* Struck through: a pencil line is drawn across each word, then the word fades back. */
+  .studio-sentence[data-rewriting='strike'] [data-rw='out'] :is(.studio-w, .studio-u, .studio-v) { animation: studio-go 620ms linear both; }
+  .studio-sentence[data-rewriting='strike'] [data-rw='out'] :is(.studio-w, .studio-u, .studio-v)::after {
+    content: ''; position: absolute; left: -0.06em; right: -0.06em; top: 56%; height: 0.075em; border-radius: 1px; background: var(--pencil);
+    transform-origin: left center; animation: studio-strike 280ms var(--m-ease) both;
+    animation-delay: calc((var(--i) - var(--i0)) * 40ms);
+  }
+  @keyframes studio-strike { from { transform: scaleX(0); } to { transform: scaleX(1); } }
+  @keyframes studio-go { 0%, 62% { opacity: 1; } 100% { opacity: 0.32; } }
+
+  /* Inked in its place: the new value is written from its left edge, the new words follow one by one. */
+  .studio-sentence[data-rewriting='ink'] [data-rw='in'] :is(.studio-u, .studio-v) {
+    animation: studio-write 420ms var(--m-ease) both;
+    animation-delay: calc((var(--i) - var(--i0)) * 55ms);
+  }
+  .studio-sentence[data-rewriting='ink'] [data-rw='in'] .studio-w, .studio-sentence[data-rewriting='ink'] [data-rw='new'] :is(.studio-w, .studio-u, .studio-v) {
+    animation: studio-arrive 240ms var(--m-ease) both;
+    animation-delay: calc((var(--i) - var(--i0)) * 55ms);
+  }
+  @keyframes studio-write { from { clip-path: inset(-12% 100% -12% -6%); opacity: 0.5; } to { clip-path: inset(-12% -6% -12% -6%); opacity: 1; } }
+  @keyframes studio-arrive { from { opacity: 0; } to { opacity: 1; } }
+
+  /* Sketched in: a new part arrives with a pencil dash drawn under it, which lifts once the words are there. */
+  .studio-sentence[data-rewriting='ink'] [data-rw='new'] :is(.studio-w, .studio-u, .studio-v)::after {
+    content: ''; position: absolute; left: 0; right: 0; bottom: 0.06em; border-bottom: 2px dashed var(--pencil);
+    animation: studio-sketch 900ms var(--m-ease) both;
+    animation-delay: calc((var(--i) - var(--i0)) * 55ms);
+  }
+  @keyframes studio-sketch { 0% { clip-path: inset(0 100% 0 0); opacity: 1; } 40%, 70% { clip-path: inset(0 0 0 0); opacity: 1; } 100% { clip-path: inset(0 0 0 0); opacity: 0; } }
+
+  /* Before the ink: the values of a rule that has just started still look the way the draft left them. */
+  .studio-sentence[data-inking] .studio-v { isolation: isolate; }
+  .studio-sentence[data-inking] .studio-v::before {
+    content: ''; position: absolute; z-index: -1; inset: 14% -0.14em 10%; background: var(--lemon);
+    border-radius: 0.32em 0.1em 0.36em 0.12em / 0.2em 0.42em 0.16em 0.36em; transform-origin: center bottom;
+  }
+  .studio-sentence[data-inking='wait'] .studio-v { color: var(--cobalt); }
+  .studio-head[data-inking='wait'] .studio-status { opacity: 0; }
+
+  /* The lemon drains: nothing here can be changed any more. */
+  main[data-moment='started'] .studio-sentence .studio-v::before {
+    animation: studio-drain 340ms var(--m-ease-in) both;
+    animation-delay: calc(var(--i) / var(--n) * 240ms);
+  }
+  @keyframes studio-drain { from { transform: scaleY(1); opacity: 1; } to { transform: scaleY(0.05); opacity: 0; } }
+
+  /* The ink runs through the sentence, first word to last. A word waits in pencil, a value in its draft colour. */
+  main[data-moment='started'] .studio-sentence :is(.studio-w, .studio-v) {
+    background: linear-gradient(90deg, currentColor 0 50%, var(--pencil) 50% 100%) 100% 0 / 200% 100% no-repeat;
+    -webkit-background-clip: text; background-clip: text;
+    animation: m-ink-text 280ms var(--m-ease) both;
+    animation-delay: calc(300ms + var(--i) / var(--n) * 900ms);
+  }
+  main[data-moment='started'] .studio-sentence .studio-v { background-image: linear-gradient(90deg, currentColor 0 50%, var(--cobalt) 50% 100%); }
+
+  /* Then along the rule line. Its stretches are separate strokes, so it is uncovered from the left
+     instead of being drawn stroke by stroke, which would ink every day at the same time. */
+  main[data-moment='started'] .studio-chart .rule-line.inked.m-ink {
+    stroke-dasharray: none;
+    animation: studio-rule-ink 900ms var(--m-ease) 1300ms backwards;
+  }
+  @keyframes studio-rule-ink { from { clip-path: inset(-8px 100% -8px 0 view-box); } to { clip-path: inset(-8px 0 -8px 0 view-box); } }
+
+  /* And the state is stamped. */
+  main[data-moment='started'] .studio-status { animation: m-stamp 260ms var(--m-ease) 2100ms backwards; transform-origin: left center; }
+}
 
 @media (max-width: 700px) {
   /* The curve stays in view while the sentence and the time machine scroll under it. */
   .studio-chart { position: sticky; top: 0; z-index: 10; border-bottom: 1px solid var(--rule); }
   .studio-sentence .plan { line-height: 1.5; }
   .studio .chip { min-height: 44px; }
-  .studio-two { grid-template-columns: minmax(0, 1fr); }
+  .studio-desk, .studio-words, .studio-tool, .studio-step { grid-template-columns: minmax(0, 1fr); }
+  .studio-tool-name { padding-top: 0; }
+  .studio-ledger { columns: 1; }
   .studio-date { min-height: 44px; }
   .studio-jumps .btn.small, .studio-versions .btn.small, .studio-lock .btn.small { min-height: 44px; }
   .studio-speeds { margin-left: 0; }
   .studio-trade { grid-template-columns: 5.2em minmax(0, 1fr); }
   .studio-trade .quiet { grid-column: 2; }
-  .studio-version-list .row { grid-template-columns: minmax(0, 1fr); }
-  .studio-version-list .side { grid-row: auto; grid-column: 1; text-align: left; }
-  .studio-version-actions { justify-content: flex-start; }
-  .studio-words input { font-size: var(--t-20); }
+  .studio-version-list > li { grid-template-columns: minmax(0, 1fr); }
+  .studio-version-actions { grid-column: 1; grid-row: auto; justify-content: flex-start; }
+  .studio-words input { font-size: var(--t-17); }
 }
-
-/* Think before confirming: the investor's method and the way to the challenge page. */
-.studio-think { margin-top: clamp(28px, 5vh, 48px); }
-.studio-challenge { display: flex; flex-wrap: wrap; align-items: center; gap: 10px 16px; margin-top: 20px; max-width: 760px; }
-.studio-publish { margin-top: clamp(36px, 6vh, 64px); }
