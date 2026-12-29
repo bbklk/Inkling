@@ -31,3 +31,22 @@ pre{font:13px/1.6 monospace;overflow-wrap:anywhere;white-space:pre-wrap}
 #samples button{padding:5px 9px;font-size:13px}
 #library button{width:100%;text-align:left}
 @media(max-width:760px){main{display:block}header>span:first-of-type{display:none}aside{margin:32px 0}form{grid-template-columns:1fr}#tape{transform:none;margin-top:32px}}
+#desk,#library{min-width:0;overflow-wrap:anywhere}
+#perspective{display:block;margin:0 0 20px}
+.lens-controls{display:flex;align-items:center;gap:10px;flex-wrap:wrap}
+#perspective label{font-size:15px;font-weight:600}
+#perspective label span,#lens-hint{font-weight:400;color:#53665a}
+#perspective select{flex:1;min-width:158px}
+#perspective select,#save-lens{padding:8px 12px;margin:0}
+#save-lens:disabled{cursor:default;background:transparent;color:var(--ink)}
+#custom-lens{margin-top:12px}
+#philosophy{font-size:18px;margin-top:4px}
+#lens-hint{font-size:14px;margin:6px 0;max-width:none}
+#answer>button{margin-right:8px}
+.analysis{margin:18px 0 0;background:#e3e8d8;padding:20px 24px;border-left:3px solid var(--accent)}
+.analysis small{display:block;color:#883917;text-transform:uppercase}
+.analysis p,.analysis ul{margin:8px 0 14px}
+.analysis ul{padding-left:20px}
+.analysis a{display:block;width:fit-content;color:inherit;text-underline-offset:3px;margin-top:6px;font-size:14px}
+.analysis>:last-child{margin-bottom:0}
+@media(max-width:520px){.lens-controls label{width:100%}.analysis{padding:16px}}

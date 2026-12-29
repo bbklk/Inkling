@@ -15,7 +15,30 @@
 <section id="desk" hidden>
 <small>YOUR NOTEBOOK &nbsp; / &nbsp; TEST FUNDS ONLY</small>
 <h2>Start with an idea.</h2>
-<textarea id="thought" rows="3" maxlength="1500" placeholder="If ETH drops 3% today, buy $100 of it."></textarea>
+<form id="perspective">
+  <div class="lens-controls">
+    <label for="investor">Investor lens <span>· optional</span></label>
+    <select id="investor" aria-describedby="lens-hint">
+      <option value="">No preference</option>
+      <option>Warren Buffett</option>
+      <option>Charlie Munger</option>
+      <option>Ray Dalio</option>
+      <option>George Soros</option>
+      <option>Peter Lynch</option>
+      <option>Jim Simons</option>
+      <option>Cathie Wood</option>
+      <option value="Custom">Custom</option>
+    </select>
+    <button class="light" id="save-lens" disabled>Save lens</button>
+  </div>
+  <div id="custom-lens" hidden>
+    <label for="philosophy">Your investing philosophy</label>
+    <textarea id="philosophy" maxlength="500" rows="2" placeholder="I prefer steady cash flow and a margin of safety."></textarea>
+  </div>
+  <small>Based on public research. No affiliation or endorsement.</small>
+  <p id="lens-hint" aria-live="polite">Choose a perspective to guide research. Your trading rules stay the same.</p>
+</form>
+<textarea id="thought" aria-label="Your market idea" rows="3" maxlength="1500" placeholder="If ETH drops 3% today, buy $100 of it."></textarea>
 <div id="samples" class="row"></div><button id="analyze">Explore idea →</button>
 <div id="answer"></div><div id="plans"></div><div id="result"></div>
 </section>

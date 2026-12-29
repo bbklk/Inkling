@@ -20,13 +20,86 @@ async function run(fn,b){
   catch(e){$('status').textContent=e.message}
   finally{if(b)b.disabled=false}
 }
-async function api(path,body){
-  const res=await fetch('/api/'+path,body?{method:'POST',body:JSON.stringify({request_id:crypto.randomUUID(),...body}),headers:{'Content-Type':'application/json','X-CSRF-Token':csrf||''}}:{})
+async function api(path,body,method='POST'){
+  const res=await fetch('/api/'+path,body?{method,body:JSON.stringify(method==='PUT'?body:{request_id:crypto.randomUUID(),...body}),headers:{'Content-Type':'application/json','X-CSRF-Token':csrf||''}}:{})
   if(!res.ok){
     const error=await res.json().catch(()=>({}))
     throw Error(error.detail?.execution_readiness?.reason_code || (typeof error.detail==='string'?error.detail:'Check the form or retry later. HTTP '+res.status))
   }
   return res.json()
+}
+const lens=$('investor'), philosophy=$('philosophy'), saveLens=$('save-lens')
+let savedProfile={}, savingLens=false
+function lensChanged(){
+  return lens.value!==(savedProfile.investor||'') ||
+    (lens.value==='Custom' && philosophy.value.trim()!==(savedProfile.philosophy||''))
+}
+function showLens(message){
+  const custom=lens.value==='Custom'
+  $('custom-lens').hidden=!custom
+  philosophy.required=custom
+  lens.disabled=philosophy.disabled=savingLens
+  saveLens.disabled=savingLens || !lensChanged()
+  $('analyze').disabled=savingLens || lensChanged()
+  $('lens-hint').textContent=message || (lensChanged()
+    ? 'Save this lens before exploring another idea.'
+    : 'Choose a perspective to guide research. Your trading rules stay the same.')
+}
+function restoreLens(profile){
+  savedProfile=profile||{}
+  lens.value=savedProfile.investor||''
+  philosophy.value=savedProfile.philosophy||''
+  showLens()
+}
+$('perspective').oninput=()=>showLens()
+$('perspective').onsubmit=e=>{
+  e.preventDefault()
+  if(savingLens || !lensChanged())return
+  const patch={investor:lens.value||null}
+  if(lens.value==='Custom'){
+    patch.philosophy=philosophy.value.trim()
+    if(!patch.philosophy){philosophy.focus();return showLens('Write your investing philosophy first.')}
+  }
+  run(async()=>{
+    savingLens=true
+    showLens('Saving…')
+    try{
+      const profile=await api('me/profile',patch,'PUT')
+      savingLens=false
+      restoreLens(profile)
+      showLens('Saved. Previously displayed analysis stays with its original lens.')
+    }catch(error){
+      savingLens=false
+      showLens('Could not save. Try again or return to your previous selection.')
+      throw error
+    }
+  })
+}
+function renderAnalysis(root,analysis){
+  root.replaceChildren()
+  if(!analysis)return
+  const card=el(root,'section','','analysis')
+  el(card,'small',[analysis.investor,analysis.lens,analysis.source].filter(Boolean).join(' · '))
+  if(analysis.summary)el(card,'p',analysis.summary)
+  if(analysis.question)el(card,'strong',analysis.question)
+  if(analysis.checks?.length){
+    const list=el(card,'ul')
+    for(const check of analysis.checks)el(list,'li',check)
+  }
+  if(analysis.indicators?.length)el(card,'p','Indicators to check · '+analysis.indicators.join(' · '))
+  if(analysis.counterargument){
+    el(card,'small','Counterpoint')
+    el(card,'p',analysis.counterargument)
+  }
+  for(const source of analysis.sources||[]){
+    let url
+    try{url=new URL(source.url)}catch{continue}
+    if(url.protocol!=='https:')continue
+    const link=el(card,'a',source.title||url.hostname)
+    link.href=url.href
+    link.rel='noopener noreferrer'
+    link.target='_blank'
+  }
 }
 function chart(root,values){
   const lo=Math.min(...values),hi=Math.max(...values)
@@ -49,6 +122,7 @@ $('auth').onsubmit=e=>{
 async function home(){
   const h=await api('me/home')
   csrf=h.csrf_token
+  if(!savingLens && !lensChanged())restoreLens(h.profile)
   $('welcome').hidden=$('tape').hidden=true
   $('desk').hidden=$('library').hidden=false
   $('account').textContent=h.user.username+'  '
@@ -94,6 +168,14 @@ function review(idea){
     for(const s of data.strategies)btn($('plans'),s.thesis+' · '+s.plan.mode,()=>load(s.strategy_id))
     await load(data.strategies[0].strategy_id)
   },'primary')
+  const insight=document.createElement('div')
+  btn(root,'Research',async()=>{
+    const data=await api(base+'research',{})
+    renderAnalysis(insight,data.analysis)
+    if(!data.analysis)el(insight,'p','No additional analysis is available for this idea.')
+  })
+  root.append(insight)
+  renderAnalysis(insight,idea.analysis)
 }
 async function load(id){
   const t=++ticket
@@ -106,6 +188,7 @@ async function load(id){
   el(root,'h3',p.side.toUpperCase()+' $'+p.amount+' of '+p.symbol)
   el(root,'p',s.assumptions.join(' '))
   el(root,'pre',JSON.stringify(p,null,2))
+  if(s.analysis)renderAnalysis(el(root,'div'),s.analysis)
   const row=el(root,'div','','row')
   if(['READY','AWAITING_CONFIRMATION'].includes(s.status)){
     const amt=el(row,'input');amt.value=p.amount;amt.setAttribute('aria-label','Amount')
@@ -126,10 +209,16 @@ async function load(id){
   }
   for(const cmd of ({ACTIVE:['pause','cancel'],PAUSED:['resume','cancel'],MONITORING:['close']}[s.status]||[]))
     btn(root,cmd,async()=>{await api(base+cmd,body);await load(id);await home()})
+  const explanation=document.createElement('div')
   btn(root,'Ask why',async()=>{
     const d=await api(base+'explain',body)
-    if(selected===id){el(root,'p',d.summary);el(root,'pre',JSON.stringify({fills:d.fills,last_check:d.last_check,events:d.events},null,2))}
+    if(selected!==id || t!==ticket)return
+    explanation.replaceChildren()
+    el(explanation,'p',d.summary)
+    renderAnalysis(el(explanation,'div'),d.analysis)
+    el(explanation,'pre',JSON.stringify({fills:d.fills,last_check:d.last_check,events:d.events},null,2))
   })
   btn(root,'Refresh',async()=>{await load(id);await home()})
+  root.append(explanation)
   root.scrollIntoView({block:'start'})
 }

@@ -24,9 +24,17 @@ Open **http://localhost:18481** in a modern browser. Use localhost for the secur
 
 The bundled browser focuses on this path. The broader research, profile and community endpoints are documented in [contracts](contracts/README.md). Send same-origin JSON with a session cookie and X-CSRF-Token. The preview has a dated fallback. Missing history blocks replay.
 
+## Choose an investor lens
+
+Select **Investor lens**, then **Save lens**. Try the Biotech example with Warren Buffett. Look for the question about patent expiry. Switch to Jim Simons and click **Research** to evaluate a breakout after costs. The exact wording varies with the model. Use **Ask why** to apply the current perspective to a saved strategy. Choose Custom for a personal philosophy or clear the selection to return to neutral analysis.
+
+The [eight local skills](inkling/investors) are original research prompts informed by publicly documented approaches, including [InvestorSkills](https://github.com/questflowai/investorskills/tree/2844d7809a73c01e769c8c1c7ae8189788db4d9e/skills). Each named skill links its sources. These educational examples imply no affiliation, endorsement or reproduction of proprietary models. No remote skill code runs.
+
+A separate research request can refine the question and counterargument using the idea, clarifications, an evidence summary and, for Custom, the supplied philosophy. Avoid putting secrets in those fields. Local checks, proposal ranking and replay explanations remain available without model access. Changing a lens leaves existing plans and confirmations intact.
+
 ## Configuration and boundaries
 
-- Rules work without a model. Set MODEL_API_KEY, MODEL_BASE_URL and MODEL_ID on the API for an OpenAI-compatible Chat Completions endpoint with structured output. The model only proposes an interpretation. The response marks whether the model or rules produced it.
+- Rules work without a model. Set MODEL_API_KEY, MODEL_BASE_URL and MODEL_ID on the API for an OpenAI-compatible Chat Completions endpoint with structured output. The model can propose an interpretation and research questions. The response marks whether the model or rules produced it.
 - Public crypto data comes from [Hyperliquid Testnet](https://hyperliquid.gitbook.io/hyperliquid-docs/for-developers/api/info-endpoint). Equity replays use daily public OHLCV from Yahoo Finance or an optional read-only Qlib directory set via QLIB_ROOT. Public feed metadata links to publishers through Google News or the Federal Reserve. Data rights and availability vary by provider.
 - Only an isolated testnet worker can sign. Leave INKLING_SIGNER unset for ordinary use. For an authorized demo set it to demo, with HL_ACCOUNT_ADDRESS, HL_API_WALLET_ADDRESS and HL_API_PRIVATE_KEY for a dedicated delegated testnet wallet. Never supply a master key. Keep credentials out of Git. The account must be unified, ETH leverage must already be 1× and the account must be free of conflicting positions and orders. Only ETH is enabled for testnet execution. The worker uses the [official SDK](https://github.com/hyperliquid-dex/hyperliquid-python-sdk) and bounded IOC orders.
 - Set PAUSE_NEW=1 and recreate the worker to stop entries while maintaining exits. EMERGENCY_CLOSE=1 also requests exits for tracked positions. Investigate unknown orders by client ID before making changes. Never run parallel signers against one wallet.

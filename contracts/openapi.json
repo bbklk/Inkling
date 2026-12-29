@@ -318,6 +318,28 @@
         }
       }
     },
+    "/api/investors": {
+      "get": {
+        "summary": "Investors",
+        "operationId": "investors_api_investors_get",
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "items": {
+                    "$ref": "#/components/schemas/InvestorOverview"
+                  },
+                  "type": "array",
+                  "title": "Response Investors Api Investors Get"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/api/ideas": {
       "post": {
         "summary": "Ideas",
@@ -1502,6 +1524,53 @@
         ],
         "title": "Input"
       },
+      "InvestorOverview": {
+        "properties": {
+          "investor": {
+            "type": "string",
+            "title": "Investor"
+          },
+          "description": {
+            "type": "string",
+            "title": "Description"
+          },
+          "question": {
+            "type": "string",
+            "title": "Question"
+          },
+          "indicators": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array",
+            "title": "Indicators"
+          },
+          "horizon": {
+            "type": "string",
+            "title": "Horizon"
+          },
+          "sources": {
+            "items": {
+              "additionalProperties": {
+                "type": "string"
+              },
+              "type": "object"
+            },
+            "type": "array",
+            "title": "Sources"
+          }
+        },
+        "type": "object",
+        "required": [
+          "investor",
+          "description",
+          "question",
+          "indicators",
+          "horizon",
+          "sources"
+        ],
+        "title": "InvestorOverview"
+      },
       "Join": {
         "properties": {
           "request_id": {
@@ -1646,7 +1715,8 @@
           "philosophy": {
             "anyOf": [
               {
-                "type": "string"
+                "type": "string",
+                "maxLength": 500
               },
               {
                 "type": "null"

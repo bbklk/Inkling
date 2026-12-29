@@ -8,13 +8,14 @@ from typing import Annotated
 from argon2 import PasswordHasher
 from argon2.exceptions import VerifyMismatchError
 from fastapi import APIRouter, Depends, HTTPException, Request, Response, WebSocket
-from pydantic import BaseModel, Field, SecretStr
+from pydantic import BaseModel, Field, SecretStr, field_validator
 from sqlalchemy import select
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
 from .db import activity, engine, get, put, record, rows, transaction, uid
 from .market import now
+from .personas import SKILLS, assessment
 from .schema1 import sessions, users
 
 router = APIRouter()
@@ -167,10 +168,17 @@ class Profile(BaseModel, extra="forbid"):
     experience: str | None = None
     assets: str | None = None
     goal: str | None = None
-    philosophy: str | None = None
+    philosophy: str | None = Field(default=None, max_length=500)
     reaction: str | None = None
     investor: str | None = None
     cooldown_until: int | None = None
+
+    @field_validator("investor")
+    @classmethod
+    def known_skill(cls, value):
+        if value is not None and value not in SKILLS:
+            raise ValueError("Unknown investor")
+        return value
 
 
 @router.put("/api/me/profile")
@@ -201,10 +209,16 @@ def home(req: Request, user: User, db: DB):
     updates = activity(db, user, last["cursor"])
     if updates:
         put(db, "onboarding_progress", user, "visit", {"cursor": updates[-1]["cursor"]})
+    profile = get(db, "investor_profiles", user, "profile", {})
+    ideas = rows(db, "ideas", user)
+    for idea in ideas:
+        previous = (idea.get("analysis") or {}).get("investor")
+        if previous != profile.get("investor") or previous == "Custom":
+            idea["analysis"] = assessment(profile, idea=idea)
     return dict(
         **session(db, req),
-        profile=get(db, "investor_profiles", user, "profile", {}),
-        ideas=rows(db, "ideas", user),
+        profile=profile,
+        ideas=ideas,
         strategies=rows(db, "strategies", user),
         portfolio=portfolio(user, db),
         since_last_visit=updates,

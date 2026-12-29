@@ -10,7 +10,8 @@ from .auth import DB, User
 from .db import get, put, record, rows, uid
 from .history import CRYPTO, DAY, MarketDataProvider, replay
 from .market import info, now
-from .planner import SKILLS, analyze, question, suggestions
+from .personas import SKILLS, assessment, rank
+from .planner import analyze, guided_review, question, suggestions
 from .research import brief
 from .rules import Plan, Spec
 from .schema1 import users
@@ -68,11 +69,39 @@ def lock_user(db, user):
     db.scalar(select(users.c.id).where(users.c.id == user).with_for_update())
 
 
-def current(db, user, id, body):
-    s = get(db, "strategies", user, id, lock=True)
+def current(db, user, id, body, *, lock=True):
+    s = get(db, "strategies", user, id, lock=lock)
     if id != body.strategy_id or s["version"] != body.version:
         raise HTTPException(409, "Reload the latest version")
     return s
+
+
+def preferences(db, user):
+    return get(db, "investor_profiles", user, "profile", {})
+
+
+class InvestorOverview(BaseModel):
+    investor: str
+    description: str
+    question: str
+    indicators: list[str]
+    horizon: str
+    sources: list[dict[str, str]]
+
+
+@router.get("/investors")
+def investors() -> list[InvestorOverview]:
+    return [
+        InvestorOverview(
+            investor=v.investor,
+            description=v.description,
+            question=v.question,
+            indicators=v.indicators,
+            horizon=v.horizon,
+            sources=v.sources,
+        )
+        for v in SKILLS.values()
+    ]
 
 
 @router.post("/ideas")
@@ -94,6 +123,7 @@ def ideas(body: Input, user: User, db: DB):
             idea["quote"] = info("allMids")[u["symbol"]]
         except Exception:
             idea["quote"] = None
+    idea["analysis"] = guided_review(profile, idea=idea)
     return put(db, "ideas", user, idea["idea_id"], idea, create=True)
 
 
@@ -121,12 +151,13 @@ def answer(id: str, body: Answer, user: User, db: DB):
         request_id=body.request_id,
     )
     put(db, "clarifications", user, id + ":" + body.field, body.model_dump())
+    idea["analysis"] = guided_review(preferences(db, user), idea=idea)
     return put(db, "ideas", user, id, idea)
 
 
-def options(idea):
+def options(idea, profile):
     try:
-        return suggestions(idea)
+        return rank(suggestions(idea), idea, profile)
     except (ValidationError, ValueError):
         raise HTTPException(
             422, "Check the symbol, amount, conditions and venue"
@@ -142,8 +173,9 @@ def research(id: str, body: RequestId, user: User, db: DB):
         }
     except Exception:
         listed = None
+    profile = preferences(db, user)
     assets = []
-    for option in options(idea):
+    for option in options(idea, profile):
         symbol = option["plan"]["symbol"]
         try:
             data, source = MarketDataProvider.history(symbol, 30, now() // DAY * DAY)
@@ -160,6 +192,7 @@ def research(id: str, body: RequestId, user: User, db: DB):
                 source=source,
             )
         )
+    holdings = [p for p in rows(db, "positions", user) if p["open"]]
     return put(
         db,
         "research_results",
@@ -169,7 +202,10 @@ def research(id: str, body: RequestId, user: User, db: DB):
             request_id=body.request_id,
             assets=assets,
             news=brief([idea]),
-            holdings=[p for p in rows(db, "positions", user) if p["open"]],
+            holdings=holdings,
+            analysis=guided_review(
+                profile, idea=idea, assets=assets, holdings=holdings
+            ),
         ),
     )
 
@@ -217,6 +253,7 @@ def present(s, request_id):
 @router.post("/ideas/{id}/strategies")
 def generate(id: str, body: RequestId, user: User, db: DB):
     idea = get(db, "ideas", user, id)
+    profile = preferences(db, user)
     result = [
         present(
             save(
@@ -230,21 +267,25 @@ def generate(id: str, body: RequestId, user: User, db: DB):
             ),
             body.request_id,
         )
-        for o in options(idea)
+        for o in options(idea, profile)
     ]
+    for item in result:
+        item["analysis"] = assessment(profile, strategy=item)
     return dict(request_id=body.request_id, strategies=result)
 
 
 @router.get("/strategies/{id}")
 def details(id: str, user: User, db: DB):
     s = get(db, "strategies", user, id)
+    history = get(db, "backtest_runs", user, f"{id}:{s['version']}:30", None)
     return dict(
-        strategy=present(s, uid()),
+        strategy=present(s, uid())
+        | dict(analysis=assessment(preferences(db, user), strategy=s, replay=history)),
         versions=[
             get(db, "strategy_versions", user, f"{id}:{v}")
             for v in range(1, s["version"] + 1)
         ],
-        backtest=get(db, "backtest_runs", user, f"{id}:{s['version']}:30", None),
+        backtest=history,
     )
 
 
@@ -273,6 +314,14 @@ def edit(id: str, body: Edit, user: User, db: DB):
     if {"reference", "reference_time"} & body.patch.keys():
         raise HTTPException(422, "Snapshot is immutable")
     p.update(body.patch)
+    if (
+        p.get("mode") == "Testnet"
+        and orig["mode"] != "Testnet"
+        and not {"symbol", "side", "amount", "entry"} <= body.patch.keys()
+    ):
+        raise HTTPException(
+            422, "Specify asset, side, amount and entry to switch to Testnet"
+        )
     if p.get("symbol") != orig["symbol"] and p["basis"] == "instruction":
         raise HTTPException(422, "New instruction required")
     try:
@@ -291,6 +340,7 @@ def edit(id: str, body: Edit, user: User, db: DB):
     )
     return dict(
         **present(updated, body.request_id),
+        analysis=assessment(preferences(db, user), strategy=updated),
         diff={k: [orig[k], v] for k, v in updated["plan"].items() if orig[k] != v},
     )
 
@@ -307,6 +357,7 @@ def backtest(id: str, body: Replay, user: User, db: DB):
     return dict(
         **result,
         **body.model_dump(),
+        analysis=assessment(preferences(db, user), strategy=s, replay=result),
         execution_readiness=present(s, body.request_id)["execution_readiness"],
     )
 
@@ -374,7 +425,7 @@ def activate(id: str, body: Activation, user: User, db: DB):
 def explain(id: str, body: Revision, user: User, db: DB):
     from .schema1 import events
 
-    s = current(db, user, id, body)
+    s = current(db, user, id, body, lock=False)
     trail = [
         dict(time=r.time, **r.body)
         for r in db.execute(
@@ -398,6 +449,12 @@ def explain(id: str, body: Revision, user: User, db: DB):
         last_check=s.get("last_check"),
         events=trail,
         fills=fills,
+        analysis=guided_review(
+            preferences(db, user),
+            strategy=s,
+            replay=get(db, "backtest_runs", user, f"{id}:{body.version}:30", None),
+            fills=fills,
+        ),
         summary=f"{s['status']} · {len(fills)} recorded fills in {s['plan']['mode']}. "
         + s["assumptions"][0],
     )
@@ -479,15 +536,21 @@ def compare(id: str, body: Revision, user: User, db: DB):
         data_version=r["data_version"],
         curve=[point | dict(equity="10000.00") for point in r["curve"]],
     )
-    return dict(**body.model_dump(), comparisons=result)
+    return dict(
+        **body.model_dump(),
+        comparisons=result,
+        analysis=assessment(preferences(db, user), strategy=s),
+    )
 
 
 @router.post("/strategies/{id}/stress")
 def stress(id: str, body: Revision, user: User, db: DB):
-    p = Plan(**current(db, user, id, body)["plan"])
+    s = current(db, user, id, body)
+    p = Plan(**s["plan"])
     size = D(p.amount) * (1 if p.side == "buy" else -1)
     return dict(
         **body.model_dump(),
+        analysis=assessment(preferences(db, user), strategy=s),
         label="Hypothetical full allocation before exits and fees",
         scenarios=[
             dict(
@@ -511,13 +574,15 @@ def council(id: str, body: Revision, user: User, db: DB):
     ):
         if investor not in SKILLS:
             continue
-        philosophy, question, check, indicator, horizon = SKILLS[investor]
+        perspective = assessment(
+            profile | dict(investor=investor),
+            strategy=s,
+            replay=get(db, "backtest_runs", user, f"{id}:{body.version}:30", None),
+        )
         views.append(
             dict(
-                investor=investor,
-                lens=philosophy,
-                question=question,
-                review=f"Review {check} for {p.symbol}. Consider {indicator} over {horizon}.",
+                **perspective,
+                review=perspective["summary"],
                 suggested_patch={
                     "amount": str(
                         max(15 if p.mode == "Testnet" else 1, int(D(p.amount) / 2))

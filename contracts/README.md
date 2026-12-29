@@ -18,3 +18,13 @@ The response includes the first bar time `start` and exclusive end `end`. The se
 ## Exact pullback statistics
 
 New replays include chronological `daily_ranges` with the original opening price and minimum low of every UTC day represented in the sample, even on days with no trigger. Equities include trading days only. The `day_open` map indexes the same opens by date. For a simple drop, use `replay_reference.price` when present and the day's open otherwise. Count each day where the low is at or below the reference multiplied by one minus the drop in percentage points divided by 100. Use decimal arithmetic at the boundary. A trigger need not yield a fill. The server remains authoritative for composite rules and final results. Replays saved before this change may lack these fields.
+
+## Research preferences
+
+Use `GET /api/investors` for the public catalogue. Save one field at a time with authenticated `PUT /api/me/profile`, such as `{"investor":"Jim Simons"}`. Custom accepts a `philosophy` of up to 500 characters. Set `investor` to null for neutral analysis. Restore the selection from `GET /api/me/home`.
+
+Idea creation, clarification, research, proposals, strategy details, edits, replay, comparisons, stress tests and explanations can include an optional `analysis` object. The council returns up to three views, with the selected investor first. Display the investor and source on each response. Use `understood.source` for extraction and `analysis.source` for the research question and counterargument. These can differ. Indicators identify items to investigate. A listed indicator alone does not establish that the data is available.
+
+After changing lenses, use `POST /api/ideas/{id}/research` with `{request_id}` or the existing strategy explanation endpoint to review the same idea. Explicit user choices take precedence over candidate ranking. No profile update triggers a trade.
+
+A switch from Simulation or Watch to Testnet requires a patch that explicitly supplies `symbol`, `side`, `amount` and `entry` alongside the mode, followed by a new replay and confirmation. An unqualified change of mode returns HTTP 422.
