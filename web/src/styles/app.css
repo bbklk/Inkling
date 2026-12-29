@@ -4,6 +4,23 @@
  * Ink (cobalt, solid) is anything exact: a confirmed value, a real fill.
  * Lemon marks what the reader can change with their hands.
  */
+/*
+ * Instrument Serif draws its 1 like a lowercase l, so "$100" reads as "$l00". Figures inside
+ * serif text come from the sans instead: this face covers only the ten digits and is first in
+ * the serif stack, so every other character still falls through to the serif. It is the sans
+ * at its narrowest width, which sits closer to the serif's proportions.
+ */
+@font-face {
+  font-family: 'Inkling Figures';
+  font-style: normal;
+  font-weight: 400 700;
+  font-stretch: 75% 100%;
+  font-display: swap;
+  src: url('@fontsource-variable/instrument-sans/files/instrument-sans-latin-standard-normal.woff2') format('woff2-variations');
+  unicode-range: U+30-39;
+  size-adjust: 94%;
+}
+
 :root {
   --paper: #ffffff;
   --ink: #171717;
@@ -17,7 +34,7 @@
   --rule: #e3e5ea;
   --wash: #f4f5f7;
 
-  --serif: 'Instrument Serif', 'Iowan Old Style', 'Times New Roman', serif;
+  --serif: 'Inkling Figures', 'Instrument Serif', 'Iowan Old Style', 'Times New Roman', serif;
   --sans: 'Instrument Sans Variable', 'Instrument Sans', system-ui, -apple-system, 'Segoe UI', sans-serif;
 
   --t-13: 0.8125rem;
@@ -34,7 +51,8 @@
 }
 
 *, *::before, *::after { box-sizing: border-box; }
-html { -webkit-text-size-adjust: 100%; text-size-adjust: 100%; }
+/* The width only reaches the figures face above: the text faces have a single width. */
+html { -webkit-text-size-adjust: 100%; text-size-adjust: 100%; font-stretch: 80%; }
 html, body { margin: 0; }
 body {
   font-family: var(--sans);
