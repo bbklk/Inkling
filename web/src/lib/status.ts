@@ -7,7 +7,8 @@ const table: Record<string, Omit<StatusView, 'kind'> & { kind?: MarkKind }> = {
   READY: { label: 'Draft', detail: 'Not running. Nothing happens until you review and start it.', running: false, final: false, kind: 'suggestion' },
   AWAITING_CONFIRMATION: { label: 'Draft', detail: 'Not running. Nothing happens until you review and start it.', running: false, final: false, kind: 'suggestion' },
   ACTIVE: { label: 'Watching the price', detail: 'Started. The server checks the price for you, even after you log out.', running: true, final: false, kind: 'waiting' },
-  MONITORING: { label: 'Watching the price', detail: 'The server checks the price for you, even after you log out.', running: true, final: false, kind: 'waiting' },
+  // The server's name for a filled entry whose position is open and being watched for its exit.
+  MONITORING: { label: 'Filled, position open', detail: 'The order filled. The server watches the position until its exit, even after you log out.', running: true, final: false },
   TRIGGERED: { label: 'Condition met', detail: 'Your condition was met. The order is being prepared.', running: true, final: false, kind: 'waiting' },
   ORDER_SUBMITTED: { label: 'Order sent', detail: 'The order was sent. Waiting for the exchange to confirm it.', running: true, final: false, kind: 'waiting' },
   RECONCILING: { label: 'Checking the order', detail: 'The exchange has not confirmed the order yet. It will not be sent twice.', running: true, final: false, kind: 'waiting' },
@@ -18,6 +19,7 @@ const table: Record<string, Omit<StatusView, 'kind'> & { kind?: MarkKind }> = {
   CLOSED: { label: 'Closed', detail: 'The position was closed. This run is finished.', running: false, final: true, kind: 'stopped' },
   CANCELLED: { label: 'Cancelled', detail: 'Cancelled before it traded.', running: false, final: true, kind: 'stopped' },
   EXPIRED: { label: 'Expired', detail: 'The deadline passed and the condition was never met. Nothing was bought.', running: false, final: true, kind: 'stopped' },
+  PRECHECK_FAILED: { label: 'Not sent', detail: 'A check before sending the order failed, so nothing was sent.', running: false, final: true, kind: 'problem' },
   REJECTED: { label: 'Rejected', detail: 'The order was refused. Nothing was bought.', running: false, final: true, kind: 'problem' },
 }
 
