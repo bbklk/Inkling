@@ -29,7 +29,10 @@ const older = (over: Partial<Summary> = {}): Summary => ({
 })
 
 const post = (id: string, over: Partial<Post> = {}): Post => ({
-  id, creator: 'alex', title: `Post ${id}`, version: 1, fee_pct: '1', plan: plan(), demo: false, created_at: 1000, theme: 'Crypto', ...over,
+  id, creator: 'alex', title: `Post ${id}`, version: 1, fee_pct: '1', plan: plan(), demo: false, created_at: 1000, theme: 'Crypto',
+  activity_label: 'Registered users with simulated capital', simulated_activity: false,
+  registered_activity: { follower_count: 0, following_amount: '0.00', remix_count: 0 },
+  ...over,
 })
 
 describe('reading a replay', () => {
