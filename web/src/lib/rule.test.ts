@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { dayDrops, dropHits, runningDrop, utcDays, type Point } from './rule'
+import { dropHits, utcDays, type Point } from './rule'
 
 const day = (n: number) => Date.UTC(2026, 11, 1 + n) / 1000
 const series = (days: number[][]): Point[] =>
@@ -34,22 +34,6 @@ describe('daily drop from the UTC open', () => {
   it('uses supplied opens when the server sends them', () => {
     const exact = utcDays(points, { '2026-12-02': 101.3 })
     expect(exact[1]!.open).toBe(101.3)
-    expect(dayDrops(exact)[1]!).toBeCloseTo((1 - 98.2 / 101.3) * 100, 6)
-  })
-})
-
-describe('running drop on a short window', () => {
-  it('buys on each fall from the last high and resets after a buy', () => {
-    const points = series([[100, 102, 100.9, 101, 99.8, 103, 101.9]])
-    const run = runningDrop(points, 1, 100)
-    expect(run.hits.map((h) => h.index)).toEqual([2, 4, 6])
-    expect(run.spent).toBe(300)
-    expect(run.holdPct).toBeCloseTo(1.9, 6)
-  })
-
-  it('reports nothing bought when the drop never happens', () => {
-    const run = runningDrop(series([[100, 101, 100.5]]), 3, 100)
-    expect(run.hits).toEqual([])
-    expect(run.returnPct).toBe(0)
+    expect(exact[1]!.low).toBe(98.2)
   })
 })

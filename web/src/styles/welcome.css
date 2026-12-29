@@ -1,0 +1,115 @@
+/*
+ * The welcome page. The first screen is the product in one picture: a rule written as a
+ * sentence, its controls in lemon, replayed along one edge-to-edge price line, and answered
+ * underneath. Pencil is what the browser estimates under a drag; ink is what the server ran.
+ */
+.wel-first { min-height: 100svh; display: flex; flex-direction: column; }
+.wel-main { flex: 1 1 auto; display: flex; flex-direction: column; }
+
+/* ── The question and the rule ───────────────────────────────────────────── */
+.wel-copy { position: relative; padding: clamp(14px, 3.6vh, 40px) var(--gutter) 0; }
+.wel-copy h1 {
+  font-family: var(--serif); font-weight: 400;
+  font-size: clamp(48px, min(6.9vw, 11.4vh), 104px); line-height: 0.98; letter-spacing: -0.022em;
+}
+.wel-say {
+  font-family: var(--serif); font-size: clamp(26px, min(3.05vw, 5vh), 45px); line-height: 1.27; letter-spacing: -0.01em;
+  margin-top: clamp(10px, 2.3vh, 24px);
+}
+/* The sentence breaks at its comma on a wide screen, so no word changes line while a number is dragged. */
+.wel-say br { display: none; }
+@media (min-width: 1100px) { .wel-say br { display: inline; } }
+.wel-nudge { display: inline-block; }
+.wel-hint { font-size: var(--t-13); color: var(--graphite); margin-top: clamp(4px, 1vh, 10px); }
+
+/* ── The curve ───────────────────────────────────────────────────────────── */
+.wel-plot { position: relative; flex: 1 1 auto; min-height: clamp(200px, 30vh, 300px); margin-top: clamp(2px, 1.2vh, 14px); overflow: hidden; }
+.wel-plot .curve { position: absolute; inset: 0; }
+.wel-waiting { position: absolute; left: var(--gutter); top: 50%; transform: translateY(-50%); }
+.wel-missing { position: absolute; left: var(--gutter); right: var(--gutter); top: 50%; transform: translateY(-50%); max-width: 720px; display: grid; gap: 12px; justify-items: start; }
+
+@media (prefers-reduced-motion: no-preference) {
+  /* Sketch: the pencil rule line comes in along its own length while the pen sets off. */
+  .wel-plot.is-arriving .curve .rule-line { animation: wel-sketch 560ms var(--m-ease) backwards; }
+  @keyframes wel-sketch { from { clip-path: inset(-8px 100% -8px -8px); } to { clip-path: inset(-8px); } }
+}
+
+/* ── The answer ──────────────────────────────────────────────────────────── */
+.wel-below {
+  display: grid; grid-template-columns: minmax(0, 1fr) minmax(300px, 500px); align-items: start;
+  gap: 0 clamp(32px, 5vw, 88px);
+  padding: clamp(8px, 1.6vh, 16px) var(--gutter) clamp(16px, 2.8vh, 30px);
+}
+.wel-answer {
+  font-family: var(--serif); font-size: clamp(24px, min(2.5vw, 4.1vh), 37px); line-height: 1.24; letter-spacing: -0.01em;
+  min-height: 2.48em;
+}
+.wel-money { display: block; }
+/* A figure the server ran is ink. The serif's 1 reads as an l, so figures are set in the sans. */
+.wel-figure {
+  font-family: var(--sans); font-weight: 600; font-size: 0.78em; letter-spacing: -0.015em; white-space: nowrap;
+  color: var(--cobalt);
+}
+/* A count the browser worked out under a drag is pencil until the server has run the rule. */
+.wel-figure.is-pencil {
+  color: var(--graphite);
+  text-decoration: underline dashed var(--pencil); text-decoration-thickness: 2px; text-underline-offset: 0.22em;
+}
+.wel-figure.is-loss { color: var(--coral-ink); }
+.wel .is-waiting { visibility: hidden; }
+.wel .is-stale { opacity: 0.42; }
+.wel-counted, .wel-money, .wel-run { transition: opacity var(--m-quick); }
+
+.wel-status { min-height: 20px; margin-top: 4px; font-size: var(--t-13); color: var(--graphite); line-height: 20px; }
+.wel-status .busy { font-size: var(--t-13); }
+.wel-pencil-note { display: inline-flex; align-items: center; gap: 8px; }
+.wel-pencil-note::before { content: ''; width: 34px; border-top: 2px dashed var(--pencil); }
+
+.wel-next { display: flex; flex-wrap: wrap; align-items: center; gap: 12px 18px; margin-top: clamp(6px, 1.2vh, 12px); }
+.wel-next p { font-size: var(--t-15); line-height: 1.4; color: var(--graphite); max-width: 46ch; }
+
+.wel-fine { display: grid; gap: 10px; padding-top: 8px; font-size: var(--t-15); line-height: 1.45; }
+.wel-key { display: grid; gap: 4px; font-size: var(--t-13); color: var(--graphite); }
+.wel-key li { display: flex; align-items: center; gap: 9px; }
+.wel-key svg { flex: none; }
+.wel-key li:nth-child(2) svg { margin: 0 5px; }
+/* Room for the longest account of a run, so the chart above keeps its height from one answer to the next. */
+.wel-run { min-height: 7.25em; color: var(--graphite); }
+.wel-trouble { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 12px; align-items: start; min-height: 7.25em; }
+.wel-trouble .notice { padding: 9px 12px; font-size: var(--t-13); line-height: 1.45; }
+.wel-pending { color: var(--graphite); }
+.wel-source { grid-column: 1 / -1; margin-top: clamp(10px, 1.8vh, 18px); font-size: var(--t-13); color: var(--graphite); min-height: 1.5em; }
+
+/* ── Below the fold ──────────────────────────────────────────────────────── */
+.wel-how, .wel-yours { border-top: 1px solid var(--rule); padding: clamp(48px, 9vh, 104px) var(--gutter); }
+.wel-how h2, .wel-yours h2 {
+  font-family: var(--serif); font-weight: 400;
+  font-size: clamp(36px, 4.6vw, 68px); line-height: 1.02; letter-spacing: -0.02em;
+}
+.wel-lead { margin-top: 14px; max-width: 52ch; font-size: var(--t-20); line-height: 1.4; color: var(--graphite); }
+
+/* The four marks stand on one line that runs from pencil to ink, and turns where the reader confirms. */
+.wel-path { position: relative; margin-top: clamp(44px, 8vh, 80px); }
+.wel-path-line { position: absolute; left: 0; top: 10px; width: 100%; height: 2px; overflow: visible; }
+.wel-confirm { position: absolute; left: 50%; top: -22px; transform: translateX(-50%); font-size: var(--t-13); color: var(--graphite); white-space: nowrap; }
+.wel-confirm::after { content: ''; position: absolute; left: 50%; top: 24px; width: 1.5px; height: 16px; margin-left: -0.75px; background: var(--ink); }
+.wel-path ol { position: relative; display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 28px clamp(24px, 3.4vw, 60px); }
+.wel-stop { display: inline-block; padding-right: 10px; background: var(--paper); }
+.wel-path h3 { margin-top: 16px; font-family: var(--serif); font-weight: 400; font-size: var(--t-26); line-height: 1.15; letter-spacing: -0.01em; }
+.wel-path li p { margin-top: 8px; font-size: var(--t-15); line-height: 1.5; color: var(--graphite); max-width: 34ch; }
+
+/* Things a person might write: still pencil, because nobody has agreed to anything. */
+.wel-examples { margin-top: clamp(24px, 4.5vh, 44px); display: grid; gap: 10px; justify-items: start; }
+.wel-examples li {
+  font-family: var(--serif); font-size: clamp(24px, 2.7vw, 40px); line-height: 1.22; letter-spacing: -0.01em; color: var(--graphite);
+  border-bottom: 1.5px dashed var(--pencil); padding-bottom: 2px;
+}
+.wel-examples li::before { content: '\201C'; }
+.wel-examples li::after { content: '\201D'; }
+.wel-yours .wel-next { margin-top: clamp(28px, 5vh, 48px); }
+
+@media (max-width: 900px) {
+  .wel-below { grid-template-columns: minmax(0, 1fr); gap: 16px; }
+  .wel-path ol { grid-template-columns: minmax(0, 1fr); }
+  .wel-path-line, .wel-confirm { display: none; }
+}
