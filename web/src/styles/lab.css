@@ -1,89 +1,173 @@
 /*
  * Challenge this strategy.
- * One order down the page: your plan, the race, the case against, ways to improve, stress.
- * The reader's own line is ink, every alternative is pencil until the reader picks it.
+ * Three scenes down the page: the parallel universe (every rule leaving one knot and running
+ * through the same 30 days), the council table, and the stress test.
+ * Pencil is a maybe and moves; ink is what the replay recorded and holds still.
  */
-.lab { --lab-measure: 720px; --lab-axis: 96px; }
+.page.lab { --lab-measure: 720px; max-width: none; padding-top: clamp(6px, 1.2vh, 14px); }
 
 /* ── The plan ────────────────────────────────────────────────────────────── */
-.lab-top { display: grid; grid-template-columns: minmax(0, 1fr) minmax(260px, 330px); gap: 14px 56px; align-items: end; }
-.lab-back { display: inline-flex; align-items: center; min-height: 32px; font-size: var(--t-15); text-underline-offset: 4px; text-decoration-thickness: 1.5px; }
-.lab-title { font-family: var(--serif); font-weight: 400; font-size: clamp(40px, 6.6vh, 62px); line-height: 1; letter-spacing: -0.02em; margin-top: 4px; }
-.lab-plan { font-family: var(--serif); font-size: clamp(23px, 3.5vh, 32px); line-height: 1.2; letter-spacing: -0.01em; margin-top: clamp(8px, 1.4vh, 14px); }
-.lab-status { margin-top: 8px; color: var(--graphite); }
-.lab-promise { color: var(--graphite); padding-bottom: 2px; }
-.lab-promise .mark { color: var(--ink); }
+.lab-top { display: grid; grid-template-columns: minmax(0, 1fr) minmax(280px, 400px); gap: 6px 56px; align-items: end; }
+.lab-back { display: inline-flex; align-items: center; min-height: 28px; font-size: var(--t-13); text-underline-offset: 4px; text-decoration-thickness: 1.5px; }
+.lab-title { font-family: var(--serif); font-weight: 400; font-size: clamp(28px, 4.4vh, 42px); line-height: 1.02; letter-spacing: -0.02em; }
+.lab-plan { font-family: var(--serif); font-size: clamp(19px, 2.7vh, 25px); line-height: 1.2; letter-spacing: -0.01em; margin-top: 4px; max-width: 980px; text-wrap: pretty; }
+.lab-top-side { display: grid; gap: 4px; justify-items: start; }
+.lab-status { color: var(--graphite); font-size: var(--t-13); gap: 4px 14px; }
+.lab-promise { color: var(--graphite); text-wrap: pretty; }
 .lab-fresh { grid-column: 1 / -1; max-width: 980px; }
 .lab-gap { margin-top: 16px; }
 
-.lab-section { margin-top: clamp(64px, 11vh, 112px); border-top: 1.5px solid var(--ink); padding-top: 20px; }
-/* The race sits right under the plan it questions, so the whole run plays inside the first screen. */
-.lab-section.lab-first { margin-top: clamp(16px, 2.8vh, 28px); padding-top: clamp(12px, 2vh, 18px); display: grid; grid-template-columns: minmax(0, 5fr) minmax(0, 7fr); column-gap: 56px; align-items: end; }
-.lab-first > * { grid-column: 1 / -1; }
-.lab-first > .lab-h2 { grid-column: 1; margin-bottom: 0; font-size: clamp(26px, 3.9vh, 38px); }
-.lab-first > .lab-compare { display: contents; }
-.lab-first > .lab-compare > * { grid-column: 1 / -1; }
-.lab-first > .lab-compare > .lab-race-note { grid-column: 2; }
+.lab-scene { margin-top: clamp(72px, 12vh, 124px); }
+.lab-scene.lab-first { margin-top: clamp(2px, 0.8vh, 10px); }
+.lab-scene > .busy { margin-top: 12px; }
+.lab-without { margin-top: 10px; }
+.lab-scene-head { display: grid; grid-template-columns: minmax(0, 5fr) minmax(0, 6fr); gap: 8px 56px; align-items: end; border-top: 1.5px solid var(--ink); padding-top: 16px; }
+.lab-stress-scene { border-top: 1.5px solid var(--ink); padding-top: 16px; }
 .lab-failed { display: grid; gap: 12px; justify-items: start; max-width: var(--lab-measure); margin-top: 14px; }
-.lab-section > .busy, .lab-section > .empty { max-width: var(--lab-measure); }
-.lab-h2 { font-family: var(--serif); font-weight: 400; font-size: clamp(30px, 3.2vw, 44px); line-height: 1.06; letter-spacing: -0.016em; margin-bottom: 12px; }
-.lab-h3 { font-family: var(--serif); font-weight: 400; font-size: var(--t-26); line-height: 1.15; letter-spacing: -0.01em; }
+.lab-scene > .empty { max-width: var(--lab-measure); }
+.lab-h2 { font-family: var(--serif); font-weight: 400; font-size: clamp(30px, 3.2vw, 46px); line-height: 1.04; letter-spacing: -0.018em; }
 .lab-label { font-family: var(--sans); font-size: var(--t-13); font-weight: 600; color: var(--graphite); letter-spacing: 0; }
 .lab-copy { max-width: var(--lab-measure); }
 .lab-copy + .lab-copy { margin-top: 10px; }
-.lab-lede { color: var(--graphite); }
+.lab-lede { color: var(--graphite); text-wrap: pretty; }
 .lab-caveat { max-width: var(--lab-measure); margin-top: 16px; }
 .lab-failnote { margin-top: 10px; }
+.lab-reason { max-width: none; }
 
-/* ── The race ────────────────────────────────────────────────────────────── */
-.lab-race-note { max-width: none; color: var(--graphite); }
-.lab-race-note .mark { color: var(--ink); }
-.lab-figure { margin-top: clamp(8px, 1.6vh, 16px); }
-.lab-chart { position: relative; width: 100%; height: clamp(250px, 41vh, 400px); }
-.lab-chart svg { width: 100%; height: 100%; overflow: visible; }
-/* While the answer is on its way the chart keeps its place: the starting line, and nothing on it yet. */
-.lab-chart-wait { display: flex; align-items: flex-end; padding: 0 0 34px var(--lab-axis); }
-.lab-chart-wait::before { content: ''; position: absolute; left: var(--lab-axis); right: 0; top: 46%; border-top: 1.5px dashed var(--pencil); }
-.lab-line { fill: none; stroke-linejoin: round; stroke-linecap: round; }
-.lab-line.pencil { stroke: var(--pencil); stroke-width: 1.15; }
-.lab-line.ink { stroke: var(--ink); stroke-width: 1.9; }
-.lab-line.current { stroke: var(--cobalt); stroke-width: 2.4; }
-.lab-line.ghost { stroke: var(--rule); stroke-width: 1.15; }
-.lab-startline { fill: none; stroke: var(--pencil); stroke-width: 1.2; stroke-dasharray: 2 5; stroke-linecap: round; }
-.lab-startdot { fill: #fff; stroke: var(--ink); stroke-width: 1.6; }
-.lab-axis text, .lab-head text { font-size: 12px; fill: var(--graphite); font-variant-numeric: tabular-nums; stroke: #fff; stroke-width: 4px; paint-order: stroke; }
-.lab-head line { stroke: var(--ink); stroke-width: 1.25; }
-.lab-head text { fill: var(--ink); font-weight: 600; }
-.lab-end line { stroke: var(--pencil); stroke-width: 1; }
-.lab-end circle { fill: #fff; stroke: var(--graphite); stroke-width: 1.6; }
-.lab-end.ink circle { fill: var(--ink); stroke: #fff; stroke-width: 1.5; }
-.lab-end.current circle { fill: var(--cobalt); stroke: #fff; stroke-width: 1.5; }
-.lab-end text { font-size: 13px; font-variant-numeric: tabular-nums; fill: var(--graphite); stroke: #fff; stroke-width: 4px; paint-order: stroke; }
-.lab-end.ink text { fill: var(--ink); font-weight: 600; }
-.lab-end.current text { fill: var(--cobalt); font-weight: 600; }
-.lab-scrub { cursor: ew-resize; touch-action: pan-y; }
-.lab-scrub:focus-visible { outline: 2px solid var(--cobalt); outline-offset: 2px; }
-@media (prefers-reduced-motion: no-preference) {
-  /* A label gives way to its neighbour as their lines cross, instead of jumping. */
-  .lab-end-text { transition: transform 140ms var(--m-ease); }
-}
+/* ── The parallel universe ───────────────────────────────────────────────── */
+/* The stage runs edge to edge and, with the plan above and the verdict below, fills the first screen. */
+.lab-figure { position: relative; z-index: 1; margin: 0 calc(-1 * var(--gutter)); }
+.uni { position: relative; height: clamp(320px, calc(100vh - 372px), 680px); }
+.uni > svg { position: absolute; inset: 0; width: 100%; height: 100%; overflow: visible; touch-action: pan-y; user-select: none; -webkit-user-select: none; }
+/* While the answer is on its way the stage keeps its place: the starting level, and nothing on it yet. */
+.uni-wait { display: flex; align-items: center; padding: 56px 0 0 clamp(150px, 12.5vw, 190px); }
+.uni-wait::before { content: ''; position: absolute; left: clamp(150px, 12.5vw, 190px); right: 28%; top: 50%; border-top: 1.5px dashed var(--pencil); }
+
+.uni-level { fill: none; stroke: var(--pencil); stroke-width: 1.2; stroke-dasharray: 1 7; stroke-linecap: round; }
+.uni-level-name, .uni-axis text, .uni-origin text, .uni-hair text { font-size: 12px; fill: var(--graphite); font-variant-numeric: tabular-nums; stroke: #fff; stroke-width: 4px; paint-order: stroke; }
+.uni-axis path { fill: none; stroke: var(--rule); stroke-width: 1.5; stroke-linecap: round; }
+.uni-origin .uni-origin-money { font-size: 15px; font-weight: 600; fill: var(--ink); }
+.uni-knot { fill: var(--ink); stroke: #fff; stroke-width: 2; }
+
+/* A strand behind the playhead: ink, exact, still. Yours is cobalt; the one pulled forward is black. */
+.uni-strand { fill: none; stroke-linejoin: round; pointer-events: none; }
+.uni-strand[data-matter='ink'].other { stroke: var(--graphite); stroke-width: 1.25; }
+.uni-strand[data-matter='ink'].yours { stroke: var(--cobalt); stroke-width: 2.5; }
+.uni-strand[data-matter='ink'].main { stroke: var(--ink); stroke-width: 3.2; }
+.uni.has-main .uni-strand[data-matter='ink'].other { stroke: var(--pencil); stroke-width: 1; }
+.uni-strand[data-matter='ink'].other.is-near { stroke: var(--ink); stroke-width: 2; }
+.uni-strand[data-matter='ink'].yours.is-near { stroke-width: 3.2; }
+/* The same strand ahead of the playhead: pencil, loose, and it tightens under the pointer. */
+.uni-pencil[data-matter='pencil'].yours { stroke: var(--graphite); stroke-width: 2.3; }
+.uni-pencil[data-matter='pencil'].is-near { stroke: #3c4048; stroke-width: 2.5; }
+.uni-pencil[data-matter='pencil'].main { stroke: #3c4048; stroke-width: 2.6; }
+.uni.has-main .uni-pencil[data-matter='pencil'].other:not(.is-near) { stroke-width: 1.2; opacity: 0.7; }
+.uni[data-head='end'] .uni-pencils, .uni[data-head='end'] .uni-alongs { visibility: hidden; }
+.uni-stem[data-matter='pencil'] { stroke-width: 1.2; }
+
+/* What is different about a strand, written along it while it is still only a possibility. */
+.uni-along { font-family: var(--serif); font-size: 19px; letter-spacing: 0.002em; fill: var(--graphite); stroke: #fff; stroke-width: 4px; paint-order: stroke; pointer-events: none; }
+.uni-along.yours, .uni-along.main, .uni-along.is-near { fill: var(--ink); }
+.uni-along .uni-figure { font-family: var(--sans); font-size: 15px; font-variant-numeric: tabular-nums; }
+.uni[data-head='mid'] .uni-alongs, .uni:not([data-head='start']) .uni-level-name { opacity: 0; }
+
+.uni-hair line { stroke: var(--ink); stroke-width: 1; }
+.uni-hair text { fill: var(--ink); font-weight: 600; }
+.uni[data-head='start'] .uni-hair { opacity: 0; }
+.uni-leader { fill: none; stroke: var(--ink); stroke-width: 1.2; stroke-dasharray: 1 5; stroke-linecap: round; pointer-events: none; }
+
+/* Each strand's name, and its gain or loss where the playhead cuts it. */
+.uni-tag { cursor: pointer; outline: none; }
+.uni-tag-dot { fill: #fff; stroke: var(--graphite); stroke-width: 1.6; }
+.uni-tag.yours .uni-tag-dot { fill: var(--cobalt); stroke: #fff; }
+.uni-tag.main .uni-tag-dot { fill: var(--ink); stroke: #fff; }
+.uni-tag-tick { stroke: var(--pencil); stroke-width: 1; }
+.uni-tag text { font-size: 13.5px; fill: var(--graphite); font-variant-numeric: tabular-nums; }
+.uni-tag[data-side='left'] text { text-anchor: end; }
+.uni-tag-name { font-weight: 500; }
+.uni-tag-value { font-weight: 600; fill: var(--ink); }
+.uni-tag.yours text, .uni-tag.yours .uni-tag-value { fill: var(--cobalt); font-weight: 600; }
+.uni-tag.main text, .uni-tag.main .uni-tag-value, .uni-tag.is-near .uni-tag-name { fill: var(--ink); font-weight: 600; }
+.uni-tag-ring { fill: #fff; fill-opacity: 0.86; stroke: none; }
+.uni-tag:focus-visible .uni-tag-ring { stroke: var(--cobalt); stroke-width: 2; }
+
+/* The playhead is taken by its lemon handle on the dates. */
+.lab-scrub { fill: transparent; cursor: ew-resize; touch-action: pan-y; outline: none; }
+.lab-scrub:focus-visible { stroke: var(--cobalt); stroke-width: 2; }
+.uni-grip { pointer-events: none; }
+.uni-grip circle { fill: var(--lemon); stroke: var(--ink); stroke-width: 1.5; }
+.uni-grip path { fill: none; stroke: var(--ink); stroke-width: 1.5; stroke-linecap: round; }
+
+/* Changes that were not run wait at the knot, where a new strand could grow. */
+.uni-buds { position: absolute; inset: 0; pointer-events: none; }
+.uni-buds > li { position: absolute; transform: translate(-100%, -50%); pointer-events: auto; }
+.uni-bud { display: inline-flex; align-items: center; gap: 8px; min-height: 28px; padding: 0 0 0 8px; border: 0; background: none; font-size: var(--t-13); color: var(--graphite); text-align: right; white-space: nowrap; border-radius: 6px; }
+.uni-bud-dot { order: 2; flex: none; width: 13px; height: 13px; margin-right: -6.5px; border-radius: 50%; background: var(--lemon); border: 1.5px solid var(--ink); }
+.uni-bud-name { text-decoration: underline dashed var(--pencil) 1.5px; text-underline-offset: 4px; background: #fff; }
+.uni-bud:hover .uni-bud-name, .uni-bud[aria-expanded='true'] .uni-bud-name { color: var(--ink); text-decoration-style: solid; text-decoration-color: currentColor; }
+.uni-bud[aria-expanded='true'] .uni-bud-name { font-weight: 600; }
+
+/* What one strand would mean, opened beside it. It may run a little past the stage; the way to take it stays in view. */
+.uni-panel { position: absolute; top: 6px; max-height: calc(100% + 104px); overflow-y: auto; overscroll-behavior: contain; display: grid; gap: 8px; align-content: start; padding: 12px 16px 0; background: #fff; border: 1.5px solid var(--ink); border-radius: 12px; z-index: 2; }
+.uni-panel.is-bud { border-style: dashed; border-color: var(--graphite); }
+.uni-panel-top { display: flex; align-items: baseline; justify-content: space-between; gap: 12px; }
+.uni-panel-name { font-family: var(--serif); font-weight: 400; font-size: 28px; line-height: 1.05; letter-spacing: -0.012em; }
+.uni-panel-close { flex: none; min-height: 28px; padding: 0; border: 0; background: none; font-size: var(--t-13); color: var(--graphite); text-decoration: underline; text-underline-offset: 3px; }
+.uni-panel-close:hover { color: var(--ink); }
+.uni-panel-becomes { font-size: 0.875rem; line-height: 1.4; text-wrap: pretty; }
+.uni-panel-result { display: grid; gap: 4px; padding-top: 8px; border-top: 1px solid var(--rule); }
+.uni-panel-figure { display: flex; align-items: baseline; gap: 4px 10px; flex-wrap: wrap; }
+.uni-panel-figure b { font-size: 28px; line-height: 1.05; font-weight: 600; letter-spacing: -0.015em; }
+.uni-panel-figure > span { color: var(--graphite); }
+.uni-panel-figure .mark { color: var(--ink); }
+.uni-panel-result .small { font-size: 0.875rem; line-height: 1.4; }
+.uni-panel-open { padding: 7px 10px; border-radius: 8px; background: var(--wash); line-height: 1.4; }
+.uni-panel-act { position: sticky; bottom: 0; display: grid; gap: 6px; justify-items: start; padding: 8px 0 12px; background: #fff; border-top: 1px solid var(--rule); }
+.uni-panel-act:empty { padding: 0 0 12px; border-top: 0; }
+.uni-panel-why { display: grid; gap: 4px; }
+.uni-panel .lab-diff { gap: 4px; font-size: var(--t-13); }
+.uni-panel .lab-diff > div { grid-template-columns: 5.6em minmax(0, 1fr); }
+.uni-panel .lab-diff del { font-size: 12px; }
+
+/* The words under the stage keep clear of the room a pulled strand opens into. */
+.uni-after { display: grid; gap: 10px; align-content: start; margin-top: clamp(2px, 0.8vh, 8px); margin-right: clamp(290px, 27vw - 30px, 370px); min-height: 104px; }
+.uni-said { display: grid; gap: 6px; align-content: start; }
+.uni-invite, .lab-verdict { font-family: var(--serif); font-size: clamp(22px, 3.2vh, 30px); line-height: 1.14; letter-spacing: -0.012em; max-width: 900px; text-wrap: pretty; }
+.lab-verdict:empty { display: none; }
+.lab-verdict > span { display: block; }
+.uni-caption { max-width: 900px; text-wrap: pretty; }
+.uni-caption .mark { color: var(--ink); }
+.uni-controls { display: flex; flex-wrap: wrap; gap: 8px 16px; align-items: center; }
+/* The next thing to touch is lemon. */
+.uni-controls .btn.ink { background: var(--lemon); border-color: var(--ink); color: var(--ink); }
+.uni-speed { display: inline-flex; align-items: baseline; gap: 2px; margin-left: 6px; }
+.uni-speed::before { content: 'Speed'; margin-right: 6px; font-size: var(--t-13); color: var(--graphite); }
+.uni-speed button { min-width: 30px; min-height: 32px; padding: 0 4px; border: 0; background: none; font-size: var(--t-13); font-weight: 500; color: var(--graphite); font-variant-numeric: tabular-nums; text-decoration: underline dashed var(--pencil) 1.5px; text-underline-offset: 4px; }
+.uni-speed button[aria-pressed='true'] { color: var(--ink); font-weight: 700; text-decoration-style: solid; text-decoration-color: currentColor; }
+/* The reader's own fills: a dot in a dashed ring, as a simulated fill is marked everywhere else. Each is on the page only once the playhead has reached it. */
+.uni-records > * { visibility: hidden; pointer-events: none; }
+.uni-fill-ring { fill: #fff; stroke: var(--cobalt); stroke-width: 1.6; stroke-dasharray: 3 2; }
+.uni-fill-dot { fill: var(--cobalt); }
+.uni-fill.sell .uni-fill-dot { fill: #fff; stroke: var(--cobalt); stroke-width: 1.6; }
+.uni-deepest { fill: none; stroke: var(--coral); stroke-width: 2; stroke-linecap: round; }
+.uni-controls .actions:empty { display: none; }
+.uni-goto { display: inline-flex; flex-wrap: wrap; align-items: baseline; gap: 2px 12px; }
+.uni-goto button { min-height: 32px; padding: 0; border: 0; background: none; font-size: var(--t-13); font-weight: 600; color: var(--ink); text-decoration: underline dashed var(--pencil) 1.5px; text-underline-offset: 4px; }
+.uni-goto button:hover { text-decoration-style: solid; text-decoration-color: currentColor; }
+.uni-moment { max-width: 900px; font-size: var(--t-13); line-height: 1.5; font-variant-numeric: tabular-nums; text-wrap: pretty; }
+.uni-moment .mark { color: var(--ink); }
+.uni-moment-risk { color: var(--coral-ink); }
+.uni-details { margin-top: 10px; }
+.uni-details > summary { cursor: pointer; width: fit-content; padding: 6px 0; font-size: var(--t-13); font-weight: 600; color: var(--graphite); text-decoration: underline dashed var(--pencil) 1.5px; text-underline-offset: 5px; }
+.uni-details > summary:hover { color: var(--ink); }
+.uni-details[open] > summary { color: var(--ink); }
 
 .lab-swatch { flex: none; display: inline-block; vertical-align: -1px; }
 .lab-swatch path { fill: none; stroke-linecap: round; stroke-linejoin: round; stroke: var(--pencil); stroke-width: 1.4; }
 .lab-swatch.current path { stroke: var(--cobalt); stroke-width: 2.4; }
 .lab-swatch.ink path { stroke: var(--ink); stroke-width: 2.2; }
 
-.lab-after { display: grid; grid-template-columns: minmax(0, 1fr) minmax(240px, 320px); gap: 12px 56px; align-items: start; margin-top: clamp(6px, 1.2vh, 12px); }
-.lab-verdict { font-family: var(--serif); font-size: clamp(22px, 3.3vh, 31px); line-height: 1.16; letter-spacing: -0.012em; max-width: 860px; text-wrap: pretty; }
-.lab-verdict > span { display: block; }
-.lab-pending { visibility: hidden; }
-.lab-controls { display: grid; gap: 10px; justify-items: start; }
-
-/* The alternative the reader inked: what it would change, and the way to take it. */
-.lab-picked { display: grid; grid-template-columns: minmax(0, 5fr) minmax(0, 4fr) minmax(0, 3fr); gap: 14px 40px; align-items: start; margin-top: 28px; padding: 18px 0; border-top: 1.5px solid var(--ink); border-bottom: 1px solid var(--rule); }
-.lab-picked-act { display: grid; gap: 8px; justify-items: start; }
-
-.lab-tablebox { margin-top: 34px; overflow-x: auto; }
+.lab-tablebox { margin-top: 10px; overflow-x: auto; }
 .lab-tablebox:focus-visible { outline-offset: 4px; }
 .lab-tablebox + .lab-copy { margin-top: 12px; max-width: 900px; }
 .lab-table { width: 100%; min-width: 1040px; border-collapse: collapse; table-layout: fixed; font-size: var(--t-15); }
@@ -112,61 +196,89 @@ button.lab-name:disabled { cursor: not-allowed; color: var(--graphite); text-dec
 .lab-check { display: grid; place-items: center; width: 40px; height: 40px; margin-left: -10px; cursor: pointer; }
 .lab-check input { width: 20px; height: 20px; margin: 0; accent-color: var(--cobalt); cursor: pointer; }
 
-/* ── The case against ────────────────────────────────────────────────────── */
-.lab-against { margin-top: 22px; }
-.lab-objection { display: grid; grid-template-columns: minmax(0, 7fr) minmax(0, 5fr); gap: 28px 64px; align-items: start; }
-.lab-who { max-width: 600px; }
-.lab-who .mark { margin-right: 4px; }
-/* The one sentence the page puts its weight behind. It is the server's, and it is never cut short. */
-.lab-claim { font-family: var(--serif); font-size: clamp(38px, 4.4vw, 64px); line-height: 1.03; letter-spacing: -0.02em; margin-top: 16px; text-wrap: balance; }
-.lab-rests { margin-top: clamp(24px, 4vh, 40px); max-width: 600px; display: grid; gap: 6px; }
-.lab-rests-text { font-size: var(--t-20); line-height: 1.4; }
-.lab-method-change { margin-top: 18px; }
-.lab-method-change a, .lab-choose a { text-underline-offset: 3px; }
-.lab-objection-note .ana { margin-top: 0; }
-/* The method's note ends with its case against. Here that sentence is the one set large beside it, so it is not said twice. */
-.lab-objection-note .ana > h3:last-of-type, .lab-objection-note .ana > h3:last-of-type + p { display: none; }
-.lab-against > .busy, .lab-against > .lab-failed { margin-top: 18px; }
-.lab-choose { margin-top: 22px; }
-.lab-others { margin-top: clamp(36px, 6vh, 60px); }
-.lab-others .lab-h3 { font-family: var(--sans); font-size: var(--t-15); font-weight: 600; color: var(--graphite); letter-spacing: 0; margin-bottom: 10px; }
-.lab-other-list > li { border-top: 1px solid var(--rule); }
-.lab-other-list > li:last-child { border-bottom: 1px solid var(--rule); }
-.lab-other { display: grid; grid-template-columns: minmax(170px, 230px) minmax(0, 1fr) auto; gap: 4px 32px; align-items: baseline; width: 100%; padding: 16px 0; border: 0; background: none; text-align: left; }
-.lab-other-who { font-size: var(--t-15); color: var(--graphite); }
-.lab-other-claim { font-family: var(--serif); font-size: var(--t-26); line-height: 1.18; letter-spacing: -0.01em; }
-.lab-other-reading { font-size: var(--t-17, 17px); line-height: 1.5; max-width: 68ch; text-wrap: pretty; }
-.lab-other-go { font-size: var(--t-13); font-weight: 600; text-decoration: underline; text-decoration-thickness: 1.5px; text-underline-offset: 4px; white-space: nowrap; }
-.lab-other:hover .lab-other-claim { text-decoration: underline; text-decoration-thickness: 1.5px; text-underline-offset: 5px; }
-.lab-other:hover .lab-other-go { color: var(--cobalt); }
-@media (prefers-reduced-motion: no-preference) {
-  /* An objection the reader asks for travels up to take the leading place; the one it replaces travels down. */
-  ::view-transition-group(lab-view-0), ::view-transition-group(lab-view-1), ::view-transition-group(lab-view-2) { animation-duration: 420ms; animation-timing-function: var(--m-ease); }
-}
-
-/* ── Ways to improve ─────────────────────────────────────────────────────── */
-.lab-better-count { margin-top: 14px; font-weight: 600; }
-.lab-changes { margin-top: 22px; }
-.lab-change { display: grid; grid-template-columns: minmax(0, 4fr) minmax(0, 5fr) minmax(0, 4fr); gap: 16px 48px; align-items: start; padding: 26px 0; border-top: 1px solid var(--rule); }
-.lab-changes > .lab-change:first-child { border-top-color: var(--ink); }
-.lab-changes > .lab-change:last-child { border-bottom: 1px solid var(--rule); }
-.lab-change-title { font-family: var(--serif); font-weight: 400; font-size: clamp(26px, 2.5vw, 34px); line-height: 1.1; letter-spacing: -0.012em; }
-.lab-change-what > .lab-copy { margin-top: 8px; }
-.lab-change-how { display: grid; gap: 12px; }
-.lab-reason { max-width: none; }
-.lab-change-then { display: grid; gap: 8px; justify-items: start; }
-.lab-change-result b { font-size: var(--t-26); font-weight: 600; letter-spacing: -0.01em; }
-.lab-change-then .actions { margin-top: 6px; }
 .lab-diff { display: grid; gap: 7px; font-size: var(--t-15); }
 .lab-diff > div { display: grid; grid-template-columns: 7.4em minmax(0, 1fr); gap: 0 12px; align-items: baseline; }
 .lab-diff dt { font-size: var(--t-13); color: var(--graphite); }
 .lab-diff del { margin-left: 4px; font-size: var(--t-13); }
-.lab-more { margin-top: 18px; }
-.lab-more > summary { cursor: pointer; width: fit-content; padding: 8px 0; font-size: var(--t-15); font-weight: 600; text-decoration: underline; text-decoration-style: dashed; text-decoration-color: var(--pencil); text-decoration-thickness: 1.5px; text-underline-offset: 5px; }
-.lab-more .lab-changes { margin-top: 10px; }
-.lab-more .lab-changes > .lab-change:first-child { border-top-color: var(--rule); }
-.lab-better > .busy, .lab-better > .empty { margin-top: 18px; }
-.lab-better > .small { margin-top: 12px; }
+
+/* ── The council table ───────────────────────────────────────────────────── */
+.council { display: grid; grid-template-columns: minmax(0, 57fr) minmax(0, 43fr); gap: 0 44px; align-items: start; margin-top: 6px; }
+/* The table stays in view while the speaking method's words are read. */
+.council-table { position: sticky; top: 8px; height: clamp(520px, calc(100vh - 120px), 680px); }
+.council-table > svg { position: absolute; inset: 0; width: 100%; height: 100%; overflow: visible; }
+.council-rim { fill: none; stroke: var(--pencil); stroke-width: 1.5; stroke-dasharray: 1 7; stroke-linecap: round; }
+.council-line { fill: none; stroke-linejoin: round; }
+.council-line[data-matter='ink'] { stroke-width: 2.4; }
+.council-line.is-waiting { stroke-dasharray: 2 6; }
+.council-line-name { font-size: 12px; fill: var(--cobalt); font-weight: 600; }
+.council-under { position: absolute; left: 0; right: 0; bottom: 0; display: grid; gap: 2px; justify-items: center; text-align: center; color: var(--graphite); }
+.council-under b { color: var(--ink); font-weight: 600; }
+.council-under .mark { color: var(--ink); }
+
+/* A mark is commentary in a method's own hand: always pencil until the reader takes its change. */
+.council-stroke[data-matter='pencil'] { stroke: var(--graphite); stroke-width: 2; }
+.council-ink { fill: none; stroke: var(--ink); stroke-width: 2.3; stroke-linecap: round; stroke-linejoin: round; stroke-dasharray: 1; stroke-dashoffset: 1; }
+.council-mark.is-leaving { opacity: 0; }
+.council-mark.is-absorbing .council-ink { stroke-dashoffset: 0; }
+.council-mark.is-absorbing .council-stroke { opacity: 0; }
+@media (prefers-reduced-motion: no-preference) {
+  /* The mark of the method that spoke before lifts off the line as the table turns. */
+  .council-mark.is-leaving { animation: council-lift 460ms var(--m-ease) both; }
+  /* A change the reader takes: ink runs along the mark, then the mark folds into the line. */
+  .council-mark.is-absorbing { animation: council-fold 360ms 540ms var(--m-ease) forwards; }
+  .council-mark.is-absorbing .council-ink { animation: council-ink 520ms var(--m-ease) both; }
+  .council-mark.is-absorbing .council-stroke { transition: opacity 200ms 380ms; }
+  @keyframes council-lift { from { opacity: 1; transform: none; } to { opacity: 0; transform: translate(-8px, -30px) rotate(-3deg); } }
+  @keyframes council-ink { from { stroke-dashoffset: 1; } to { stroke-dashoffset: 0; } }
+  @keyframes council-fold { to { opacity: 0; transform: scale(1, 0.04); } }
+}
+
+.council-seats { position: absolute; inset: 0; pointer-events: none; }
+.council-seat { position: absolute; left: 0; top: 0; width: 140px; text-align: center; pointer-events: auto; will-change: transform; }
+.council-seat > button, .council-vacant { display: grid; justify-items: center; gap: 5px; width: 100%; padding: 4px 2px 6px; border: 0; background: none; border-radius: 12px; color: var(--graphite); }
+.council-seat > button:disabled { cursor: default; }
+.council-face { display: grid; place-items: center; width: 84px; height: 84px; border-radius: 50%; border: 1.5px solid transparent; background: #fff; }
+.council-seat > button:hover .council-face { border-color: var(--pencil); }
+.council-seat.is-speaking > button { color: var(--ink); }
+.council-seat.is-speaking .council-face { border-color: var(--ink); }
+.council-seat .cmp-caption { font-size: var(--t-13); line-height: 1.25; }
+.council-seat .cmp-caption span { font-size: 12px; }
+.council-seat:not(.is-speaking) .cmp-caption b { font-weight: 500; color: var(--graphite); }
+/* A seat with a preset example is pencil: dashed, grey, and marked, so it is never taken for a view of this plan. */
+.council-seat.is-example > button { color: var(--pencil); }
+.council-seat.is-example .council-face { border-style: dashed; border-color: var(--pencil); }
+.council-seat.is-example.is-speaking > button { color: var(--graphite); }
+.council-seat.is-example.is-speaking .council-face { border-color: var(--ink); }
+.council-seat.is-example .cmp-caption b { color: var(--graphite); font-weight: 500; }
+.council-example-tag { font-size: 11px; line-height: 1.3; color: var(--graphite); border-bottom: 1.5px dashed var(--pencil); }
+/* A seat nobody was sent a view for is drawn, in pencil, and left empty. */
+.council-chair { width: 64px; height: 64px; margin: 10px; border-radius: 50%; border: 1.5px dashed var(--pencil); }
+.council-seat.is-empty .cmp-caption b, .council-seat.is-empty .cmp-caption span { color: var(--pencil); font-weight: 400; }
+
+.council-words { display: grid; gap: 16px; align-content: start; min-width: 0; padding-top: 10px; }
+.council-voice { display: grid; gap: 10px; }
+.council-who .mark { margin-right: 4px; }
+.council-voice .ana { max-width: none; margin-top: 0; padding: 0; border-left: 0; }
+.council-voice .ana > h2 { font-size: var(--t-13); margin-bottom: 6px; }
+/* The question is the challenge, so it is the largest thing said at the table. */
+.council-voice .ana-ask { font-size: clamp(30px, 2.8vw, 42px); line-height: 1.05; letter-spacing: -0.018em; margin-bottom: 14px; }
+.council-change { display: grid; gap: 8px; padding-top: 14px; border-top: 1px solid var(--rule); justify-items: start; }
+.council-change-title { font-family: var(--serif); font-size: var(--t-26); line-height: 1.12; letter-spacing: -0.01em; }
+.council-turn { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 14px; padding-bottom: 14px; border-bottom: 1px solid var(--rule); }
+.council-turn .btn { background: var(--lemon); border-color: var(--ink); color: var(--ink); }
+.council-replay { display: grid; gap: 6px; padding-top: 14px; border-top: 1px solid var(--rule); }
+.council-replay-text { font-size: var(--t-17); line-height: 1.45; text-wrap: pretty; }
+.council-words > .busy, .council-words > .lab-failed { margin-top: 4px; }
+@media (prefers-reduced-motion: no-preference) {
+  .council-voice { animation: council-say 380ms var(--m-ease) both; }
+  .uni-panel { animation: uni-open 260ms var(--m-ease) both; }
+  .uni-buds > li { animation: uni-bud 420ms var(--m-ease) both; }
+  .uni-alongs, .uni-hair { transition: opacity 220ms var(--m-ease); }
+  .uni-strand[data-matter='ink'] { transition: stroke-width 160ms var(--m-ease), stroke 160ms var(--m-ease); }
+  @keyframes council-say { from { opacity: 0; transform: translateX(14px); } to { opacity: 1; transform: none; } }
+  @keyframes uni-open { from { opacity: 0; transform: translateX(16px); } to { opacity: 1; transform: none; } }
+  @keyframes uni-bud { from { opacity: 0; transform: translate(-100%, -50%) scale(0.6); } to { opacity: 1; transform: translate(-100%, -50%); } }
+}
 
 /* ── Stress ──────────────────────────────────────────────────────────────── */
 .lab-stress { margin-top: 8px; }
@@ -209,10 +321,8 @@ button.lab-name:disabled { cursor: not-allowed; color: var(--graphite); text-dec
 .lab-portfolio-facts dt { color: var(--graphite); font-size: var(--t-13); }
 .lab-portfolio-facts dd { font-weight: 600; }
 
+
 @media (max-width: 1000px) {
-  .lab-top, .lab-after, .lab-objection, .lab-change, .lab-picked { grid-template-columns: minmax(0, 1fr); }
-  .lab-section.lab-first { display: block; }
-  .lab-first > .lab-compare { display: flex; flex-direction: column; }
-  .lab-first > .lab-h2 { margin-bottom: 10px; }
-  .lab-other { grid-template-columns: minmax(0, 1fr); }
+  .lab-top, .lab-scene-head, .council { grid-template-columns: minmax(0, 1fr); }
+  .council-table { position: relative; top: 0; }
 }

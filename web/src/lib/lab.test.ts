@@ -2,9 +2,10 @@ import { describe, expect, it } from 'vitest'
 import type { Comparison, CompareResponse, CouncilView, Improvement, PlanPatch, StressScenario, SuggestedPatch } from '@/api/lab'
 import type { Condition, Plan } from '@/api/types'
 import {
-  against, buildLines, chooseChanges, describePatch, effectivePatch, indexAt, inWords, keepOrder, moveWords, nearestIndex, nearestStep, offer,
-  openingStep, outcomeWords, patchKey, percent, placeLabels, planSummary, reduce, signed, sortedScenarios, standing, valueAt, verdict, writtenBy,
-  type LinePoint,
+  against, buildLines, chooseChanges, describePatch, differenceWords, effectivePatch, exampleQuestion, fanSlots, figureParts, handOf, indexAt, inWords, keepOrder,
+  markStrokes, moveWords, nearestIndex, nearestStep, nextFill, offer, openingStep, outcomeWords, ownRecord, patchKey, percent, placeLabels, planSummary, reduce, signed,
+  sortedScenarios, standing, turnTo, valueAt, verdict, writtenBy,
+  type Ground, type Hand, type LinePoint,
 } from './lab'
 
 const plan: Plan = {
@@ -415,5 +416,169 @@ describe('reading the stress steps', () => {
     expect(outcomeWords(-20)).toBe('down $20.00')
     expect(outcomeWords(7.5)).toBe('up $7.50')
     expect(outcomeWords(0)).toBe('neither up nor down')
+  })
+})
+
+describe('the fan before anything has run', () => {
+  it('keeps the server\u2019s order, so the fan is not arranged by how the rules ended', () => {
+    const lines = buildLines(response(recorded))
+    const sent = Object.keys(recorded)
+    // The lines come back ranked; each still knows the place the server listed it in.
+    for (const line of lines) expect(sent[line.order]).toBe(line.name)
+    expect(lines.find((l) => l.current)!.order).toBe(0)
+  })
+
+  it('sends the reader\u2019s plan through the middle and the others around it in the order given', () => {
+    const six = [true, false, false, false, false, false].map((current) => ({ current }))
+    expect(fanSlots(six)).toEqual([2, 0, 1, 3, 4, 5])
+    expect(fanSlots([{ current: false }, { current: true }, { current: false }])).toEqual([0, 1, 2])
+    expect(fanSlots([{ current: true }])).toEqual([0])
+    expect(fanSlots([{ current: false }, { current: false }])).toEqual([0, 1])
+    // Every rule has a slot of its own.
+    expect([...fanSlots(six)].sort()).toEqual([0, 1, 2, 3, 4, 5])
+  })
+
+  it('says what a strand does differently in the words a plan is written in', () => {
+    expect(differenceWords(plan, PATCH.opposite)).toBe('sell instead of buy')
+    expect(differenceWords(plan, PATCH.cash)).toBe('watch only, no order')
+    expect(differenceWords(plan, PATCH.stop)).toBe('with a 3% stop')
+    expect(differenceWords(plan, PATCH.half)).toBe('$50 instead of $100')
+    expect(differenceWords(plan, PATCH.weekly)).toMatch(/in 4 buys, held for 30 days$/)
+    expect(differenceWords(plan, {})).toBe('the plan as it stands')
+    expect(differenceWords(plan, { side: 'buy' })).toBe('the plan as it stands')
+  })
+
+  it('cuts a phrase into words and figures without losing a character', () => {
+    const parts = figureParts('$50.00 instead of $100.00, with a 3% stop')
+    expect(parts.map((p) => p.text).join('')).toBe('$50.00 instead of $100.00, with a 3% stop')
+    expect(parts.filter((p) => p.figure).map((p) => p.text)).toEqual(['$50.00', '$100.00', '3%'])
+    expect(figureParts('sell instead of buy')).toEqual([{ text: 'sell instead of buy', figure: false }])
+    expect(figureParts('')).toEqual([])
+  })
+})
+
+describe('the council\u2019s hands', () => {
+  const ground: Ground = {
+    x0: 200, x1: 420, y: 260, half: 30, far: 560,
+    gist: [[200, 262], [240, 250], [280, 270], [330, 244], [380, 280], [420, 256]],
+  }
+  const hands: Hand[] = ['owner', 'skeptic', 'architect', 'contrarian', 'explorer', 'hunter', 'futurist', 'independent']
+  const xs = (hand: Hand) => markStrokes(hand, ground).flatMap((s) => s.points.map((p) => p[0]))
+  const ys = (hand: Hand) => markStrokes(hand, ground).flatMap((s) => s.points.map((p) => p[1]))
+
+  it('gives every method in the catalogue a hand of its own', () => {
+    const ids = ['buffett', 'munger', 'dalio', 'soros', 'lynch', 'simons', 'wood']
+    expect(new Set(ids.map(handOf)).size).toBe(ids.length)
+    expect(handOf('simons')).toBe('hunter')
+    expect(handOf('buffett')).toBe('owner')
+    expect(handOf('someone-new')).toBe('independent')
+    expect(handOf(null)).toBe('independent')
+  })
+
+  it('has a preset question for every method in the catalogue, with no figure in it', () => {
+    const ids = ['buffett', 'munger', 'dalio', 'soros', 'lynch', 'simons', 'wood']
+    const questions = ids.map((id) => exampleQuestion(id))
+    for (const q of questions) {
+      expect(q).toMatch(/\?$/)
+      expect(q).not.toMatch(/[\d$%]/)
+    }
+    expect(new Set(questions).size).toBe(ids.length)
+    expect(exampleQuestion('custom')).toBeNull()
+    expect(exampleQuestion(null)).toBeNull()
+  })
+
+  it('draws a different mark for each hand, every stroke with a shape and a time', () => {
+    const drawn = hands.map((hand) => JSON.stringify(markStrokes(hand, ground).map((s) => s.points)))
+    expect(new Set(drawn).size).toBe(hands.length)
+    for (const hand of hands) {
+      const strokes = markStrokes(hand, ground)
+      expect(strokes.length).toBeGreaterThan(0)
+      for (const stroke of strokes) {
+        expect(stroke.points.length).toBeGreaterThanOrEqual(2)
+        expect(stroke.seconds).toBeGreaterThan(0)
+        expect(stroke.wait).toBeGreaterThanOrEqual(0)
+        for (const [x, y] of stroke.points) expect(Number.isFinite(x) && Number.isFinite(y)).toBe(true)
+      }
+    }
+  })
+
+  it('fits each hand to how the method thinks', () => {
+    // The pattern hunter makes three small rings; the owner one line that runs far past the end of the window.
+    expect(markStrokes('hunter', ground)).toHaveLength(3)
+    expect(Math.max(...xs('hunter')) - Math.min(...xs('hunter'))).toBeLessThan(ground.x1 - ground.x0)
+    expect(markStrokes('owner', ground)).toHaveLength(1)
+    expect(Math.max(...xs('owner'))).toBe(ground.far)
+    // The skeptic's slashes are quick and cut through the line; the futurist's arc leaves its end and climbs.
+    for (const slash of markStrokes('skeptic', ground)) expect(slash.seconds).toBeLessThan(0.2)
+    expect(Math.min(...ys('skeptic'))).toBeLessThan(ground.y - ground.half)
+    expect(Math.max(...ys('skeptic'))).toBeGreaterThan(ground.y + ground.half)
+    expect(Math.max(...xs('futurist'))).toBeGreaterThan(ground.x1)
+    expect(Math.min(...ys('futurist'))).toBeLessThan(ground.y - ground.half)
+    // The architect brackets both ends; the contrarian's first stroke is the line turned over.
+    expect(Math.min(...xs('architect'))).toBeLessThan(ground.x0)
+    expect(Math.max(...xs('architect'))).toBeGreaterThan(ground.x1)
+    expect(markStrokes('contrarian', ground)[0]!.points).toEqual(ground.gist.map(([x, y]) => [x, 2 * ground.y - y]))
+  })
+
+  it('still turns a flat line over into something that can be seen', () => {
+    const flat = { ...ground, gist: [[200, 260], [310, 260], [420, 260]] as [number, number][] }
+    const turned = markStrokes('contrarian', flat)[0]!.points
+    expect(Math.max(...turned.map((p) => p[1])) - Math.min(...turned.map((p) => p[1]))).toBeGreaterThan(6)
+  })
+
+  it('turns the table the shorter way round to bring a seat to face the words', () => {
+    const step = (Math.PI * 2) / 7
+    expect(turnTo(0, 0, 7)).toBeCloseTo(0)
+    expect(turnTo(0, 1, 7)).toBeCloseTo(-step)
+    // Seat 6 is one place the other way: the table goes forward a step, not back six.
+    expect(turnTo(0, 6, 7)).toBeCloseTo(step)
+    // From wherever the table already is, the turn is never more than half a circle.
+    for (const now of [-9, -2.5, 0, 1.3, 7.7]) {
+      for (let seat = 0; seat < 7; seat++) expect(Math.abs(turnTo(now, seat, 7) - now)).toBeLessThanOrEqual(Math.PI + 1e-9)
+    }
+  })
+})
+
+describe('the fills and deepest moment of the plan itself', () => {
+  const compare = response(recorded)
+  const grid = buildLines(compare).find((l) => l.current)!.points
+  const saved = {
+    version: 1, start: compare.start, end: compare.end, data_version: 'test', drawdown_time: START + 1800,
+    trades: [
+      { time: START + 900, side: 'buy', price: '1617.50835', quantity: '0.0618', fee: '0.04498291', reason: 'Next open after drop' },
+      { time: START + 1800, side: 'sell', price: '1611.89365', quantity: '0.0618', fee: '0.04482676', reason: 'Holding limit' },
+    ],
+  }
+
+  it('puts each fill on the bar the server timed it at, in the server\u2019s own figures', () => {
+    const record = ownRecord(saved, compare, grid, 'ETH')!
+    // The strand starts with the shared starting point, so the bar that opens at START + 900 is the third point.
+    expect(record.fills.map((f) => [f.index, f.side])).toEqual([[2, 'buy'], [3, 'sell']])
+    expect(grid[record.fills[0]!.index]!.time).toBe(START + 900 + 899)
+    expect(record.fills[0]!.words).toBe('Bought 0.0618 ETH at $1,617.51, fee $0.04. Reason: Next open after drop.')
+    expect(record.fills[1]!.words).toBe('Sold 0.0618 ETH at $1,611.89, fee $0.04. Reason: Holding limit.')
+    expect(record.deepest).toBe(3)
+  })
+
+  it('shows nothing from a saved replay of another version, window or set of prices', () => {
+    expect(ownRecord(null, compare, grid, 'ETH')).toBeNull()
+    expect(ownRecord({ ...saved, version: 2 }, compare, grid, 'ETH')).toBeNull()
+    expect(ownRecord({ ...saved, start: saved.start - 86400 }, compare, grid, 'ETH')).toBeNull()
+    expect(ownRecord({ ...saved, end: saved.end + 86400 }, compare, grid, 'ETH')).toBeNull()
+    expect(ownRecord({ ...saved, data_version: 'other' }, compare, grid, 'ETH')).toBeNull()
+    expect(ownRecord({ ...saved, trades: [], drawdown_time: null }, compare, grid, 'ETH')).toBeNull()
+  })
+
+  it('leaves out a record timed outside the window', () => {
+    const record = ownRecord({ ...saved, trades: [{ ...saved.trades[0]!, time: START - 900 }], drawdown_time: compare.end + 900 }, compare, grid, 'ETH')
+    expect(record).toBeNull()
+  })
+
+  it('steps to the next fill and comes round to the first', () => {
+    const { fills } = ownRecord(saved, compare, grid, 'ETH')!
+    expect(nextFill(fills, -1)).toBe(2)
+    expect(nextFill(fills, 2)).toBe(3)
+    expect(nextFill(fills, 3)).toBe(2)
+    expect(nextFill([], 0)).toBeNull()
   })
 })
