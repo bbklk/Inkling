@@ -1,233 +1,419 @@
 import { describe, expect, it } from 'vitest'
-import type { Comparison, StressScenario } from '@/api/lab'
-import type { Plan } from '@/api/types'
+import type { Comparison, CompareResponse, CouncilView, Improvement, PlanPatch, StressScenario, SuggestedPatch } from '@/api/lab'
+import type { Condition, Plan } from '@/api/types'
 import {
-  adverseStep, buildLines, caseAgainst, deepestFall, describeAlternative, describePatch, effectivePatch, improvements,
-  moveWords, nearestIndex, outcomeWords, signed, spreadLabels, standing, stressAt, variantChange, verdict, whyNot,
+  against, buildLines, chooseChanges, describePatch, effectivePatch, indexAt, inWords, keepOrder, moveWords, nearestIndex, nearestStep, offer,
+  openingStep, outcomeWords, patchKey, percent, placeLabels, planSummary, reduce, signed, sortedScenarios, standing, valueAt, verdict, writtenBy,
+  type LinePoint,
 } from './lab'
 
 const plan: Plan = {
-  symbol: 'ETH', side: 'buy', amount: '100', mode: 'Testnet', entry: { op: 'drop', value: 3, period: 14, children: [] },
+  symbol: 'ETH', side: 'buy', amount: '100', mode: 'Simulation', entry: { op: 'drop', value: 3, period: 14, children: [] },
   basis: 'utc_open', reference: null, reference_time: null, expires_at: 1798588800, exit_minutes: 5, stop_pct: null, take_pct: null,
   installments: 1, interval_days: 7,
 }
 
-/** A curve that starts untouched at $10,000 and then visits each value in turn. */
-const rule = (pnl: string, values: number[], trades: number): Comparison => ({
-  total_return_pct: Number(pnl) / 100,
+const START = 1795910400
+const NOW: Condition = { op: 'now', value: 0, period: 14, children: [] }
+
+/** A comparison as the server sends it: figures, the patch, and a curve that visits each value in turn. */
+const rule = (pct: number, pnl: string, values: number[], trades: number, patch: PlanPatch): Comparison => ({
+  total_return_pct: pct,
   profit_loss: pnl,
-  max_drawdown_pct: 0,
+  max_drawdown_pct: 0.2653,
   trade_count: trades,
   data_version: 'test',
-  curve: [10000, ...values].map((v, i) => ({ time: i * 900, as_of: i * 900 + 899, price: 1600, equity: v.toFixed(2), benchmark: '10000.00' })),
+  patch,
+  curve: values.map((v, i) => ({ time: START + i * 900, as_of: START + i * 900 + 899, price: 1600, equity: v.toFixed(2), benchmark: '10000.00' })),
 })
 
-// The figures recorded from the development API for "If ETH drops 3% today, buy $100 of it."
+// The figures and patches recorded from the development API for "If ETH drops 3% today, buy $100 of it."
+const PATCH = {
+  hold: { entry: NOW, expires_at: null, exit_minutes: 43200 },
+  deeper: { entry: { op: 'drop', value: 5, period: 14, children: [] }, expires_at: null, exit_minutes: 43200 },
+  weekly: { entry: NOW, expires_at: null, exit_minutes: 43200, installments: 4 },
+  opposite: { side: 'sell' },
+  cash: { mode: 'Watch' },
+  stop: { stop_pct: 3 },
+  half: { amount: '50.00' },
+} satisfies Record<string, PlanPatch>
+
 const recorded: Record<string, Comparison> = {
-  Current: rule('-0.44', [10000, 9999.56], 2),
-  'Buy and hold': rule('-4.58', [10002, 9975.46, 9995.42], 1),
-  'Deeper pullback': rule('-1.36', [10000, 9976.27, 9998.64], 1),
-  Weekly: rule('5.46', [9999.89, 9990.1, 10005.46], 4),
-  Opposite: rule('0.06', [10000.02, 10000.06], 2),
-  Cash: rule('0.00', [10000, 10000], 0),
+  Current: rule(-0.00436798, '-0.44', [10000, 10000, 9999.56], 2, {}),
+  'Buy and hold': rule(-0.04583922, '-4.58', [10000, 10002, 9975.46, 9995.42], 1, PATCH.hold),
+  'Deeper pullback': rule(-0.01359421, '-1.36', [10000, 10000, 9976.27, 9998.64], 1, PATCH.deeper),
+  Weekly: rule(0.0545796, '5.46', [10000, 9999.89, 9990.1, 10005.46], 4, PATCH.weekly),
+  Opposite: rule(0.00057602, '0.06', [10000, 10000.02, 10000.06], 2, PATCH.opposite),
+  Cash: rule(0, '0.00', [10000, 10000, 10000], 0, PATCH.cash),
 }
 
-const scenarios: StressScenario[] = [-50, -30, -20, -10, 10, 20, 30].map((change) => ({
-  change_pct: change, profit_loss: String(change), half_allocation: String(change / 2),
-}))
+const response = (comparisons: Record<string, Comparison>): CompareResponse => ({
+  request_id: 'r', strategy_id: 's', version: 1, initial_capital: '10000.00', start: START, end: START + 30 * 86400, source: 'Hyperliquid Testnet',
+  comparisons, analysis: null, suggested_patches: [], change_my_mind: '', improvements: [],
+})
 
-describe('reading the comparison', () => {
-  const lines = buildLines(recorded, plan)
+const view = (investor: CouncilView['investor'], suggested_patch: PlanPatch | null): CouncilView => ({
+  investor, lens: 'A lens', summary: 'A summary.', review: 'A summary.', question: 'A question?', source: 'Rules', indicators: [], checks: [],
+  counterargument: 'A counterargument.', sources: [], horizon: 'years', suggested_patch,
+})
 
-  it('sorts by result and keeps every loser', () => {
+const improvements: Improvement[] = [
+  { title: 'Reduce exposure', reason: 'A 10% adverse move on the full allocation would cost $10.00.', patch: PATCH.half },
+  { title: 'Test a 3% stop', reason: 'Signal an exit after a 3% adverse close.', patch: PATCH.stop },
+  { title: 'Observe before committing', reason: 'Track the signal without exposure.', patch: PATCH.cash },
+]
+const stressPatches: SuggestedPatch[] = [{ title: 'Reduce exposure', patch: PATCH.half }]
+const simonsFirst = [view('Jim Simons', PATCH.stop), view('Warren Buffett', PATCH.cash), view('Ray Dalio', PATCH.half)]
+
+describe('reading the race', () => {
+  const lines = buildLines(response(recorded))
+
+  it('ranks on the unrounded figure and keeps every loser', () => {
     expect(lines.map((l) => l.name)).toEqual(['Weekly', 'Opposite', 'Cash', 'Current', 'Deeper pullback', 'Buy and hold'])
     expect(lines.find((l) => l.current)?.label).toBe('Your plan')
   })
 
-  it('states the result against the amount put in, not the whole test account', () => {
+  it('takes the starting amount, the result and the patch from the server', () => {
     const weekly = lines.find((l) => l.name === 'Weekly')!
-    expect(weekly.pnl).toBe(5.46)
-    expect(weekly.stakePct).toBeCloseTo(5.46)
     expect(weekly.start).toBe(10000)
+    expect(weekly.pnl).toBe(5.46)
+    expect(weekly.accountPct).toBe(0.0545796)
+    expect(weekly.budgetPct).toBeNull()
+    expect(weekly.drawdownPct).toBe(0.2653)
+    expect(weekly.fills).toBe(4)
+    expect(weekly.patch).toBe(PATCH.weekly)
   })
 
-  it('reads the deepest fall off the curve, from the highest point before it', () => {
-    expect(lines.find((l) => l.name === 'Buy and hold')!.deepest).toBe(26.54)
-    expect(lines.find((l) => l.name === 'Cash')!.deepest).toBe(0)
-    expect(deepestFall([{ time: 0, value: 90 }, { time: 1, value: 120 }, { time: 2, value: 95 }], 100)).toBe(25)
+  it('prefers the figures a newer server sends over the older ones', () => {
+    const newer = buildLines(response({ Current: { ...recorded.Current!, allocation_return_pct: -0.44, portfolio_return_pct: -0.0044, fill_count: 3 } }))[0]!
+    expect(newer.budgetPct).toBe(-0.44)
+    expect(newer.accountPct).toBe(-0.0044)
+    expect(newer.fills).toBe(3)
   })
 
-  it('uses the close of each bar as the moment its value is known', () => {
-    expect(lines[0]!.points[1]!.time).toBe(900 + 899)
+  it('starts every line from the same point and reads a bar at its close', () => {
+    for (const line of lines) expect(line.points[0]).toEqual({ time: START, value: 10000 })
+    expect(lines[0]!.points[1]!.time).toBe(START + 899)
   })
 
-  it('says plainly when the plan was not the best', () => {
-    expect(verdict(lines)).toBe('Your plan was not the best of these. Weekly ended $5.90 ahead of it. Opposite and Cash also did better.')
+  it('says plainly when the plan was not the best, in the server\u2019s own dollars', () => {
+    expect(verdict(lines)).toBe('Your plan was not the best of these. Weekly ended at +$5.46, against \u2212$0.44 for your plan. Opposite and Cash also did better.')
     const s = standing(lines)
     expect(s.better.map((l) => l.name)).toEqual(['Weekly', 'Opposite', 'Cash'])
     expect(s.alternatives).toBe(5)
   })
 
+  it('counts a lead too small to show in cents, and says so', () => {
+    const close = buildLines(response({ Current: rule(0.0001, '0.01', [10000, 10000.01], 1, {}), Weekly: rule(0.00014, '0.01', [10000, 10000.01], 4, PATCH.weekly) }))
+    const s = standing(close)
+    expect(s.better.map((l) => l.name)).toEqual(['Weekly'])
+    expect(against(s.better[0]!, s.current!)).toBe('ended ahead of your plan by less than a cent, both at +$0.01')
+  })
+
+  it('ranks on the exact result once every rule carries one', () => {
+    // The rounded return calls these level; the exact dollars do not.
+    const exact = buildLines(response({
+      Current: { ...rule(0.0001, '0.01', [10000, 10000.01], 1, {}), profit_loss_exact: '0.01200000' },
+      Weekly: { ...rule(0.0001, '0.01', [10000, 10000.01], 4, PATCH.weekly), profit_loss_exact: '0.01400000' },
+      Cash: { ...rule(0, '0.00', [10000, 10000], 0, PATCH.cash), profit_loss_exact: '0.00000000' },
+    }))
+    expect(exact.map((l) => l.name)).toEqual(['Weekly', 'Current', 'Cash'])
+    expect(standing(exact).better.map((l) => l.name)).toEqual(['Weekly'])
+    // One rule without the exact figure puts every rule back on the same older one.
+    const mixed = buildLines(response({
+      Current: { ...rule(0.0002, '0.02', [10000, 10000.02], 1, {}), profit_loss_exact: '0.02000000' },
+      Weekly: rule(0.0001, '0.01', [10000, 10000.01], 4, PATCH.weekly),
+    }))
+    expect(standing(mixed).better).toEqual([])
+  })
+
+  it('says when a result is a value at the last price and not a finished trade', () => {
+    const open = buildLines(response({ ...recorded, Weekly: { ...recorded.Weekly!, position_status: 'open' } }))
+    expect(verdict(open)).toBe('Your plan was not the best of these. Weekly ended at +$5.46 with its position still open, against \u2212$0.44 for your plan. Opposite and Cash also did better.')
+  })
+
   it('names a tie instead of calling the plan a winner', () => {
-    const tied = buildLines({ Current: rule('0.28', [10000.28], 1), 'Buy and hold': rule('0.28', [10000.28], 1), Cash: rule('0.00', [10000], 0) }, plan)
-    expect(verdict(tied)).toBe('None of the 2 alternatives did better than your plan in this replay. Buy and hold ended level with it.')
+    const tied = buildLines(response({ Current: rule(0.0028, '0.28', [10000.28], 1, {}), 'Buy and hold': rule(0.0028, '0.28', [10000.28], 1, PATCH.hold), Cash: rule(0, '0.00', [10000], 0, PATCH.cash) }))
+    expect(verdict(tied)).toBe('None of the two alternatives did better than your plan in this replay. Buy and hold ended level with it.')
   })
 
   it('says a plan that never traded has a flat line before ranking it', () => {
-    const idle = buildLines({ Current: rule('0.00', [10000], 0), Weekly: rule('5.46', [10005.46], 4) }, { ...plan, mode: 'Watch' })
-    expect(verdict(idle)).toBe('Your plan made no trades in this window, so its line stays flat. It was not the best of these. Weekly ended $5.46 ahead of it.')
+    const idle = buildLines(response({ Current: rule(0, '0.00', [10000], 0, {}), Weekly: rule(0.0546, '5.46', [10005.46], 4, PATCH.weekly) }))
+    expect(verdict(idle)).toBe('Your plan made no trades in this window, so its line stays flat. It was not the best of these. Weekly ended at +$5.46, against $0.00 for your plan.')
   })
 
-  it('explains known alternatives and leaves unknown names as they are', () => {
-    expect(describeAlternative('Opposite', plan).about).toBe('Sells where you would buy')
-    expect(describeAlternative('Opposite', { ...plan, side: 'sell' }).about).toBe('Buys where you would sell')
-    expect(describeAlternative('Cash', plan).about).toBe('Does nothing')
-    expect(describeAlternative('Momentum tilt', plan)).toEqual({ label: 'Momentum tilt', about: '' })
+  it('keeps a small percentage from reading as zero', () => {
+    expect(percent(5.45796042)).toBe('+5.46%')
+    expect(percent(0.05760198)).toBe('+0.058%')
+    expect(percent(-0.00436798)).toBe('\u22120.004%')
+    expect(percent(0)).toBe('0.00%')
   })
 
-  it('finds the point nearest to a moment', () => {
-    const points = [0, 10, 20, 30].map((time) => ({ time, value: time }))
+  it('formats signed money and small counts', () => {
+    expect(signed(5.456)).toBe('+$5.46')
+    expect(signed(-0.44)).toBe('\u2212$0.44')
+    expect(signed(-0.001)).toBe('$0.00')
+    expect(inWords(6)).toBe('six')
+    expect(inWords(14)).toBe('14')
+  })
+})
+
+describe('reading every line at the playhead', () => {
+  const points = [0, 10, 20, 30].map((time) => ({ time, value: time * 2 }))
+
+  it('reads the last value known at a moment, never one in between', () => {
+    expect(indexAt(points, -5)).toBe(0)
+    expect(indexAt(points, 10)).toBe(1)
+    expect(indexAt(points, 19)).toBe(1)
+    expect(indexAt(points, 99)).toBe(3)
+    expect(indexAt([], 5)).toBe(0)
+  })
+
+  it('finds the bar nearest to where a pointer lands', () => {
     expect(nearestIndex(points, -5)).toBe(0)
     expect(nearestIndex(points, 14)).toBe(1)
     expect(nearestIndex(points, 16)).toBe(2)
     expect(nearestIndex(points, 99)).toBe(3)
   })
 
-  it('moves end labels apart without changing their order or leaving the chart', () => {
-    const placed = spreadLabels([100, 101, 102, 300], 20, 310, 17)
-    expect(placed).toEqual([100, 117, 134, 300])
-    const squeezed = spreadLabels([300, 301, 302], 20, 310, 17)
-    expect(squeezed).toEqual([276, 293, 310])
-  })
-
-  it('formats signed money', () => {
-    expect(signed(5.456)).toBe('+$5.46')
-    expect(signed(-0.44)).toBe('\u2212$0.44')
-    expect(signed(-0.001)).toBe('$0.00')
+  it('gives each line its own value at the shared moment', () => {
+    const lines = buildLines(response(recorded))
+    const at = START + 900 + 899
+    const read = Object.fromEntries(lines.map((l) => [l.name, valueAt(l, at)]))
+    expect(read).toEqual({ Weekly: 9999.89, Opposite: 10000.02, Cash: 10000, Current: 10000, 'Deeper pullback': 10000, 'Buy and hold': 10002 })
+    // Between two bars the account is still worth what it was at the last close.
+    expect(valueAt(lines[0]!, at + 450)).toBe(9999.89)
+    expect(valueAt(lines[0]!, START - 60)).toBe(10000)
   })
 })
 
-describe('reading the stress table', () => {
-  it('returns a step exactly and reads between two steps on a straight line', () => {
-    expect(stressAt(scenarios, -20)).toEqual({ move: -20, full: -20, half: -10, exact: true, between: null })
-    expect(stressAt(scenarios, -25)).toEqual({ move: -25, full: -25, half: -12.5, exact: false, between: [-30, -20] })
-    expect(stressAt(scenarios, 0)).toMatchObject({ full: 0, half: 0, between: [-10, 10] })
+describe('drawing 2,880 points in a few hundred columns', () => {
+  // A deterministic jagged walk, so the test does not depend on chance.
+  const walk: LinePoint[] = []
+  let seed = 7
+  let value = 10000
+  for (let i = 0; i < 2880; i++) {
+    seed = (seed * 1103515245 + 12345) % 2147483648
+    value += (seed / 2147483648 - 0.5) * 4
+    walk.push({ time: i * 900, value: Math.round(value * 100) / 100 })
+  }
+  const t0 = 0
+  const t1 = 2879 * 900
+  const columns = 600
+  const column = (p: LinePoint) => Math.min(columns - 1, Math.floor(((p.time - t0) / (t1 - t0)) * columns))
+  const extremes = (points: readonly LinePoint[]) => {
+    const out = new Map<number, [number, number]>()
+    for (const p of points) {
+      const e = out.get(column(p))
+      out.set(column(p), e ? [Math.min(e[0], p.value), Math.max(e[1], p.value)] : [p.value, p.value])
+    }
+    return out
+  }
+
+  it('keeps the high and the low of every pixel column', () => {
+    const drawn = reduce(walk, t0, t1, columns)
+    expect(drawn.length).toBeLessThan(walk.length / 2)
+    expect(extremes(drawn)).toEqual(extremes(walk))
   })
 
-  it('never reads beyond the ends of the table', () => {
-    expect(stressAt(scenarios, -80)).toMatchObject({ move: -50, full: -50, exact: true })
-    expect(stressAt([], 10)).toBeNull()
+  it('only keeps points the server sent, in order, from the first to the last', () => {
+    const drawn = reduce(walk, t0, t1, columns)
+    const sent = new Set(walk)
+    expect(drawn.every((p) => sent.has(p))).toBe(true)
+    expect(drawn.every((p, i) => i === 0 || p.time > drawn[i - 1]!.time)).toBe(true)
+    expect(drawn[0]).toBe(walk[0])
+    expect(drawn[drawn.length - 1]).toBe(walk[walk.length - 1])
   })
 
-  it('follows the sign the server sends, so a rise hurts a sale', () => {
-    const selling = scenarios.map((s) => ({ ...s, profit_loss: String(-Number(s.profit_loss)), half_allocation: String(-Number(s.half_allocation)) }))
-    expect(stressAt(selling, 15)).toMatchObject({ full: -15, half: -7.5 })
-    expect(adverseStep(selling)?.change_pct).toBe(20)
-    expect(adverseStep(scenarios)?.change_pct).toBe(-20)
+  it('keeps a flat stretch as its two ends and a single spike whole', () => {
+    const flat = Array.from({ length: 2880 }, (_, i) => ({ time: i * 900, value: 10000 }))
+    expect(reduce(flat, t0, t1, columns)).toEqual([flat[0], flat[2879]])
+    const spiked = flat.map((p, i) => (i === 1500 ? { ...p, value: 10040 } : p))
+    const drawn = reduce(spiked, t0, t1, columns)
+    expect(drawn.map((p) => p.value)).toContain(10040)
+    expect(drawn.length).toBeLessThan(8)
+    expect(drawn[0]).toBe(spiked[0])
+    expect(drawn[drawn.length - 1]).toBe(spiked[2879])
+  })
+
+  it('leaves a short line alone', () => {
+    const short = walk.slice(0, 2)
+    expect(reduce(short, t0, t1, columns)).toEqual(short)
+  })
+})
+
+describe('placing the labels that ride on the playhead', () => {
+  it('keeps a group centred on its lines, inside the chart', () => {
+    const placed = placeLabels([0, 1, 2, 3], [100, 101, 102, 300], 20, 310, 17)
+    expect(placed.map((y) => Math.round(y))).toEqual([84, 101, 118, 300])
+    expect(placeLabels([0, 1, 2], [300, 301, 302], 20, 310, 17)).toEqual([276, 293, 310])
+    expect(placeLabels([0, 1], [10, 11], 20, 310, 17)).toEqual([20, 37])
+  })
+
+  it('follows the order it is given', () => {
+    expect(placeLabels([1, 0], [100, 100], 0, 300, 20)).toEqual([110, 90])
+  })
+
+  it('swaps two labels only once their lines are clearly apart', () => {
+    expect(keepOrder([], [50, 10, 30], 3)).toEqual([1, 2, 0])
+    expect(keepOrder([0, 1], [100, 99], 3)).toEqual([0, 1])
+    expect(keepOrder([0, 1], [100, 96], 3)).toEqual([1, 0])
+    // A line that was hidden drops out; a new one joins where it belongs.
+    expect(keepOrder([2, 0, 1], [10, 50], 3)).toEqual([0, 1])
+  })
+})
+
+describe('a patch in words', () => {
+  it('describes only what would really change', () => {
+    expect(effectivePatch(plan, { entry: { op: 'drop', value: 3 }, amount: '100.00', stop_pct: 3 })).toEqual({ stop_pct: 3 })
+    expect(describePatch(plan, PATCH.stop).rows).toEqual([{ key: 'stop_pct', label: 'Stop', before: 'none', after: '3%' }])
+    expect(describePatch(plan, PATCH.cash).rows).toEqual([{ key: 'mode', label: 'Runs on', before: 'a simulation with test money', after: 'watch only, no order' }])
+    expect(describePatch(plan, PATCH.weekly).rows.map((r) => `${r.label}: ${r.after}`)).toEqual(['Trigger: right away', 'Expires: none', 'Exit after: 30 days', 'Entries: 4'])
+  })
+
+  it('names a change the server left unnamed', () => {
+    expect(describePatch(plan, PATCH.cash).title).toBe('Only watch it')
+    expect(describePatch(plan, PATCH.stop).title).toBe('Add a 3% stop')
+    expect(describePatch(plan, PATCH.half).title).toBe('Lower the amount to $50')
+    expect(describePatch({ ...plan, stop_pct: 5 }, PATCH.stop).title).toBe('Move the stop from 5% to 3%')
+  })
+
+  it('writes out the plan a patch leads to', () => {
+    expect(describePatch(plan, PATCH.hold).becomes).toBe('Buy $100 of ETH right away. Sell after 30 days.')
+    expect(describePatch(plan, PATCH.weekly).becomes).toBe('Buy $100 of ETH right away. Sell after 30 days. Split into 4 buys, 7 days apart.')
+    expect(describePatch(plan, PATCH.opposite).becomes).toBe('Sell $100 of ETH if it drops 3% from today\u2019s UTC open. Buy back after 5 minutes.')
+    expect(planSummary({ ...plan, mode: 'Watch' })).toBe('Watch ETH and tell me if it drops 3% from today\u2019s UTC open. Watch only: no money moves.')
+  })
+
+  it('offers nothing for a missing, empty or already satisfied patch', () => {
+    expect(offer(plan, null)).toBe('nothing')
+    expect(offer(plan, {})).toBe('nothing')
+    expect(offer({ ...plan, stop_pct: 3 }, PATCH.stop)).toBe('nothing')
+    expect(offer(plan, PATCH.stop)).toBe('change')
+  })
+
+  it('does not offer a move onto the testnet, and allows one off it', () => {
+    expect(offer(plan, { mode: 'Testnet' })).toBe('testnet')
+    expect(offer({ ...plan, mode: 'Watch' }, { mode: 'Testnet', amount: '50' })).toBe('testnet')
+    expect(offer({ ...plan, mode: 'Testnet' }, { mode: 'Simulation', ...PATCH.weekly })).toBe('change')
+    expect(offer({ ...plan, mode: 'Testnet' }, { mode: 'Testnet', stop_pct: 3 })).toBe('change')
+  })
+
+  it('gives the same change one key however it is written', () => {
+    expect(patchKey(plan, { amount: '50.00' })).toBe(patchKey(plan, { amount: '50' }))
+    expect(patchKey(plan, { entry: NOW, exit_minutes: 43200 })).toBe(patchKey(plan, { exit_minutes: 43200, entry: { op: 'now' } }))
+    expect(patchKey(plan, PATCH.stop)).not.toBe(patchKey(plan, PATCH.half))
+  })
+
+  it('says who wrote a piece of reasoning', () => {
+    expect(writtenBy('Rules')).toBe('fixed rules')
+    expect(writtenBy('Agno')).toBe('the language model')
+    expect(writtenBy('Committee')).toBe('Committee')
+  })
+})
+
+describe('choosing the changes to offer', () => {
+  const lines = buildLines(response(recorded))
+  const sent = { lines, views: simonsFirst, stress: stressPatches, improvements }
+
+  it('takes one from each part of the page: the race, the leading method, the stress test', () => {
+    const chosen = chooseChanges(plan, sent)
+    expect(chosen.top.map((c) => c.title)).toEqual(['Weekly', 'Test a 3% stop', 'Reduce exposure'])
+    expect(chosen.more.map((c) => c.title)).toEqual(['Opposite', 'Observe before committing'])
+    expect(chosen.better).toBe(3)
+    expect(chosen.alternatives).toBe(5)
+  })
+
+  it('hands back the server\u2019s patch itself, not a copy or a trimmed one', () => {
+    const chosen = chooseChanges(plan, sent)
+    expect(chosen.top[0]!.patch).toBe(PATCH.weekly)
+    expect(chosen.top[1]!.patch).toBe(PATCH.stop)
+    expect(chosen.top[2]!.patch).toBe(PATCH.half)
+  })
+
+  it('offers a change once and keeps everything that backs it', () => {
+    const chosen = chooseChanges(plan, sent)
+    const stop = chosen.top[1]!
+    expect(stop.backing.map((b) => b.origin)).toEqual(['method', 'server'])
+    expect(stop.backing[0]).toMatchObject({ investor: 'Jim Simons', source: 'Rules' })
+    expect(stop.backing[1]!.reason).toBe('Signal an exit after a 3% adverse close.')
+    expect(chosen.top[2]!.backing.map((b) => b.origin)).toEqual(['stress', 'server', 'method'])
+    expect(chosen.more[1]!.backing.map((b) => b.origin)).toEqual(['method', 'race', 'server'])
+  })
+
+  it('says what a change did over the same 30 days only where the server replayed it', () => {
+    const chosen = chooseChanges(plan, sent)
+    expect(chosen.top[0]!.replay?.pnl).toBe(5.46)
+    expect(chosen.top[1]!.replay).toBeNull()
+    expect(chosen.top[2]!.replay).toBeNull()
+    expect(chosen.more[1]!.replay?.name).toBe('Cash')
+  })
+
+  it('leads with the reader\u2019s chosen investor, whoever that is', () => {
+    const buffettFirst = [view('Warren Buffett', PATCH.cash), view('Jim Simons', PATCH.stop), view('Ray Dalio', PATCH.half)]
+    expect(chooseChanges(plan, { ...sent, views: buffettFirst }).top.map((c) => c.title)).toEqual(['Weekly', 'Observe before committing', 'Reduce exposure'])
+  })
+
+  it('offers no alternative as better when none ended ahead', () => {
+    const winning = buildLines(response({ ...recorded, Current: rule(0.09, '9.00', [10000, 10009], 2, {}) }))
+    const chosen = chooseChanges(plan, { ...sent, lines: winning })
+    expect(chosen.better).toBe(0)
+    expect(chosen.top.map((c) => c.title)).toEqual(['Test a 3% stop', 'Reduce exposure', 'Observe before committing'])
+    expect(chosen.more).toEqual([])
+    // The watch-only change still says what the race showed for it, though it did not do better.
+    expect(chosen.top[2]!.replay?.pnl).toBe(0)
+  })
+
+  it('leaves out a patch that is missing, empty, already true or bound for the testnet', () => {
+    const watching: Plan = { ...plan, mode: 'Watch' }
+    const raced = buildLines(response({
+      Current: rule(0, '0.00', [10000, 10000], 0, {}),
+      Cash: rule(0, '0.00', [10000, 10000], 0, {}),
+      Opposite: rule(0.0247, '2.47', [10000, 10002.47], 1, { side: 'sell', mode: 'Simulation' }),
+      Live: rule(0.05, '5.00', [10000, 10005], 1, { mode: 'Testnet' }),
+    }))
+    const chosen = chooseChanges(watching, { lines: raced, views: [view('Warren Buffett', null), view('Jim Simons', {})], stress: [], improvements: [] })
+    expect(chosen.better).toBe(2)
+    expect(chosen.top.map((c) => c.title)).toEqual(['Opposite'])
+  })
+
+  it('works with whatever has arrived', () => {
+    expect(chooseChanges(plan, { lines: null })).toEqual({ top: [], more: [], better: 0, alternatives: 0 })
+    expect(chooseChanges(plan, { lines: null, views: simonsFirst }).top.map((c) => c.title)).toEqual(['Add a 3% stop', 'Only watch it', 'Lower the amount to $50'])
+    expect(chooseChanges(plan, sent, 1).top).toHaveLength(1)
+  })
+})
+
+describe('reading the stress steps', () => {
+  const scenarios: StressScenario[] = [30, -50, -30, -20, -10, 0, 10, 20].map((change) => ({
+    change_pct: change, profit_loss: change.toFixed(2), half_allocation: (change / 2).toFixed(2),
+  }))
+  const steps = sortedScenarios(scenarios)
+
+  it('puts the server\u2019s steps in order on the scale', () => {
+    expect(steps.map((s) => s.change_pct)).toEqual([-50, -30, -20, -10, 0, 10, 20, 30])
+  })
+
+  it('opens on the step that moves 20% against the plan', () => {
+    expect(steps[openingStep(steps)]!.change_pct).toBe(-20)
+    const selling = steps.map((s) => ({ ...s, profit_loss: (-Number(s.profit_loss)).toFixed(2) }))
+    expect(selling[openingStep(selling)]!.change_pct).toBe(20)
+    const harmless = steps.map((s) => ({ ...s, profit_loss: '0.00' }))
+    expect(harmless[openingStep(harmless)]!.change_pct).toBe(0)
+  })
+
+  it('rests only on a step the server worked out', () => {
+    expect(steps[nearestStep(steps, -24)]!.change_pct).toBe(-20)
+    expect(steps[nearestStep(steps, -26)]!.change_pct).toBe(-30)
+    expect(steps[nearestStep(steps, 80)]!.change_pct).toBe(30)
   })
 
   it('puts the move and its outcome in words', () => {
-    expect(moveWords(-20)).toBe('falls 20%')
-    expect(moveWords(5)).toBe('rises 5%')
-    expect(outcomeWords(-20)).toBe('you would be down about $20.00')
-    expect(outcomeWords(7.5)).toBe('you would be up about $7.50')
-    expect(outcomeWords(0)).toBe('nothing would be gained or lost')
-  })
-})
-
-describe('a suggested change in words', () => {
-  it('phrases the three changes the server suggests', () => {
-    expect(describePatch(plan, { mode: 'Watch' }).title).toBe('Only watch it')
-    expect(describePatch(plan, { stop_pct: 3 }).title).toBe('Add a 3% stop')
-    expect(describePatch(plan, { amount: '50' }).title).toBe('Halve it to $50')
-    expect(describePatch({ ...plan, amount: '20' }, { amount: '15' }).title).toBe('Lower it to $15')
-    expect(describePatch({ ...plan, stop_pct: 5 }, { stop_pct: 3 }).title).toBe('Move the stop from 5% to 3%')
-  })
-
-  it('lists what changes, before and after', () => {
-    expect(describePatch(plan, { mode: 'Watch' }).changes).toEqual([{ key: 'mode', label: 'Runs on', before: 'Hyperliquid testnet', after: 'Watch only' }])
-    expect(describePatch(plan, { stop_pct: 3 }).changes).toEqual([{ key: 'stop_pct', label: 'Stop', before: 'none', after: '3%' }])
-  })
-
-  it('notices a change the plan already has', () => {
-    expect(describePatch({ ...plan, mode: 'Watch' }, { mode: 'Watch' }).noop).toBe(true)
-    expect(describePatch({ ...plan, stop_pct: 3 }, { stop_pct: 3 }).noop).toBe(true)
-    expect(effectivePatch(plan, { entry: { op: 'drop', value: 3 }, amount: '100.00', stop_pct: 3 })).toEqual({ stop_pct: 3 })
-  })
-
-  it('mirrors the alternatives the server replays', () => {
-    expect(variantChange('Opposite', plan)?.patch).toEqual({ side: 'sell' })
-    expect(variantChange('Cash', plan)?.patch).toEqual({ mode: 'Watch' })
-    expect(variantChange('Weekly', plan)?.patch).toMatchObject({ entry: { op: 'now' }, installments: 4, interval_days: 7, exit_minutes: 43200, mode: 'Simulation' })
-    expect(variantChange('Deeper pullback', plan)?.patch.entry).toEqual({ op: 'drop', value: 5 })
-    expect(variantChange('Deeper pullback', { ...plan, entry: { op: 'now' } })?.title).toBe('Wait for a 5% drop, then hold for 30 days')
-    expect(variantChange('Momentum tilt', plan)).toBeNull()
-  })
-})
-
-describe('the case against, and what might do better', () => {
-  const lines = buildLines(recorded, plan)
-  const facts = { plan, lines, stress: scenarios }
-
-  it('builds the case only from figures on the page', () => {
-    expect(caseAgainst(facts)).toEqual([
-      'In this replay the plan lost $0.44.',
-      '3 of the 5 alternatives did better. Weekly ended $5.90 ahead of the plan, followed by Opposite ($0.50 ahead).',
-      'Doing nothing at all would have left you $0.44 better off than the plan.',
-      'At its worst the plan stood $0.44 below an earlier high, 0.4% of the $100 it puts in.',
-      'It made 2 trades in 30 days, counting each buy and each sell. That is a very small sample: one good or bad day decides the whole result.',
-      'The stress table says a 20% fall in ETH would cost $20.00 before any exit. The plan has no stop to end the trade sooner.',
-    ])
-  })
-
-  it('says less, never more, when a part of the page is missing', () => {
-    expect(caseAgainst({ plan, lines: null, stress: null })).toEqual([])
-    expect(caseAgainst({ plan, lines: null, stress: scenarios })).toHaveLength(1)
-  })
-
-  it('mentions the stop the plan has, and that it may not fill', () => {
-    const guarded = caseAgainst({ plan: { ...plan, stop_pct: 4 }, lines: null, stress: scenarios })
-    expect(guarded[0]).toContain('4% stop would cut that to about $4.00 if it fills, which is not guaranteed')
-  })
-
-  it('treats a plan that never traded as no evidence either way', () => {
-    const idle = buildLines({ Current: rule('0.00', [10000], 0), Cash: rule('0.00', [10000], 0) }, { ...plan, mode: 'Watch' })
-    const points = caseAgainst({ plan: { ...plan, mode: 'Watch' }, lines: idle, stress: scenarios })
-    expect(points[0]).toBe('In the last 30 days the plan never traded, so the replay says nothing about how it behaves once it does.')
-    expect(points[1]).toContain('If the plan traded instead of watching')
-  })
-
-  it('suggests the best alternative, a stop and watching, each with its fact', () => {
-    const ideas = improvements(facts)
-    expect(ideas.map((i) => i.title)).toEqual(['Buy in four weekly parts and hold', 'Add a 3% stop', 'Only watch it'])
-    expect(ideas[0]!.reason).toBe('Weekly did best of the alternatives in this replay: +$5.46, against \u2212$0.44 for your plan.')
-    expect(ideas[0]!.patch).toEqual({ entry: { op: 'now' }, mode: 'Simulation', expires_at: null, exit_minutes: 43200, installments: 4 })
-    expect(ideas[0]!.becomes).toBe('Buy $100 of ETH right away. Sell after 30 days. Split into 4 buys, 7 days apart. Runs in the simulation, with test money.')
-    expect(ideas[1]!.patch).toEqual({ stop_pct: 3 })
-    expect(ideas[1]!.replayed).toBe(false)
-    expect(ideas[1]!.reason).toContain('The replay did not test this.')
-    expect(ideas[2]!.patch).toEqual({ mode: 'Watch' })
-  })
-
-  it('suggests a smaller amount only when the fall was large against the amount', () => {
-    const rough = buildLines({ Current: rule('-4.58', [10002, 9975.46, 9995.42], 1), Cash: rule('0.00', [10000], 0) }, { ...plan, stop_pct: 3 })
-    const ideas = improvements({ plan: { ...plan, stop_pct: 3 }, lines: rough, stress: scenarios })
-    expect(ideas.map((i) => i.title)).toEqual(['Only watch it', 'Halve it to $50'])
-    expect(ideas[1]!.reason).toContain('$26.54 below an earlier high, 26.5% of the $100')
-    expect(improvements(facts).some((i) => i.key === 'amount')).toBe(false)
-  })
-
-  it('offers nothing it cannot back, and at most three changes', () => {
-    expect(improvements({ plan: { ...plan, stop_pct: 3 }, lines: null, stress: null })).toEqual([])
-    expect(improvements(facts).length).toBeLessThanOrEqual(3)
-  })
-
-  it('answers "why not" with the plan\u2019s own numbers, the most relevant first', () => {
-    const stop = whyNot(facts, { stop_pct: 3 })
-    expect(stop[0]).toBe('It has no stop: nothing in it ends the trade early if the price keeps moving against it.')
-    expect(stop).toContain('It sells after 5 minutes, whatever the price is then.')
-    expect(stop).toContain('The replay covers 30 days, and in them the plan made 2 trades.')
-    expect(whyNot(facts, { amount: '50' })[0]).toBe('It buys $100 of ETH in one order.')
-    expect(whyNot({ ...facts, plan: { ...plan, mode: 'Watch' } }, { mode: 'Watch' })[0]).toContain('only watches')
+    expect(moveWords(-20)).toBe('fell 20%')
+    expect(moveWords(5)).toBe('rose 5%')
+    expect(moveWords(0)).toBe('did not move')
+    expect(outcomeWords(-20)).toBe('down $20.00')
+    expect(outcomeWords(7.5)).toBe('up $7.50')
+    expect(outcomeWords(0)).toBe('neither up nor down')
   })
 })

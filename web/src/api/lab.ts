@@ -1,52 +1,31 @@
 /**
  * The three "challenge this strategy" endpoints. Each takes a strategy version and
- * answers with a replay or a hypothetical, never a trade.
+ * answers with a replay or a hypothetical, never a trade. The reasoning, the alternatives
+ * and the suggested changes all come from the server; this page only renders them.
  */
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
+import type * as C from '@contract'
 import { ApiError, post } from './client'
 import { keys, saveVersion } from './queries'
-import type { Money, Plan, UTC } from './types'
 import { newId } from '@/lib/format'
 
+export type { Analysis, CouncilResponse, CouncilView, Improvement, PlanPatch, StressScenario, SuggestedPatch } from '@contract'
+
 export interface LabRef { strategy_id: string; version: number }
-interface Echo extends LabRef { request_id: string }
 
-export interface EquityPoint { time: UTC; as_of: UTC; price: number; equity: Money; benchmark: Money }
-
-/** One rule replayed over the last 30 days inside the same test account. */
-export interface Comparison {
-  /** Points of the whole test account, not of the amount the rule puts in. */
-  total_return_pct: number
-  profit_loss: Money
-  /** Largest fall from a high, in points of the whole test account. */
-  max_drawdown_pct: number
-  trade_count: number
-  data_version: string
-  curve: EquityPoint[]
-}
+/**
+ * One rule replayed over the same window inside the same test account, with the patch that
+ * would turn the current plan into it.
+ */
+export type Comparison = C.VariantReplay
 
 /** The map keeps the server's order: the current plan first, then its alternatives. */
-export interface CompareResponse extends Echo { comparisons: Record<string, Comparison> }
+export type CompareResponse = C.CompareResponse
 
-export interface StressScenario { change_pct: number; profit_loss: Money; half_allocation: Money }
-export interface StressResponse extends Echo { label: string; scenarios: StressScenario[] }
+/** The reader's own test portfolio as the server summarises it, when a stress answer carries one. */
+export type PortfolioContext = C.PortfolioContext
 
-export interface CouncilView {
-  investor: string
-  lens: string
-  question: string
-  review: string
-  suggested_patch: Partial<Plan>
-  /** How the text was produced, as the contract's `Analysis.source` names it. Newer servers only. */
-  source?: string
-  /** What this lens would look into next. Newer servers only. */
-  checks?: string[]
-  /** The weak spot of the lens itself. Newer servers only. */
-  counterargument?: string
-  /** Public material the lens is drawn from. Newer servers only. */
-  sources?: { title: string; url: string }[]
-}
-export interface CouncilResponse extends Echo { label: string; views: CouncilView[] }
+export interface StressResponse extends C.StressResponse { portfolio_context?: PortfolioContext | null }
 
 type Kind = 'compare' | 'stress' | 'council'
 
@@ -58,7 +37,7 @@ export const labKeys = {
 const retry = (count: number, error: unknown) =>
   count < 2 && !(error instanceof ApiError && error.status >= 400 && error.status < 500)
 
-function useLab<T extends Echo>(kind: Kind, ref: LabRef, enabled: boolean) {
+function useLab<T extends C.VersionRequest>(kind: Kind, ref: LabRef, enabled: boolean) {
   const client = useQueryClient()
   return useQuery({
     queryKey: labKeys.one(kind, ref),
@@ -86,13 +65,16 @@ function useLab<T extends Echo>(kind: Kind, ref: LabRef, enabled: boolean) {
 
 export const useCompare = (ref: LabRef, enabled = true) => useLab<CompareResponse>('compare', ref, enabled)
 export const useStress = (ref: LabRef, enabled = true) => useLab<StressResponse>('stress', ref, enabled)
-export const useCouncil = (ref: LabRef, enabled = true) => useLab<CouncilResponse>('council', ref, enabled)
+export const useCouncil = (ref: LabRef, enabled = true) => useLab<C.CouncilResponse>('council', ref, enabled)
 
-/** Saves a suggested change as the next version of a draft. The caller decides where to go afterwards. */
+/**
+ * Saves a change the server suggested as the next version of a draft. The patch goes out exactly
+ * as the server sent it. The caller decides where to go afterwards.
+ */
 export function useTryChange(strategyId: string) {
   const client = useQueryClient()
   return useMutation({
-    mutationFn: (input: { version: number; patch: Partial<Plan> }) =>
+    mutationFn: (input: { version: number; patch: C.PlanPatch }) =>
       saveVersion({ strategy_id: strategyId, version: input.version, patch: input.patch, request_id: newId() }),
     onSettled: () => {
       void client.invalidateQueries({ queryKey: keys.strategy(strategyId) })
