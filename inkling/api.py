@@ -4,7 +4,7 @@ from fastapi import FastAPI
 
 from .market import Preview, now, preview
 
-app = FastAPI(title="Inkling", version="0.3.0")
+app = FastAPI(title="Inkling", version="0.4.0")
 
 
 @app.get("/api/health")
@@ -48,3 +48,6 @@ app.include_router(router)
 from .strategies import router as strategies
 
 app.include_router(strategies)
+from .community import router as community
+
+app.include_router(community)

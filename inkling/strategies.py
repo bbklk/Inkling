@@ -10,6 +10,7 @@ from .schema1 import users
 from .history import replay, MarketDataProvider, DAY, CRYPTO
 from .market import now, info
 from .planner import analyze, question, suggestions, SKILLS
+from .research import brief
 from .rules import Plan, Spec
 
 router = APIRouter(prefix="/api")
@@ -165,7 +166,7 @@ def research(id: str, body: RequestId, user: User, db: DB):
         dict(
             request_id=body.request_id,
             assets=assets,
-            news=[],
+            news=brief([idea]),
             holdings=[p for p in rows(db, "positions", user) if p["open"]],
         ),
     )
@@ -413,4 +414,110 @@ def command(action):
 for action in ("pause", "resume", "cancel", "close"):
     router.add_api_route(
         "/strategies/{id}/" + action, command(action), methods=["POST"], name=action
+    )
+
+
+@router.post("/strategies/{id}/compare")
+def compare(id: str, body: Revision, user: User, db: DB):
+    s = current(db, user, id, body)
+    p = Plan(**s["plan"])
+    end = now() // DAY * DAY
+    series = MarketDataProvider.history(p.symbol, 30, end)
+    buy = dict(
+        entry=dict(op="now"),
+        side="buy",
+        mode="Simulation",
+        expires_at=None,
+        exit_minutes=43200,
+        stop_pct=None,
+        take_pct=None,
+        installments=1,
+    )
+    variants = {
+        "Current": {},
+        "Buy and hold": buy,
+        "Deeper pullback": buy
+        | dict(
+            entry=dict(
+                op="drop",
+                value=min(99, p.entry.value + 2) if p.entry.op == "drop" else 5,
+            )
+        ),
+        "Weekly": buy | dict(installments=4, interval_days=7),
+        "Opposite": dict(side="sell" if p.side == "buy" else "buy"),
+    }
+    result = {}
+    for label, patch in variants.items():
+        r = replay(Plan(**(p.model_dump() | patch)), 30, end, series)
+        result[label] = {
+            k: r[k]
+            for k in [
+                "total_return_pct",
+                "profit_loss",
+                "max_drawdown_pct",
+                "trade_count",
+                "data_version",
+                "curve",
+            ]
+        }
+    result["Cash"] = dict(
+        total_return_pct=0,
+        profit_loss="0.00",
+        max_drawdown_pct=0,
+        trade_count=0,
+        data_version=r["data_version"],
+        curve=[point | dict(equity="10000.00") for point in r["curve"]],
+    )
+    return dict(**body.model_dump(), comparisons=result)
+
+
+@router.post("/strategies/{id}/stress")
+def stress(id: str, body: Revision, user: User, db: DB):
+    p = Plan(**current(db, user, id, body)["plan"])
+    size = D(p.amount) * (1 if p.side == "buy" else -1)
+    return dict(
+        **body.model_dump(),
+        label="Hypothetical full allocation before exits and fees",
+        scenarios=[
+            dict(
+                change_pct=change,
+                profit_loss=str(size * change / 100),
+                half_allocation=str(size * change / 200),
+            )
+            for change in [-50, -30, -20, -10, 10, 20, 30]
+        ],
+    )
+
+
+@router.post("/strategies/{id}/council")
+def council(id: str, body: Revision, user: User, db: DB):
+    s = current(db, user, id, body)
+    profile = get(db, "investor_profiles", user, "profile", {})
+    p = Plan(**s["plan"])
+    views = []
+    for investor in dict.fromkeys(
+        [profile.get("investor"), "Warren Buffett", "Jim Simons", "Ray Dalio"]
+    ):
+        if investor not in SKILLS:
+            continue
+        philosophy, question, check, indicator, horizon = SKILLS[investor]
+        views.append(
+            dict(
+                investor=investor,
+                lens=philosophy,
+                question=question,
+                review=f"Review {check} for {p.symbol}. Consider {indicator} over {horizon}.",
+                suggested_patch={
+                    "amount": str(
+                        max(15 if p.mode == "Testnet" else 1, int(D(p.amount) / 2))
+                    )
+                }
+                if investor == "Ray Dalio"
+                else {"stop_pct": 3}
+                if investor == "Jim Simons"
+                else {"mode": "Watch"},
+            )
+        )
+    return dict(
+        **body.model_dump(), label="Illustrative research perspectives", views=views[:3]
     )
