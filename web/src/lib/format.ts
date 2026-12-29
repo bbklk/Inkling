@@ -1,10 +1,21 @@
 const MINUS = '\u2212'
 
+// One formatter per number of decimals: building one on every call is the costly part, and money
+// is formatted on every pointer move while a number in the sentence is dragged.
+const fixed = new Map<number, Intl.NumberFormat>()
+function decimals(digits: number): Intl.NumberFormat {
+  let f = fixed.get(digits)
+  if (!f) {
+    f = new Intl.NumberFormat('en-US', { minimumFractionDigits: digits, maximumFractionDigits: digits })
+    fixed.set(digits, f)
+  }
+  return f
+}
+
 export function usd(value: number | string | null | undefined, digits = 2): string {
   const n = typeof value === 'string' ? Number(value) : value
   if (n === null || n === undefined || !Number.isFinite(n)) return '\u2014'
-  const body = Math.abs(n).toLocaleString('en-US', { minimumFractionDigits: digits, maximumFractionDigits: digits })
-  return (n < 0 ? MINUS : '') + '$' + body
+  return (n < 0 ? MINUS : '') + '$' + decimals(digits).format(Math.abs(n))
 }
 
 /** Percentage points in, "+1.25%" out. The API already speaks in points: 3 means 3%. */
