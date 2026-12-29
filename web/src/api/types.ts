@@ -105,6 +105,15 @@ export interface Order {
   status: string
   time: C.UTC
   reason: string
+  /** Present while an order whose outcome was unknown is being checked against the venue. */
+  reconciliation_started_at?: C.UTC | null
+  last_checked_at?: C.UTC | null
+  reconciliation_alerted_at?: C.UTC | null
+  reconciliation_resolved_at?: C.UTC | null
+  manual_review_requested_at?: C.UTC | null
+  reconciliation_reason?: string | null
+  reconciliation_source?: string | null
+  reconciliation_checks?: Record<string, string> | null
 }
 
 export interface Position {
@@ -147,6 +156,8 @@ export interface Explanation {
   events: C.Activity[]
   fills: Fill[]
   analysis?: C.Analysis | null
+  /** What the answer rests on: the rule, the version, the replay window and what has actually happened. */
+  evidence?: C.WhyEvidence | null
   summary: string
 }
 
