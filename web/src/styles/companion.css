@@ -31,6 +31,8 @@
 /* At rest the control sits inside the page gutter, clear of the left-aligned text. */
 .cmp { position: fixed; left: 6px; bottom: 14px; z-index: 30; }
 .cmp[data-open] { left: 16px; bottom: 16px; }
+/* With something to press under the left corner, the saying opens in the right one. */
+.cmp[data-open][data-side='right'] { left: auto; right: 16px; }
 .cmp-portrait { color: var(--ink); }
 .cmp-face {
   position: relative; z-index: 2; display: grid; place-items: center;

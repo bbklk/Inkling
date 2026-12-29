@@ -608,7 +608,7 @@ function Workbench({ id }: { id: string }) {
   const lying = sheet ?? lastSheet.current
 
   return (
-    <main className="page studio-page" data-moment={moment ? 'started' : undefined}>
+    <main className="page studio-page" data-moment={moment ? 'started' : undefined} data-companion-quiet="">
       <div className="studio" data-layer={layer ?? undefined} data-state={isDraft ? 'draft' : finished ? 'finished' : 'started'} data-editable={editable || undefined}>
         <header className="studio-head" data-inking={moment ? 'play' : undefined}>
           <h1 className="studio-idea" title={strategy.original_idea}>You wrote: <q>{strategy.original_idea}</q></h1>

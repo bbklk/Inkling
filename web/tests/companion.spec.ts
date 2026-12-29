@@ -138,6 +138,8 @@ test('a saying appears by itself, names its source, changes and closes', async (
   const user = await start(page, 'Jim Simons', { fast: true })
 
   await expect(card(page)).toBeVisible({ timeout: 6_000 })
+  // With nothing to press under it, the left corner is where it opens.
+  await expect(page.locator('aside.cmp')).toHaveAttribute('data-side', 'left')
   await expect(card(page).locator('.cmp-quote')).not.toBeEmpty()
   await expect(card(page).locator('.cmp-by b')).toHaveText('Jim Simons')
   await expect(card(page).locator('.cmp-by span')).toHaveText(/\S.*\b(19|20)\d{2}\b/)
@@ -171,6 +173,34 @@ test('a saying appears by itself, names its source, changes and closes', async (
   // Closing one does not bring the next straight away.
   await page.waitForTimeout(2_000)
   await expect(card(page)).toHaveCount(0)
+})
+
+test('a saying opens in the corner where it covers nothing to press', async ({ page }) => {
+  // Something to press sits under the left corner from the start, the way a page's own controls can.
+  await page.addInitScript(() => {
+    addEventListener('DOMContentLoaded', () => {
+      const button = document.createElement('button')
+      button.textContent = 'A control of the page'
+      button.dataset.testCorner = 'left'
+      button.style.cssText = 'position:fixed;left:40px;bottom:60px;width:300px;height:60px;z-index:20'
+      document.body.append(button)
+    })
+  })
+  await start(page, 'Jim Simons', { fast: true })
+  // A new reader's activity page has nothing in its bottom corners but that control.
+  await page.goto('/activity')
+  await ensureMounted(page)
+
+  // The saying opens on the right, and the control on the left can still be pressed.
+  await expect(card(page)).toBeVisible({ timeout: 6_000 })
+  await expect(page.locator('aside.cmp')).toHaveAttribute('data-side', 'right')
+  const free = await page.evaluate(() => {
+    const r = document.querySelector('[data-test-corner="left"]')!.getBoundingClientRect()
+    return document.elementFromPoint(r.left + r.width / 2, r.top + r.height / 2)?.closest('[data-test-corner]') !== null
+  })
+  expect(free).toBe(true)
+  const box = await card(page).boundingBox()
+  expect(box!.x + box!.width).toBeGreaterThan(1440 - 40)
 })
 
 test('sayings can be turned off, asked for, and turned back on', async ({ page }) => {

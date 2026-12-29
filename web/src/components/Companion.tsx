@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState, useSyncExternalStore } from 'react'
+import { useEffect, useLayoutEffect, useRef, useState, useSyncExternalStore } from 'react'
 import { useHome } from '@/api/queries'
 import { DotPortrait, PortraitCaption, usePortraitName } from '@/components/DotPortrait'
 import { investorKey } from '@/lib/persona'
@@ -165,7 +165,44 @@ function busy(): boolean {
   if (el instanceof HTMLTextAreaElement || el instanceof HTMLSelectElement) return true
   if (el instanceof HTMLInputElement && !NOT_TYPED.has(el.type)) return true
   if (el instanceof HTMLElement && (el.isContentEditable || el.closest(QUIET_PLACES))) return true
-  return document.querySelector('dialog[open], [aria-modal="true"]') !== null
+  // A part of the page that is waiting on an answer is the one thing moving: nothing else speaks over it.
+  // A page that is an instrument in the reader's hands asks for quiet on its main element.
+  return document.querySelector('dialog[open], [aria-modal="true"], [aria-busy="true"], main[data-companion-quiet]') !== null
+}
+
+// ── Where a saying may sit ───────────────────────────────────────────────
+
+type Side = 'left' | 'right'
+const CONTROLS = 'a[href], button, input, select, textarea, summary, label, [role="slider"], [role="button"], [role="tab"], [contenteditable="true"]'
+/** The open card: this far in from the corner, at most this wide, about this tall. */
+const CARD_INSET = 16
+const CARD_WIDE = 500
+const CARD_TALL = 200
+/** With something to press under both corners, a saying waits this much longer and then takes the emptier one. */
+const COVER_PATIENCE_MS = 20_000
+const coverPatience = () => (testMode() ? 2_500 : COVER_PATIENCE_MS)
+
+/** How many places under the open card, in one bottom corner, hold something the reader can press. */
+function covered(side: Side): number {
+  const wide = Math.min(CARD_WIDE, window.innerWidth - 2 * CARD_INSET)
+  const x0 = side === 'left' ? CARD_INSET : window.innerWidth - CARD_INSET - wide
+  const y1 = window.innerHeight - CARD_INSET
+  let count = 0
+  for (let y = y1 - CARD_TALL + 12; y < y1; y += 28) {
+    for (let x = x0 + 12; x < x0 + wide; x += 36) {
+      const under = document.elementsFromPoint(x, y).find((el) => !el.closest('.cmp'))
+      if (under?.closest(CONTROLS)) count++
+    }
+  }
+  return count
+}
+
+/** The corner for a saying: the left if nothing would be covered, else the right, else whichever covers less. */
+function cornerFor(): { side: Side; clear: boolean } {
+  const left = covered('left')
+  if (left === 0) return { side: 'left', clear: true }
+  const right = covered('right')
+  return { side: right < left ? 'right' : 'left', clear: right === 0 }
 }
 
 interface Refs {
@@ -246,6 +283,7 @@ function useSayings(ready: boolean, refs: Refs) {
       if (s.wait > 0) return
       if (refs.menuOpen.current || busy()) { s.busyAt = now; return }
       if (now - s.busyAt < SETTLE_MS) return
+      if (s.wait > -coverPatience() && !cornerFor().clear) return
       store.say(refs.investor.current)
     }
 
@@ -310,6 +348,12 @@ function Present({ username }: { username: string }) {
   const prefs = useCompanion((s) => s.prefs)
   const quote = useCompanion((s) => s.quote)
   const [menuOpen, setMenuOpen] = useState(false)
+  // A saying opens in the corner where it covers nothing the reader can press.
+  const [side, setSide] = useState<Side>('left')
+  const saying = quote?.id
+  useLayoutEffect(() => {
+    setSide(saying ? cornerFor().side : 'left')
+  }, [saying])
 
   const root = useRef<HTMLElement | null>(null)
   const face = useRef<HTMLButtonElement | null>(null)
@@ -389,7 +433,7 @@ function Present({ username }: { username: string }) {
   }
 
   return (
-    <aside className="cmp" ref={root} aria-label="Words from investors" data-open={quote ? '' : undefined}>
+    <aside className="cmp" ref={root} aria-label="Words from investors" data-open={quote ? '' : undefined} data-side={quote ? side : undefined}>
       <div className="cmp-card" ref={refs.card} data-open={quote ? '' : undefined} data-quote={quote?.id}>
         {/* Always in the page, so a screen reader hears each saying once, when it arrives. */}
         <div className="cmp-say" role="status" aria-live="polite">
