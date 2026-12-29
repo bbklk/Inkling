@@ -148,6 +148,7 @@ p .mark, li > .mark:first-child { vertical-align: -3px; }
 .curve .rule-line { fill: none; stroke: var(--pencil); stroke-width: 1.5; stroke-dasharray: 2 5; stroke-linecap: round; }
 .curve .rule-line.inked { stroke: var(--ink); stroke-dasharray: none; }
 .curve .pen-tip { fill: var(--cobalt); stroke: #fff; stroke-width: 2; }
+.curve .dot-pencil { fill: #fff; stroke: var(--pencil); stroke-width: 1.6; stroke-dasharray: 2.5 2.5; }
 .curve .handle { cursor: ns-resize; touch-action: none; }
 .curve .scrub { cursor: ew-resize; touch-action: pan-y; }
 @media (prefers-reduced-motion: no-preference) {

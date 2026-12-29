@@ -72,6 +72,40 @@ function useSize<T extends Element>() {
   return [ref, size] as const
 }
 
+/** Returns the previous value while the new one has the same content, so memos keyed on it hold. */
+function useSameContent<T>(value: T, same: (a: T, b: T) => boolean): T {
+  const kept = useRef(value)
+  if (kept.current !== value && !same(kept.current, value)) kept.current = value
+  return kept.current
+}
+
+function sameNumbers(a: readonly number[] | undefined, b: readonly number[] | undefined) {
+  if (!a || !b || a.length !== b.length) return a === b
+  for (let i = 0; i < a.length; i++) if (a[i] !== b[i]) return false
+  return true
+}
+
+function sameSegments(a: readonly CurveSegment[] | undefined, b: readonly CurveSegment[] | undefined) {
+  if (!a || !b || a.length !== b.length) return a === b
+  for (let i = 0; i < a.length; i++) {
+    const p = a[i]!
+    const q = b[i]!
+    if (p.from !== q.from || p.to !== q.to || p.level !== q.level) return false
+  }
+  return true
+}
+
+/** A key per dot that survives dots being added or removed around it. */
+function dotKeys(dots: readonly CurveDot[]): [string, CurveDot][] {
+  const seen = new Map<string, number>()
+  return dots.map((dot) => {
+    const base = `${dot.time}:${dot.kind}:${dot.price}`
+    const n = seen.get(base) ?? 0
+    seen.set(base, n + 1)
+    return [n ? `${base}:${n}` : base, dot]
+  })
+}
+
 /**
  * The one curve. Time and price keep their true positions: x is linear in time,
  * y is linear in price, and nothing is smoothed.
@@ -82,22 +116,42 @@ export function Curve({ points, segments, stepLine, dots, playhead, head = 'line
   const frozen = useRef<{ lo: number; hi: number } | null>(null)
   const [dragging, setDragging] = useState(false)
 
-  const geometry = useMemo(() => {
-    if (points.length < 2 || w < 10 || h < 10) return null
+  // Parents often pass freshly built arrays with the same content; these keep their identity so
+  // that moving a pointer does not rebuild the paths.
+  const steadySegments = useSameContent(segments, sameSegments)
+  const steadySteps = useSameContent(stepLine, sameNumbers)
+
+  const extent = useMemo(() => {
+    if (points.length < 2) return null
     let min = Infinity
     let max = -Infinity
     for (const p of points) { if (p.price < min) min = p.price; if (p.price > max) max = p.price }
-    const range = Math.max(max - min, max * 0.002)
-    let lo = min
-    const floor = min - range * 0.7
-    for (const s of segments ?? []) if (s.level < lo) lo = Math.max(floor, s.level)
-    for (const v of stepLine ?? []) if (v < lo) lo = Math.max(floor, v)
-    if (handle && handle.level < lo) lo = Math.max(floor, handle.level)
-    let domain = { lo: lo - range * 0.04, hi: max + range * 0.04 }
-    if (dragging && frozen.current) domain = frozen.current
-    else frozen.current = domain
-    const t0 = points[0]!.time
-    const t1 = points[points.length - 1]!.time
+    // The closing label sits above the highest recent price so it never crosses the line.
+    let recent = -Infinity
+    for (let i = Math.floor(points.length * 0.84); i < points.length; i++) recent = Math.max(recent, points[i]!.price)
+    return { min, max, recent, t0: points[0]!.time, t1: points[points.length - 1]!.time }
+  }, [points])
+
+  const handleLevel = handle ? handle.level : null
+  const domain = useMemo(() => {
+    if (!extent) return null
+    const range = Math.max(extent.max - extent.min, extent.max * 0.002)
+    let lo = extent.min
+    const floor = extent.min - range * 0.7
+    for (const seg of steadySegments ?? []) if (seg.level < lo) lo = Math.max(floor, seg.level)
+    for (const v of steadySteps ?? []) if (v < lo) lo = Math.max(floor, v)
+    if (handleLevel !== null && handleLevel < lo) lo = Math.max(floor, handleLevel)
+    // While the handle is held the scale stays put, so the line does not slide under the hand.
+    if (dragging && frozen.current) return frozen.current
+    const next = { lo: lo - range * 0.04, hi: extent.max + range * 0.04 }
+    const before = frozen.current
+    frozen.current = before && before.lo === next.lo && before.hi === next.hi ? before : next
+    return frozen.current
+  }, [extent, steadySegments, steadySteps, handleLevel, dragging])
+
+  const geometry = useMemo(() => {
+    if (!extent || !domain || w < 10 || h < 10) return null
+    const { t0, t1, min, max } = extent
     const left = inset
     const right = w - inset
     const x = (t: number) => left + ((t - t0) / (t1 - t0)) * (right - left)
@@ -109,21 +163,31 @@ export function Curve({ points, segments, stepLine, dots, playhead, head = 'line
       const p = points[i]!
       d += (i ? 'L' : 'M') + x(p.time).toFixed(1) + ' ' + y(p.price).toFixed(1)
     }
-    let rule = ''
-    for (const s of segments ?? []) rule += `M${x(s.from).toFixed(1)} ${y(s.level).toFixed(1)}H${x(s.to).toFixed(1)}`
-    if (stepLine && stepLine.length === points.length) {
+    // The rule line, one stroke per stretch in the order a pen would draw them, with each
+    // stroke's share of the whole length so that inking can run through them in turn.
+    const strokes: { d: string; span: number }[] = []
+    for (const seg of steadySegments ?? []) {
+      strokes.push({ d: `M${x(seg.from).toFixed(1)} ${y(seg.level).toFixed(1)}H${x(seg.to).toFixed(1)}`, span: Math.abs(x(seg.to) - x(seg.from)) })
+    }
+    if (steadySteps && steadySteps.length === points.length) {
+      let step = ''
       for (let i = 0; i < points.length; i++) {
         const px = x(points[i]!.time).toFixed(1)
-        const py = y(stepLine[i]!).toFixed(1)
-        rule += i ? `H${px}V${py}` : `M${px} ${py}`
+        const py = y(steadySteps[i]!).toFixed(1)
+        step += i ? `H${px}V${py}` : `M${px} ${py}`
       }
+      strokes.push({ d: step, span: right - left })
     }
+    const whole = strokes.reduce((sum, stroke) => sum + stroke.span, 0) || 1
+    let before = 0
+    const rules = strokes.map((stroke) => {
+      const from = before / whole
+      before += stroke.span
+      return { d: stroke.d, from, share: stroke.span / whole }
+    })
     const gutter = bleed ? Math.min(56, Math.max(20, w * 0.04)) : 0
-    // The closing label sits above the highest recent price so it never crosses the line.
-    let recent = -Infinity
-    for (let i = Math.floor(points.length * 0.84); i < points.length; i++) recent = Math.max(recent, points[i]!.price)
-    return { x, y, yInv, tInv, d, rule, min, max, t0, t1, left, right, domain, labelLeft: left + gutter + 2, labelRight: right - gutter - 2, recentY: y(recent) }
-  }, [points, segments, stepLine, handle, w, h, inset, bleed, dragging])
+    return { x, y, yInv, tInv, d, rule: strokes.map((stroke) => stroke.d).join(''), rules, min, max, t0, t1, left, right, domain, labelLeft: left + gutter + 2, labelRight: right - gutter - 2, recentY: y(extent.recent) }
+  }, [points, steadySegments, steadySteps, extent, domain, w, h, inset, bleed])
 
   const local = (e: PointerEvent<Element>) => {
     const box = ref.current!.getBoundingClientRect()
@@ -177,7 +241,20 @@ export function Curve({ points, segments, stepLine, dots, playhead, head = 'line
             <clipPath id={clip}><rect x={0} y={0} width={Math.max(0, headX)} height={h} /></clipPath>
           )}
           {g.rule && ruleInk !== true && <path className="rule-line" d={g.rule} />}
-          {g.rule && ruleInk && <path className={`rule-line inked${ruleInk === 'draw' ? ' m-ink' : ''}`} pathLength={ruleInk === 'draw' ? 1 : undefined} d={g.rule} />}
+          {g.rule && ruleInk === true && <path className="rule-line inked" d={g.rule} />}
+          {ruleInk === 'draw' && g.rules.map((stroke) => (
+            <path
+              key={stroke.d}
+              className="rule-line inked m-ink"
+              pathLength={1}
+              d={stroke.d}
+              style={g.rules.length > 1 ? {
+                animationDelay: `calc(var(--m-draw) * ${stroke.from.toFixed(4)})`,
+                animationDuration: `calc(var(--m-draw) * ${Math.max(0.02, stroke.share).toFixed(4)})`,
+                animationTimingFunction: 'linear',
+              } : undefined}
+            />
+          ))}
           {headX !== null && <path className="price ghost" d={g.d} />}
           <path
             className={`price${drawIn && headX === null ? ' draw' : ''}`}
@@ -193,18 +270,22 @@ export function Curve({ points, segments, stepLine, dots, playhead, head = 'line
               <text x={g.labelRight} y={h - 6} textAnchor="end">{fmtT(g.t1)}</text>
             </g>
           )}
-          {(dots ?? []).map((dot, i) => {
+          {dotKeys(dots ?? []).map(([key, dot]) => {
             if (headX !== null && g.x(dot.time) > headX + 0.5) return null
             const cx = g.x(dot.time)
             const cy = g.y(dot.price)
             return (
-              <g key={`${dot.time}-${i}`} className={dot.stamp ? 'm-stamp' : undefined}>
+              <g key={key} className={dot.stamp ? 'm-stamp' : undefined}>
                 {dot.title && <title>{dot.title}</title>}
                 {dot.pulse && <circle className="pulse" cx={cx} cy={cy} r={6} fill="none" stroke="#3157f6" strokeWidth={2} />}
                 {dot.kind === 'testnet' && <circle cx={cx} cy={cy} r={6} fill="#3157f6" stroke="#fff" strokeWidth={1.5} />}
                 {dot.kind === 'simulated' && <circle cx={cx} cy={cy} r={5.5} fill="#e8ecff" stroke="#3157f6" strokeWidth={2} strokeDasharray="3 2" />}
                 {dot.kind === 'replay' && <circle cx={cx} cy={cy} r={5.5} fill="#fff" stroke="#3157f6" strokeWidth={2.2} />}
                 {dot.kind === 'stopped' && <rect x={cx - 4.5} y={cy - 4.5} width={9} height={9} rx={1.5} fill="#fff" stroke="#171717" strokeWidth={2} />}
+                {/* Pencil: something proposed or still waiting, not a record of anything that happened. */}
+                {(dot.kind === 'suggestion' || dot.kind === 'waiting') && <circle className="dot-pencil" cx={cx} cy={cy} r={5.5} />}
+                {dot.kind === 'watch' && <circle cx={cx} cy={cy} r={4.5} fill="#fff" stroke="#171717" strokeWidth={1.6} />}
+                {dot.kind === 'problem' && <path d={`M${cx - 4.5} ${cy - 4.5}l9 9M${cx + 4.5} ${cy - 4.5}l-9 9`} fill="none" stroke="#eb593f" strokeWidth={2.2} strokeLinecap="round" />}
               </g>
             )
           })}

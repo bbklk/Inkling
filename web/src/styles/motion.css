@@ -4,7 +4,8 @@
  *   ink     something was agreed or is real: the same path turns solid, start to end
  *   stamp   a record lands: a mark arrives once and settles
  *   wash    something real just happened to the reader's money: one lemon sweep, once
- * Nothing loops and nothing moves at rest. With reduced motion every class shows its end state.
+ * These run once. Pencil lines may also be alive (see the living line below); ink never moves.
+ * With reduced motion every class shows its end state.
  */
 :root {
   --m-quick: 140ms;
