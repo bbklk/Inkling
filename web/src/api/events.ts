@@ -3,6 +3,9 @@ import { useQueryClient } from '@tanstack/react-query'
 import type { Activity } from './types'
 import { useSession } from '@/state/session'
 
+/** How long events are gathered before the lists they affect are read again. Short enough to feel immediate. */
+const REFRESH_MS = 150
+
 /**
  * One socket per signed-in tab. Each message is a single Activity. After a drop the
  * stream resumes from the last cursor it saw, so nothing is skipped or repeated.
@@ -18,6 +21,16 @@ export function useEventStream() {
     let attempt = 0
     let closed = false
     const { pushEvent, setStream } = useSession.getState()
+    const stale = new Set<string>()
+    let refresh: ReturnType<typeof setTimeout> | null = null
+    const flush = () => {
+      refresh = null
+      void client.invalidateQueries({ queryKey: ['home'] })
+      void client.invalidateQueries({ queryKey: ['portfolio'] })
+      void client.invalidateQueries({ queryKey: ['activity'] })
+      for (const id of stale) void client.invalidateQueries({ queryKey: ['strategy', id] })
+      stale.clear()
+    }
 
     const open = () => {
       if (closed) return
@@ -30,10 +43,9 @@ export function useEventStream() {
         try { event = JSON.parse(String(message.data)) as Activity } catch { return }
         if (typeof event?.cursor !== 'number') return
         pushEvent(event)
-        void client.invalidateQueries({ queryKey: ['home'] })
-        void client.invalidateQueries({ queryKey: ['portfolio'] })
-        void client.invalidateQueries({ queryKey: ['activity'] })
-        if (event.strategy_id) void client.invalidateQueries({ queryKey: ['strategy', event.strategy_id] })
+        if (event.strategy_id) stale.add(event.strategy_id)
+        // A burst of events (a replayed backlog, a busy strategy) refreshes the lists once, not once per event.
+        refresh ??= setTimeout(flush, REFRESH_MS)
       }
       socket.onclose = () => {
         if (closed) return
@@ -48,6 +60,7 @@ export function useEventStream() {
     return () => {
       closed = true
       if (timer) clearTimeout(timer)
+      if (refresh) clearTimeout(refresh)
       socket?.close()
       setStream('idle')
     }
