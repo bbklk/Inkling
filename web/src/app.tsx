@@ -1,4 +1,4 @@
-import { lazy, Suspense, useEffect } from 'react'
+import { lazy, Suspense, useEffect, useRef } from 'react'
 import { Navigate, Outlet, Route, Routes, useLocation, useNavigationType } from 'react-router-dom'
 import { useQueryClient } from '@tanstack/react-query'
 import { onUnauthorized } from '@/api/client'
@@ -47,8 +47,16 @@ function Members() {
 
 function Guests() {
   const phase = useSession((s) => s.phase)
-  const next = new URLSearchParams(useLocation().search).get('next')
-  if (phase === 'member') return <Navigate to={next && next.startsWith('/') && !next.startsWith('//') ? next : '/home'} replace />
+  const location = useLocation()
+  const next = new URLSearchParams(location.search).get('next')
+  // Someone who just created an account here starts with their investor profile;
+  // someone who was already signed in, or who logged in, goes where they were heading.
+  const arrivedAsGuest = useRef(false)
+  if (phase === 'guest') arrivedAsGuest.current = true
+  if (phase === 'member') {
+    const fresh = arrivedAsGuest.current && location.pathname === '/signup'
+    return <Navigate to={next && next.startsWith('/') && !next.startsWith('//') ? next : fresh ? '/onboarding' : '/home'} replace />
+  }
   return <Suspense fallback={<Opening />}><Outlet /></Suspense>
 }
 

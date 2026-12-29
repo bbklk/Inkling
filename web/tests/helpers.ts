@@ -7,12 +7,21 @@ export interface TestUser { username: string; password: string }
 /** A fresh, throwaway account per test keeps runs independent of each other and of earlier data. */
 export const newUser = (prefix: 'alex' | 'sam' = 'alex'): TestUser => ({ username: `${prefix}_${rand()}`, password: `test-${rand()}-${rand()}` })
 
-export async function signUp(page: Page, user: TestUser = newUser()): Promise<TestUser> {
+/**
+ * Creates an account through the sign-up form. A new account lands on the investor profile;
+ * most tests are about something else, so by default this moves on to the home page.
+ * Pass `stay` to remain where sign-up leaves the reader.
+ */
+export async function signUp(page: Page, user: TestUser = newUser(), stay = false): Promise<TestUser> {
   await page.goto('/signup')
   await page.getByLabel('Username').fill(user.username)
   await page.getByLabel('Password', { exact: true }).fill(user.password)
   await page.getByRole('button', { name: 'Sign up' }).click()
-  await expect(page).not.toHaveURL(/\/signup/)
+  await expect(page).toHaveURL(/\/onboarding/)
+  if (!stay) {
+    await page.goto('/home')
+    await expect(page).toHaveURL(/\/home/)
+  }
   return user
 }
 
