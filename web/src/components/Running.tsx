@@ -679,9 +679,21 @@ export function revealInPlace(el: HTMLElement): void {
     if (flow !== 'auto' && flow !== 'scroll') continue
     const inner = el.getBoundingClientRect()
     const outer = box.getBoundingClientRect()
-    // A slip is measured before it slides out, 16px above where it comes to rest: the room below allows for that.
-    if (inner.bottom > outer.bottom) box.scrollTop += Math.min(inner.bottom - outer.bottom + 20, inner.top - outer.top)
-    else if (inner.top < outer.top) box.scrollTop -= outer.top - inner.top + 12
+    // A slip may be measured while it slides out: where it comes to rest is what counts.
+    const slide = new DOMMatrixReadOnly(getComputedStyle(el).transform).m42
+    const top = inner.top - slide
+    const bottom = inner.bottom - slide
+    // A state pinned to the top of the place covers what scrolls under it, so the room starts below it.
+    const state = box.querySelector<HTMLElement>('.exec-state')
+    const pinned = state && getComputedStyle(state).position === 'sticky' ? state.getBoundingClientRect().bottom : outer.top
+    if (bottom > outer.bottom) {
+      const least = bottom - outer.bottom + 4
+      // The live line sits above a receipt: it is kept clear of the pinned state as long as the receipt still fits.
+      const live = box.querySelector<HTMLElement>('.exec-live')
+      const spare = live ? live.getBoundingClientRect().top - pinned : Infinity
+      const by = least <= spare ? Math.min(least + 16, spare) : least
+      box.scrollTop += Math.max(0, Math.min(by, top - pinned))
+    } else if (top < pinned) box.scrollTop -= pinned - top + 12
     return
   }
 }
