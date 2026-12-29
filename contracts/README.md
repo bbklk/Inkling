@@ -27,7 +27,7 @@ Idea creation, clarification, research, proposals, strategy details, edits, repl
 
 After changing lenses, use `POST /api/ideas/{id}/research` with `{request_id}` or the existing strategy explanation endpoint to review the same idea. Explicit user choices take precedence over candidate ranking. No profile update triggers a trade.
 
-A switch from Simulation or Watch to Testnet requires a patch that explicitly supplies `symbol`, `side`, `amount` and `entry` alongside the mode, followed by a new replay and confirmation. An unqualified change of mode returns HTTP 422.
+Start a new explicit ETH idea to use Testnet. A Simulation or Watch plan cannot be promoted in place. Legacy testnet drafts require a fresh proposal. Unsupported instructions and no-op edits return HTTP 422 without creating a version.
 
 ## From opinions to alternatives
 
@@ -36,3 +36,13 @@ For each new idea present the `question` and send one answer at a time. A user c
 Use `POST /api/ideas/{id}/comparison` with `{request_id, strategy_ids}` after generating proposals. Pass their IDs in display order. The service checks ownership and parent idea, reads each current version, and compares the same 30 completed UTC days. Match both ID and version before displaying rows. Omitting IDs compares provisional candidates without persisting a strategy. Neither form satisfies the replay requirement for activation.
 
 For each row, check `error` before showing statistics. Percent returns and drawdown use a $10,000 account. A trigger day counts a day meeting the rule. The number of trades counts individual simulated fills, including exits. Watch rows report signal days only. For portfolio concerns display the `exposure.basis` with the scenarios. Signed losses assume the same percentage drop for each holding before costs or protective exits. The separate SPY comparisons are hypothetical.
+
+## Integration details
+
+- The public `GET /api/preview/replay?symbol=ETH&days=30&drop_pct=3` uses 15-minute bars, each UTC day's open, and the shared simulator. The raw preview may use hourly data. Use the replay endpoint for performance. This route never trades.
+- `GET /api/me/persona` returns the current investor preference, reaction label, example and explanation. The server leaves unknown reactions unspecified. See `GET /api/investors` for stable IDs and display names. Store the investor's full name.
+- Reloading `GET /api/me/home` preserves the visit summary. POST `{"cursor":123}` to `/api/me/visit` after showing the events, using the returned `since_last_visit_cursor`. Markers only move forward. Paginate remaining activity as needed.
+- `GET /api/ideas/{id}` reopens a saved idea with its linked strategies. The same proposal request ID and unchanged answers and profile return the existing IDs with their current versions. Use a new request ID when changing preferences. Older strategies may lack `idea_id`. Avoid matching by text.
+- Save one answer per request. Unsupported symbols, modes, exit periods and dollar amounts return HTTP 422. Daily instruments use 7 or 30 days. A move between daily and crypto instruments clears the previous exit. A proposal is an interpretation until the user edits, replays and confirms it.
+- Compare, stress and council responses include server-supplied alternatives. Review a patch and submit it through the version endpoint. The explanation against the plan uses the same replay period. It is not independent validation. A missing or empty patch offers no change.
+- Publish and remix retries should reuse the original request ID. POST to `/api/community/{id}/leave` or `/unpublish` with a request ID. Leaving stops future accrual, while a private copy remains independent. To change an allocation leave first, then follow again with a new request ID. Unpublishing removes public discovery. No profit sharing is collected. Portfolio returns and allocation returns have different denominators.

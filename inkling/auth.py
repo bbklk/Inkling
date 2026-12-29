@@ -13,10 +13,11 @@ from sqlalchemy import select
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
+from . import account_contracts as ac
 from .db import activity, engine, get, put, record, rows, transaction, uid
 from .market import now
 from .personas import SKILLS, assessment
-from .schema1 import sessions, users
+from .schema1 import events, sessions, users
 
 router = APIRouter()
 DB = Annotated[Session, Depends(transaction, scope="function")]
@@ -90,7 +91,7 @@ def normalize(name):
     return unicodedata.normalize("NFKC", name).casefold()
 
 
-@router.post("/api/auth/register")
+@router.post("/api/auth/register", responses={200: {"model": ac.SessionResponse}})
 def register(body: Credentials, db: DB, response: Response):
     user = uid()
     try:
@@ -124,7 +125,7 @@ def verify(row, password):
     raise HTTPException(401, "Invalid credentials")
 
 
-@router.post("/api/auth/login")
+@router.post("/api/auth/login", responses={200: {"model": ac.SessionResponse}})
 def login(body: Credentials, db: DB, response: Response):
     row = db.execute(
         select(users)
@@ -135,7 +136,7 @@ def login(body: Credentials, db: DB, response: Response):
     return issue(db, response, row.id, row.username)
 
 
-@router.post("/api/auth/logout")
+@router.post("/api/auth/logout", responses={200: {"model": ac.LogoutResponse}})
 def logout(req: Request, response: Response, user: User, db: DB):
     db.execute(
         sessions.delete().where(
@@ -151,7 +152,9 @@ class Change(BaseModel):
     new_password: SecretStr = Field(min_length=8, max_length=128)
 
 
-@router.post("/api/auth/change-password")
+@router.post(
+    "/api/auth/change-password", responses={200: {"model": ac.SessionResponse}}
+)
 def change(body: Change, user: User, db: DB, response: Response):
     row = db.execute(select(users).where(users.c.id == user).with_for_update()).one()
     verify(row, body.current_password)
@@ -181,19 +184,19 @@ class Profile(BaseModel, extra="forbid"):
         return value
 
 
-@router.put("/api/me/profile")
+@router.put("/api/me/profile", responses={200: {"model": ac.ProfileResponse}})
 def save_profile(body: Profile, user: User, db: DB):
     data = get(db, "investor_profiles", user, "profile", {}, lock=True)
     data.update(body.model_dump(exclude_unset=True))
     return put(db, "investor_profiles", user, "profile", data)
 
 
-@router.get("/api/activity")
+@router.get("/api/activity", responses={200: {"model": ac.ActivityResponse}})
 def history(user: User, db: DB, after: int = 0):
     return {"events": activity(db, user, after)}
 
 
-@router.get("/api/portfolio")
+@router.get("/api/portfolio", responses={200: {"model": ac.PortfolioResponse}})
 def portfolio(user: User, db: DB):
     return dict(
         accounts=rows(db, "portfolios", user),
@@ -203,12 +206,11 @@ def portfolio(user: User, db: DB):
     )
 
 
-@router.get("/api/me/home")
+@router.get("/api/me/home", responses={200: {"model": ac.HomeResponse}})
 def home(req: Request, user: User, db: DB):
     last = get(db, "onboarding_progress", user, "visit", {"cursor": 0})
     updates = activity(db, user, last["cursor"])
-    if updates:
-        put(db, "onboarding_progress", user, "visit", {"cursor": updates[-1]["cursor"]})
+    cursor = updates[-1]["cursor"] if updates else last["cursor"]
     profile = get(db, "investor_profiles", user, "profile", {})
     ideas = rows(db, "ideas", user)
     for idea in ideas:
@@ -222,6 +224,63 @@ def home(req: Request, user: User, db: DB):
         strategies=rows(db, "strategies", user),
         portfolio=portfolio(user, db),
         since_last_visit=updates,
+        since_last_visit_cursor=cursor,
+    )
+
+
+class Visit(BaseModel):
+    cursor: int = Field(ge=0)
+
+
+@router.post("/api/me/visit")
+def acknowledge(body: Visit, user: User, db: DB) -> Visit:
+    db.scalar(select(users.c.id).where(users.c.id == user).with_for_update())
+    last = get(db, "onboarding_progress", user, "visit", {"cursor": 0})
+    if body.cursor <= last["cursor"]:
+        return Visit(**last)
+    if not db.scalar(
+        select(events.c.cursor).where(
+            events.c.user_id == user, events.c.cursor == body.cursor
+        )
+    ):
+        raise HTTPException(422, "Use a cursor returned for this account")
+    put(db, "onboarding_progress", user, "visit", body.model_dump())
+    return body
+
+
+@router.get("/api/me/persona")
+def persona(user: User, db: DB) -> ac.PersonaResponse:
+    profile = get(db, "investor_profiles", user, "profile", {})
+    name = profile.get("investor")
+    reaction = (profile.get("reaction") or "").strip().casefold()
+    style = "Unspecified"
+    if reaction in (
+        "sell",
+        "sell everything",
+        "reduce exposure",
+        "lower risk",
+        "卖出",
+        "减仓",
+    ):
+        style = "Reduce exposure"
+    elif reaction in ("hold", "hold steady", "wait", "持有", "观望"):
+        style = "Hold and review"
+    elif reaction in ("buy", "buy more", "add", "加仓", "买入"):
+        style = "Consider adding"
+    example = {
+        "Warren Buffett": "I think Anthropic is overvalued.",
+        "Charlie Munger": "I want to sleep well at night.",
+        "Ray Dalio": "I’m nervous about the market this month.",
+        "George Soros": "I think AI is overhyped.",
+        "Peter Lynch": "Biotech is going to be massive.",
+        "Jim Simons": "If ETH drops 3% today, buy $100 of it.",
+        "Cathie Wood": "AI needs more electricity.",
+    }.get(name, "I’m nervous about the market this month.")
+    return ac.PersonaResponse(
+        investor=name,
+        risk_label=style,
+        first_idea=example,
+        explanation="The label summarizes your stated reaction to a decline. The example is for exploration only.",
     )
 
 

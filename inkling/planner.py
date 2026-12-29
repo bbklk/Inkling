@@ -4,11 +4,14 @@ import json
 import logging
 import os
 import re
+import time
+import unicodedata
 from typing import Literal
 
+import httpx
 from pydantic import BaseModel
 
-from . import expressions, themes
+from . import expressions, intent_guard, themes
 from .personas import assessment, guidance
 from .rules import Asset, Condition, Plan
 
@@ -74,31 +77,95 @@ def parse_response(result, schema=Interpretation):
     return schema.model_validate(result.content)
 
 
+_cooldown_until = 0.0
+_COOLDOWN_KEY = "inkling:model:retry_after"
+
+
+def cooling_down():
+    if time.monotonic() < _cooldown_until:
+        return True
+    if os.getenv("REDIS_URL"):
+        from .venue import cache
+
+        return bool(cache().exists(_COOLDOWN_KEY))
+    return False
+
+
+def note_rate_limit(seconds):
+    global _cooldown_until
+    delay = (
+        min(86400, max(1, int(seconds)))
+        if seconds and seconds.isascii() and seconds.isdigit() and len(seconds) < 9
+        else 300
+    )
+    _cooldown_until = max(_cooldown_until, time.monotonic() + delay)
+    if os.getenv("REDIS_URL"):
+        from .venue import cache
+
+        cache().setex(_COOLDOWN_KEY, delay, "1")
+
+
 def structured(schema, instructions, payload):
     key = os.getenv("MODEL_API_KEY") or os.getenv("OPENAI_API_KEY")
-    if not key or not model_budget():
+    if not key or cooling_down() or not model_budget():
         return None
     from agno.agent import Agent
-    from agno.models.openai import OpenAIChat
+    from agno.models.openai import OpenAIChat, OpenAIResponses
 
-    # Provider errors can contain fragments of credentials and user input.
-    logging.getLogger("agno").disabled = True
-    model = OpenAIChat(
-        id=os.getenv("MODEL_ID", "gpt-4.1-mini"),
-        api_key=key,
-        base_url=os.getenv("MODEL_BASE_URL"),
-        timeout=12,
-        max_retries=0,
-        max_completion_tokens=800,
-        store=False,
-    )
-    agent = Agent(
-        model=model,
-        output_schema=schema,
-        telemetry=False,
-        instructions=instructions,
-    )
-    return parse_response(agent.run(json.dumps(payload, ensure_ascii=False)), schema)
+    # Never include raw provider diagnostics or prompts in application logs.
+    for name in ("agno", "openai", "openai._base_client", "httpx"):
+        logging.getLogger(name).disabled = True
+    failure = []
+
+    def check_provider(response):
+        code = response.status_code
+        if code < 300:
+            return
+        if code == 429:
+            failure.append("RATE_LIMITED")
+            note_rate_limit(response.headers.get("retry-after"))
+        else:
+            failure.append("AUTH_INVALID" if code in (401, 403) else "PROVIDER_ERROR")
+        # Discard the upstream error body before any SDK can log its contents.
+        response.close()
+        raise ModelUnavailable(failure[-1])
+
+    with httpx.Client(
+        follow_redirects=False, timeout=20, event_hooks={"response": [check_provider]}
+    ) as client:
+        common = dict(
+            id=os.getenv("MODEL_ID", "gpt-5.4-mini"),
+            api_key=key,
+            base_url=os.getenv("MODEL_BASE_URL"),
+            timeout=20,
+            max_retries=0,
+            store=False,
+            http_client=client,
+        )
+        protocol = os.getenv("MODEL_WIRE_API", "responses")
+        if protocol == "responses":
+            model = OpenAIResponses(
+                **common, max_output_tokens=1800, use_previous_response_id=False
+            )
+        elif protocol == "chat":
+            model = OpenAIChat(**common, max_completion_tokens=1800)
+        else:
+            raise ModelUnavailable("UNKNOWN_PROTOCOL")
+        agent = Agent(
+            model=model,
+            output_schema=schema,
+            telemetry=False,
+            instructions=instructions,
+        )
+        try:
+            result = agent.run(json.dumps(payload, ensure_ascii=False))
+        except Exception:
+            raise ModelUnavailable(
+                failure[0] if failure else "PROVIDER_ERROR"
+            ) from None
+        if failure:
+            raise ModelUnavailable(failure[0])
+        return parse_response(result, schema)
 
 
 def interpret(text, profile):
@@ -149,7 +216,7 @@ def guided_review(profile, **context):
 
 
 def analyze(text, profile):
-    t = text.lower()
+    t = unicodedata.normalize("NFKC", text).lower()
     model = None
     try:
         model = interpret(text, profile)
@@ -183,7 +250,7 @@ def analyze(text, profile):
         intent = "Portfolio Management"
     elif has("interest rate|利率"):
         intent = "Macro Thesis"
-    elif has("if |when |跌|回落|drop|falls|below|above"):
+    elif has("if |when |跌|回落|drop|falls|below|above|低于|高于"):
         intent = "Conditional Order"
     elif has("buy|sell|买|卖"):
         intent = "Direct Order"
@@ -388,7 +455,7 @@ def question(u, a):
 def suggestions(idea):
     u = idea["understood"]
     a = idea["answers"]
-    t = idea["text"].lower()
+    t = unicodedata.normalize("NFKC", idea["text"]).lower()
     # Reparse older drafts too. Their stored interpretation may have used
     # model-supplied defaults without distinguishing those from user input.
     symbol, side, amount, drop = _terms(t)
@@ -420,6 +487,13 @@ def suggestions(idea):
             raise ValueError("Confirm a pullback threshold before Testnet")
         if drop and a.get("basis") not in ("UTC open", "Instruction price"):
             raise ValueError("Confirm the reference price before Testnet")
+    if re.search(
+        r"tomorrow|明天|明日|monday|tuesday|wednesday|thursday|saturday|sunday|下周|周[一二三四六日天]|midnight|after (?:the )?(?:cpi|earnings|news)|next friday|at \d+:|发布后|公告后",
+        t,
+    ):
+        raise ValueError(
+            "This calendar date is unsupported. Specify an entry condition instead."
+        )
     explicit_symbol = symbol
     symbol = symbol or "SPY"
     basic = dict(
@@ -440,7 +514,10 @@ def suggestions(idea):
     def add(title, why, **params):
         if mode == "Watch":
             params["mode"] = "Watch"
-        plan = Plan.model_validate(basic | params)
+        candidate = basic | params
+        if candidate["mode"] == "Testnet":
+            intent_guard.check_origin(t, a, drop)
+        plan = Plan.model_validate(candidate)
         choices.append(dict(title=title, rationale=why, plan=plan.model_dump()))
 
     if u.get("theme"):
@@ -524,24 +601,19 @@ def suggestions(idea):
                 overrides["mode"] = "Watch"
             add(title, why, **overrides)
     elif u["intent"] == "Quantitative Strategy":
-        terms = []
-        if "rsi" in t:
-            terms.append(
-                Condition(
-                    op="rsi_recovery" if re.search("cross|上穿", t) else "rsi_below",
-                    value=30,
-                )
-            )
-        if re.search("average|sma|均线", t):
-            terms.append(Condition(op="above_sma", period=200 if "200" in t else 20))
-        if re.search("volume|成交量", t):
-            terms.append(Condition(op="volume", period=20, value=2))
-        if terms:
-            add(
-                "Indicator signal",
-                "Review each proposed threshold before enabling.",
-                entry=Condition(op="all", children=terms),
-            )
+        if not explicit_symbol:
+            raise ValueError("Choose an asset for the indicator")
+        add(
+            "Indicator signal",
+            "Review each proposed threshold before enabling.",
+            entry=intent_guard.indicators(t, drop),
+            basis="instruction"
+            if a.get("basis") == "Instruction price"
+            else "utc_open",
+            expires_at=(idea["created_at"] // 86400 + 1) * 86400
+            if u["today"]
+            else None,
+        )
     if not choices:
         if not explicit_symbol:
             raise ValueError("Choose an asset to test this idea")
@@ -563,6 +635,14 @@ def suggestions(idea):
                 )
             else:
                 basic["mode"] = "Watch"
+        if re.search("friday|周五", t):
+            entry = (
+                Condition(op="friday")
+                if entry.op == "now"
+                else Condition(op="all", children=[entry, Condition(op="friday")])
+            )
+        if len(re.findall(r"below|above|高于|低于", t)) > 1:
+            raise ValueError("Use a structured rule for multiple price bounds")
         add(
             basic["symbol"] + " " + basic["side"],
             "Proposed interpretation. Verify amount, entry and exit.",

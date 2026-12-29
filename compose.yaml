@@ -35,7 +35,8 @@ services:
     environment:
       <<: *common
       PUBLIC_ORIGIN: ${PUBLIC_ORIGIN:-}
-      MODEL_ID: ${MODEL_ID:-gpt-4.1-mini}
+      MODEL_ID: ${MODEL_ID:-gpt-5.4-mini}
+      MODEL_WIRE_API: ${MODEL_WIRE_API:-responses}
       MODEL_BASE_URL: ${MODEL_BASE_URL:-https://api.openai.com/v1}
       MODEL_API_KEY: ${MODEL_API_KEY:-}
     command: [sh, -c, 'alembic upgrade head && exec uvicorn inkling.api:app --host 0.0.0.0 --port 8000 --no-access-log']

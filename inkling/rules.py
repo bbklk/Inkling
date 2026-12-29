@@ -35,6 +35,7 @@ class Condition(BaseModel, extra="forbid"):
         "above",
         "rsi_below",
         "rsi_recovery",
+        "rsi_above",
         "bounce",
         "above_sma",
         "volume",
@@ -55,6 +56,8 @@ class Condition(BaseModel, extra="forbid"):
                 raise ValueError("Invalid condition tree")
         elif self.children:
             raise ValueError("Leaf cannot contain children")
+        if self.op.startswith("rsi_") and not 0 <= self.value <= 100:
+            raise ValueError("RSI uses a 0 to 100 scale")
         if self.op == "drop" and not 0 < self.value < 100:
             raise ValueError("Drop must be between 0 and 100")
         if self.op in ("below", "above", "volume", "bounce") and not self.value:
@@ -145,6 +148,8 @@ def matches(c, bars, i, base, price=None):
         total = np.abs(delta).sum()
         return 100 * delta.clip(min=0).sum() / total if total else 50
 
+    if op == "rsi_above":
+        return bool(rsi(i) > c.value)
     return bool(
         rsi(i) < c.value if op == "rsi_below" else rsi(i - 1) < c.value <= rsi(i)
     )

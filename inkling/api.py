@@ -5,15 +5,17 @@ from fastapi import FastAPI, Query, Request
 from fastapi.exceptions import RequestValidationError
 from fastapi.responses import JSONResponse
 
+from .account_contracts import HealthResponse
 from .auth import origin_ok, router
 from .community import router as community
 from .market import Preview, now, preview
 from .strategies import router as strategies
+from .welcome import router as welcome
 
 app = FastAPI(title="Inkling", version="0.4.0")
 
 
-@app.get("/api/health")
+@app.get("/api/health", responses={200: {"model": HealthResponse}})
 def health():
     return dict(
         status="ok",
@@ -60,3 +62,4 @@ app.include_router(router)
 app.include_router(strategies)
 
 app.include_router(community)
+app.include_router(welcome)

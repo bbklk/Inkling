@@ -1,0 +1,318 @@
+"""Success response schemas for health, account and community endpoints."""
+
+from typing import Any, Literal
+
+from pydantic import BaseModel, Field
+
+from .rules import Plan
+
+Mode = Literal["Simulation", "Testnet", "Watch"]
+
+
+class HealthResponse(BaseModel):
+    status: Literal["ok"]
+    version: str
+    contract: str
+    time: int
+
+
+class AccountUser(BaseModel):
+    id: str
+    username: str
+
+
+class SessionResponse(BaseModel):
+    user: AccountUser
+    csrf_token: str = Field(repr=False)
+
+
+class LogoutResponse(BaseModel):
+    ok: Literal[True]
+
+
+class ProfileResponse(BaseModel):
+    experience: str | None = None
+    assets: str | None = None
+    goal: str | None = None
+    philosophy: str | None = Field(default=None, max_length=500)
+    reaction: str | None = None
+    investor: str | None = None
+    cooldown_until: int | None = None
+
+
+class PersonaResponse(BaseModel):
+    investor: str | None
+    risk_label: str
+    first_idea: str
+    explanation: str
+
+
+class ActivityEvent(BaseModel, extra="allow"):
+    cursor: int
+    time: int
+    type: str
+    strategy_id: str | None = None
+    version: int | None = None
+    mode: Mode | None = None
+    amount: str | None = None
+    post_id: str | None = None
+
+
+class ActivityResponse(BaseModel):
+    events: list[ActivityEvent]
+
+
+class PortfolioAccount(BaseModel, extra="allow"):
+    mode: Mode
+    cash: str
+    fees: str
+    realized: str
+
+
+class ExecutionRecord(BaseModel, extra="allow"):
+    strategy_id: str
+    version: int
+    mode: Mode
+    side: Literal["buy", "sell"]
+    symbol: str
+
+
+class PositionRecord(ExecutionRecord):
+    open: bool
+    quantity: str
+    price: str
+    opened_at: int
+    mark: str | None = None
+    unrealized: str | None = None
+    market_time: int | None = None
+
+
+class FillRecord(ExecutionRecord):
+    oid: str
+    trade_id: str
+    cloid: str
+    time: int
+    price: str
+    quantity: str
+    fee: str
+
+
+class OrderRecord(ExecutionRecord):
+    cloid: str
+    amount: str
+    quantity: str | None
+    expiry: int | None
+    reduce_only: bool
+    status: str
+    time: int
+    reason: str
+
+
+class PortfolioResponse(BaseModel):
+    accounts: list[PortfolioAccount]
+    positions: list[PositionRecord]
+    fills: list[FillRecord]
+    orders: list[OrderRecord]
+
+
+class IdeaQuestion(BaseModel):
+    field: str
+    question: str
+    options: list[str]
+
+
+class SavedIdea(BaseModel, extra="allow"):
+    idea_id: str
+    request_id: str
+    text: str
+    intent: str
+    understood: dict[str, Any]
+    question: IdeaQuestion | None
+    answers: dict[str, str] | None = None
+    quote: str | None = None
+    created_at: int | None = None
+    analysis: dict[str, Any] | None = None
+
+
+class SavedStrategy(BaseModel, extra="allow"):
+    """Stored strategies and remixes do not require a request envelope."""
+
+    strategy_id: str
+    version: int
+    original_idea: str
+    thesis: str
+    plan: Plan
+    assumptions: list[str]
+    data_sources: list[str]
+    status: str
+    created_at: int | None = None
+    idea_id: str | None = None
+
+
+class HomeResponse(SessionResponse):
+    profile: ProfileResponse
+    ideas: list[SavedIdea]
+    strategies: list[SavedStrategy]
+    portfolio: PortfolioResponse
+    since_last_visit: list[ActivityEvent]
+    since_last_visit_cursor: int | None = None
+
+
+class ReplaySummary(BaseModel):
+    total_return_pct: float
+    max_drawdown_pct: float
+    source: str
+    start: int
+    end: int
+    trade_count: int
+    profit_loss: str | None = None
+    initial_capital: str | None = None
+    benchmark_return_pct: float | None = None
+    allocation_return_pct: float | None = None
+
+
+class CommunityPost(BaseModel):
+    id: str
+    creator: str
+    title: str
+    created_at: int
+    version: int
+    fee_pct: str
+    plan: Plan
+    strategy_id: str | None = None
+    theme: str | None = None
+    follower_count: int | None = None
+    following_amount: str | None = None
+    remix_count: int | None = None
+    is_owner: bool | None = None
+    published: bool | None = None
+
+
+class PublishedPost(CommunityPost):
+    demo: Literal[False]
+    thesis: str
+    replay: ReplaySummary
+
+
+class DemoPost(CommunityPost):
+    demo: Literal[True]
+    thesis: str | None = None
+    replay: ReplaySummary | None = None
+    replay_error: str | None = None
+
+
+class SubscriptionResponse(BaseModel):
+    post_id: str
+    strategy_id: str
+    amount: str
+    fee_pct: str
+    started_at: int
+    mode: Literal["Simulation"]
+    status: Literal["FOLLOWING", "STOPPED"]
+    activation_required: bool
+    stopped_at: int | None = None
+    title: str | None = None
+
+
+class DiscoverResponse(BaseModel):
+    posts: list[PublishedPost | DemoPost]
+    following: list[SubscriptionResponse]
+
+
+class FirstHit(BaseModel):
+    date: str
+    signal_time: int
+    reference: str
+
+
+class ReplayReference(BaseModel):
+    price: str
+    time: int
+    proxy: bool
+
+
+class EquityPoint(BaseModel):
+    time: int
+    as_of: int
+    price: float
+    equity: str
+    benchmark: str
+
+
+class ReplayTrade(BaseModel, extra="allow"):
+    time: int
+    signal_time: int
+    side: str
+    price: str
+    quantity: str
+    fee: str
+    reason: str
+
+
+class CommunityReplay(ReplaySummary, extra="allow"):
+    """The community detail route returns the raw replay for the public plan."""
+
+    label: str
+    data_version: str
+    trigger_days: int
+    trigger_dates: list[str]
+    daily_first_hits: list[FirstHit]
+    replay_reference: ReplayReference | None
+    curve: list[EquityPoint]
+    trades: list[ReplayTrade]
+    profit_loss: str
+    assumptions: list[str]
+    symbol: str | None = None
+    interval: str | None = None
+    days: int | None = None
+    sample_size: int | None = None
+    final_value: str | None = None
+    trading_costs: str | None = None
+
+
+class CommunityDetailResponse(BaseModel):
+    post: PublishedPost | DemoPost
+    backtest: CommunityReplay
+
+
+class EarningsEntry(BaseModel):
+    post_id: str
+    follower: str
+    active_seconds: int
+    amount: str
+    rate_pct: str
+    accrued: str
+    title: str | None = None
+    started_at: int | None = None
+    stopped_at: int | None = None
+    daily_fee: str | None = None
+    status: Literal["FOLLOWING", "STOPPED"] | None = None
+    profit_share_preview: str | None = None
+    profit_share_rate_pct: str | None = None
+    unavailable_reason: str | None = None
+
+
+class EarningsResponse(BaseModel):
+    mode: Literal["Simulation"]
+    as_of: int
+    accrued: str
+    today: str
+    aum: str
+    followers: int
+    entries: list[EarningsEntry]
+    daily_fee: str | None = None
+    profit_share_preview: str | None = None
+    profit_share_rate_pct: str | None = None
+    unavailable_reason: str | None = None
+
+
+class NewsHeadline(BaseModel):
+    title: str
+    source: str
+    url: str
+    published_at: int
+    topic: str
+
+
+class BriefResponse(BaseModel):
+    news: list[NewsHeadline]

@@ -78,7 +78,7 @@ class MarketDataProvider:
             if symbol in CRYPTO:
                 if days > 45:
                     raise HTTPException(
-                        422, "15m feed has limited retention. Select 7 or 30 days."
+                        422, "15m feed has limited retention. Select 7 through 45 days."
                     )
                 data = candles(symbol, start - 210 * 900, end)
                 if [b.time for b in data if b.time >= start] != list(

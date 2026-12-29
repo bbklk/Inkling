@@ -1,11 +1,12 @@
 import re
+import unicodedata
 from decimal import Decimal as D
 
 from fastapi import APIRouter, HTTPException
-from pydantic import BaseModel, Field, ValidationError
+from pydantic import BaseModel, ConfigDict, Field, ValidationError
 from sqlalchemy import select
 
-from . import venue
+from . import challenge, venue
 from .auth import DB, User
 from .db import get, put, record, rows, uid
 from .history import CRYPTO, DAY, MarketDataProvider, replay
@@ -13,13 +14,15 @@ from .market import info, now
 from .personas import SKILLS, assessment, rank
 from .planner import analyze, guided_review, question, suggestions
 from .research import brief
-from .rules import Plan, Spec
-from .schema1 import users
+from .rules import Asset, Plan, Spec
+from .schema1 import tables, users
+from .strategy_contracts import schemas
 
 router = APIRouter(prefix="/api")
 
 
 class RequestId(BaseModel):
+    model_config = ConfigDict(str_strip_whitespace=True)
     request_id: str = Field(min_length=1, max_length=100)
 
 
@@ -85,6 +88,8 @@ def preferences(db, user):
 
 
 class InvestorOverview(BaseModel):
+    id: str
+    lens: str
     investor: str
     description: str
     question: str
@@ -97,6 +102,8 @@ class InvestorOverview(BaseModel):
 def investors() -> list[InvestorOverview]:
     return [
         InvestorOverview(
+            id=v.name,
+            lens=v.method.splitlines()[0].removeprefix("# "),
             investor=v.investor,
             description=v.description,
             question=v.question,
@@ -108,7 +115,7 @@ def investors() -> list[InvestorOverview]:
     ]
 
 
-@router.post("/ideas")
+@router.post("/ideas", responses={200: {"model": schemas["/ideas"]}})
 def ideas(body: Input, user: User, db: DB):
     profile = get(db, "investor_profiles", user, "profile", {})
     u = analyze(body.text, profile)
@@ -131,7 +138,69 @@ def ideas(body: Input, user: User, db: DB):
     return put(db, "ideas", user, idea["idea_id"], idea, create=True)
 
 
-@router.post("/ideas/{id}/answers")
+@router.get("/ideas/{id}", responses={200: {"model": schemas["/ideas/{id}"]}})
+def open_idea(id: str, user: User, db: DB):
+    idea = get(db, "ideas", user, id)
+    table = tables["strategies"]
+    plans = list(
+        db.scalars(
+            select(table.c.body)
+            .where(table.c.user_id == user, table.c.body["idea_id"].as_string() == id)
+            .order_by(table.c.time.desc())
+        )
+    )
+    return idea | dict(
+        strategies=plans, analysis=assessment(preferences(db, user), idea=idea)
+    )
+
+
+def checked_answer(idea, field, value):
+    value = unicodedata.normalize("NFKC", value).strip()
+    if field == "symbol":
+        value = value.upper()
+        if value not in Asset.__args__:
+            raise HTTPException(422, "Choose a supported asset")
+    if field == "mode" and value not in ("Watch", "Testnet", "Simulation"):
+        raise HTTPException(422, "Choose Watch, Simulation or Testnet")
+    if field == "amount":
+        match = re.fullmatch(
+            r"(?:(?:[$]|usd)\s*)?([1-9]\d{0,3}(?:\.\d{1,2})?)\s*(?:美元|usd|刀)?",
+            value,
+            re.I,
+        )
+        if not match:
+            raise HTTPException(422, "Specify one positive dollar amount up to 9999.99")
+    if field == "basis" and value not in ("UTC open", "Instruction price"):
+        raise HTTPException(422, "Choose UTC open or Instruction price")
+    u = idea["understood"]
+    a = idea["answers"] | {field: value}
+    symbol = a.get("symbol") or u.get("symbol")
+    if a.get("mode") == "Testnet":
+        if symbol != "ETH" or u.get("theme") or u.get("expression"):
+            raise HTTPException(422, "Use an explicit ETH order for Testnet")
+        amount = a.get("amount") or u.get("amount")
+        if amount and not 15 <= D(re.sub(r"[^\d.]", "", amount)) <= 100:
+            raise HTTPException(422, "Testnet allows $15 to $100")
+    if field == "exit":
+        allowed = (
+            ("After 5 minutes", "At a 3% stop or time limit")
+            if symbol in CRYPTO and not u.get("theme")
+            else ("7 days", "30 days", "30 days with a 3% stop")
+        )
+        if value not in allowed:
+            raise HTTPException(
+                422, "Choose a supported holding period for this instrument"
+            )
+    if field == "entry" and not re.fullmatch(
+        r"(?:[1-9]\d?(?:\.\d+)?|0\.\d*[1-9]\d*)[%％]", value
+    ):
+        raise HTTPException(422, "Specify a pullback greater than 0% and below 100%")
+    return value
+
+
+@router.post(
+    "/ideas/{id}/answers", responses={200: {"model": schemas["/ideas/{id}/answers"]}}
+)
 def answer(id: str, body: Answer, user: User, db: DB):
     idea = get(db, "ideas", user, id, lock=True)
     if body.field not in (
@@ -149,6 +218,13 @@ def answer(id: str, body: Answer, user: User, db: DB):
         "timing",
     ):
         raise HTTPException(422, "Unknown field")
+    body.answer = checked_answer(idea, body.field, body.answer)
+    if body.field == "symbol":
+        prev = idea["answers"].get("symbol") or idea["understood"].get("symbol")
+        if (prev in CRYPTO) != (body.answer in CRYPTO):
+            idea["answers"].pop("exit", None)
+        if body.answer != idea["understood"].get("symbol"):
+            idea["answers"].pop("basis", None)
     idea["answers"][body.field] = body.answer
     idea.update(
         question=question(idea["understood"], idea["answers"]),
@@ -170,7 +246,9 @@ def options(idea, profile):
         raise HTTPException(422, str(exc)) from None
 
 
-@router.post("/ideas/{id}/research")
+@router.post(
+    "/ideas/{id}/research", responses={200: {"model": schemas["/ideas/{id}/research"]}}
+)
 def research(id: str, body: RequestId, user: User, db: DB):
     idea = get(db, "ideas", user, id)
     try:
@@ -198,7 +276,7 @@ def research(id: str, body: RequestId, user: User, db: DB):
                 source=source,
             )
         )
-    holdings = [p for p in rows(db, "positions", user) if p["open"]]
+    holdings = [p for p in rows(db, "positions", user, limit=None) if p["open"]]
     return put(
         db,
         "research_results",
@@ -252,7 +330,10 @@ def exposure(idea, positions, options):
     )
 
 
-@router.post("/ideas/{id}/comparison")
+@router.post(
+    "/ideas/{id}/comparison",
+    responses={200: {"model": schemas["/ideas/{id}/comparison"]}},
+)
 def compare_idea(id: str, body: Comparison, user: User, db: DB):
     """Compare without authorizing, saving a replay, or changing plan state."""
     idea = get(db, "ideas", user, id)
@@ -313,7 +394,7 @@ def compare_idea(id: str, body: Comparison, user: User, db: DB):
         start=end - 30 * DAY,
         end=end,
         rows=reports,
-        exposure=exposure(idea, rows(db, "positions", user), candidates),
+        exposure=exposure(idea, rows(db, "positions", user, limit=None), candidates),
         analysis=assessment(profile, idea=idea),
     )
 
@@ -346,6 +427,8 @@ def save(db, user, text, title, why, plan, id=None, version=1, idea=None, idea_i
         ],
         created_at=now(),
     ).model_dump()
+    if plan.mode == "Testnet":
+        spec["validated_testnet_origin"] = True
     if idea is not None or idea_id:
         spec["idea_id"] = idea["idea_id"] if idea is not None else idea_id
     put(db, "strategy_versions", user, f"{id}:{version}", spec, create=True)
@@ -360,10 +443,30 @@ def present(s, request_id):
     return dict(**s, request_id=request_id, execution_readiness=check)
 
 
-@router.post("/ideas/{id}/strategies")
+@router.post(
+    "/ideas/{id}/strategies",
+    responses={200: {"model": schemas["/ideas/{id}/strategies"]}},
+)
 def generate(id: str, body: RequestId, user: User, db: DB):
-    idea = get(db, "ideas", user, id)
+    idea = get(db, "ideas", user, id, lock=True)
     profile = preferences(db, user)
+    key = f"proposals:{id}:{body.request_id}"
+    prior = get(db, "agent_messages", user, key, None)
+    inputs = dict(
+        answers=idea["answers"],
+        investor=profile.get("investor"),
+        philosophy=profile.get("philosophy")
+        if profile.get("investor") == "Custom"
+        else None,
+    )
+    if prior and prior["inputs"] == inputs:
+        result = [
+            present(get(db, "strategies", user, sid), body.request_id)
+            for sid in prior["ids"]
+        ]
+        for item in result:
+            item["analysis"] = assessment(profile, strategy=item)
+        return dict(request_id=body.request_id, strategies=result)
     result = [
         present(
             save(
@@ -379,15 +482,30 @@ def generate(id: str, body: RequestId, user: User, db: DB):
         )
         for o in options(idea, profile)
     ]
+    put(
+        db,
+        "agent_messages",
+        user,
+        key,
+        dict(inputs=inputs, ids=[s["strategy_id"] for s in result]),
+    )
     for item in result:
         item["analysis"] = assessment(profile, strategy=item)
     return dict(request_id=body.request_id, strategies=result)
 
 
-@router.get("/strategies/{id}")
+@router.get("/strategies/{id}", responses={200: {"model": schemas["/strategies/{id}"]}})
 def details(id: str, user: User, db: DB):
     s = get(db, "strategies", user, id)
     history = get(db, "backtest_runs", user, f"{id}:{s['version']}:30", None)
+    if history:
+        history = dict(
+            history,
+            strategy_id=id,
+            version=s["version"],
+            days=30,
+            request_id=history.get("request_id") or uid(),
+        )
     return dict(
         strategy=present(s, uid())
         | dict(analysis=assessment(preferences(db, user), strategy=s, replay=history)),
@@ -399,7 +517,10 @@ def details(id: str, user: User, db: DB):
     )
 
 
-@router.post("/strategies/{id}/versions")
+@router.post(
+    "/strategies/{id}/versions",
+    responses={200: {"model": schemas["/strategies/{id}/versions"]}},
+)
 def edit(id: str, body: Edit, user: User, db: DB):
     s = current(db, user, id, body)
     if s["status"] in BUSY:
@@ -410,20 +531,34 @@ def edit(id: str, body: Edit, user: User, db: DB):
     p = orig.copy()
     if body.restore_version:
         p = get(db, "strategy_versions", user, f"{id}:{body.restore_version}")["plan"]
-    t = body.instruction.lower()
-    if re.search("safer|安全|稳健", t):
+    t = unicodedata.normalize("NFKC", body.instruction).lower().rstrip(".。!！").strip()
+    if t and (body.patch or body.restore_version):
+        raise HTTPException(422, "Submit one change at a time")
+    if re.fullmatch(r"(?:make (?:it|this) )?safer|(?:更|再)?(?:安全|稳健)(?:一点)?", t):
         p.update(
             amount=f"{max(15 if p['mode'] == 'Testnet' else 1, D(p['amount']) / 2):.2f}",
-            stop_pct=3,
+            stop_pct=min(3, p.get("stop_pct") or 3),
         )
-    if re.search("double|加倍", t):
+    elif re.fullmatch(
+        r"double(?: (?:the )?(?:amount|size|allocation))?|(?:金额)?加倍", t
+    ):
         p["amount"] = str(2 * D(p["amount"]))
-    if re.search("opposite|反向", t):
+    elif re.fullmatch(r"(?:show (?:me )?(?:the )?)?opposite|反向", t):
         p["side"] = "sell" if p["side"] == "buy" else "buy"
-    if re.search("stop|止损", t):
-        p["stop_pct"] = 3
-    if re.search("friday|周五", t):
+    elif stop := re.fullmatch(
+        r"(?:(?:add|set) (?:a )?)?stop(?: loss)?(?: (?:to |at )?)?(?:([0-9]+(?:[.][0-9]+)?)%)?|(?:加|设置)?止损(?:设为|为)?\s*(?:([0-9]+(?:[.][0-9]+)?)%)?",
+        t,
+    ):
+        p["stop_pct"] = float(stop[1] or stop[2] or "3")
+    elif re.fullmatch(
+        r"(?:only )?(?:do this )?(?:on )?fridays?(?: only)?|(?:只在|仅限)?周五(?:交易)?",
+        t,
+    ):
         p["entry"] = dict(op="all", children=[p["entry"], dict(op="friday")])
+    elif t:
+        raise HTTPException(
+            422, "Unrecognized instruction. Try one change or edit the fields directly."
+        )
     if {"reference", "reference_time"} & body.patch.keys():
         raise HTTPException(422, "Snapshot is immutable")
     p.update(body.patch)
@@ -440,7 +575,19 @@ def edit(id: str, body: Edit, user: User, db: DB):
     try:
         plan = Plan.model_validate(p)
     except ValidationError:
-        raise HTTPException(422, "Invalid plan or venue limits") from None
+        raise HTTPException(
+            422,
+            "Testnet needs ETH, $15–100, one installment and a hold up to five minutes"
+            if p.get("mode") == "Testnet"
+            else "Invalid plan fields or conditions",
+        ) from None
+    if plan.mode == "Testnet" and (
+        orig["mode"] != "Testnet" or not s.get("validated_testnet_origin")
+    ):
+        raise HTTPException(
+            422,
+            "Start a new explicit ETH Testnet idea. Existing simulation and legacy drafts cannot change into Testnet orders.",
+        )
     if plan.model_dump() == orig:
         raise HTTPException(
             422,
@@ -464,24 +611,31 @@ def edit(id: str, body: Edit, user: User, db: DB):
     )
 
 
-@router.post("/strategies/{id}/backtest")
+@router.post(
+    "/strategies/{id}/backtest",
+    responses={200: {"model": schemas["/strategies/{id}/backtest"]}},
+)
 def backtest(id: str, body: Replay, user: User, db: DB):
     s = current(db, user, id, body)
     key = f"{id}:{body.version}:{body.days}"
     result = replay(Plan(**s["plan"]), body.days)
-    put(db, "backtest_runs", user, key, result)
+    put(db, "backtest_runs", user, key, result | body.model_dump())
     if body.days == 30 and s["status"] == "READY":
         s["status"] = "AWAITING_CONFIRMATION"
         put(db, "strategies", user, id, s)
     return dict(
         **result,
         **body.model_dump(),
+        status=s["status"],
         analysis=assessment(preferences(db, user), strategy=s, replay=result),
         execution_readiness=present(s, body.request_id)["execution_readiness"],
     )
 
 
-@router.post("/strategies/{id}/activate")
+@router.post(
+    "/strategies/{id}/activate",
+    responses={200: {"model": schemas["/strategies/{id}/activate"]}},
+)
 def activate(id: str, body: Activation, user: User, db: DB):
     lock_user(db, user)
     s = current(db, user, id, body)
@@ -504,6 +658,8 @@ def activate(id: str, body: Activation, user: User, db: DB):
     ) > now():
         raise HTTPException(409, "Cooldown active")
     if p.mode == "Testnet":
+        if not s.get("validated_testnet_origin"):
+            raise HTTPException(409, "Create a fresh Testnet proposal and replay it")
         if p.entry.op == "now" and now() - s["created_at"] > 900:
             raise HTTPException(
                 409,
@@ -540,7 +696,10 @@ def activate(id: str, body: Activation, user: User, db: DB):
     return present(s, body.request_id)
 
 
-@router.post("/strategies/{id}/explain")
+@router.post(
+    "/strategies/{id}/explain",
+    responses={200: {"model": schemas["/strategies/{id}/explain"]}},
+)
 def explain(id: str, body: Revision, user: User, db: DB):
     from .schema1 import events
 
@@ -600,119 +759,37 @@ def command(action):
 
 for action in ("pause", "resume", "cancel", "close"):
     router.add_api_route(
-        "/strategies/{id}/" + action, command(action), methods=["POST"], name=action
+        "/strategies/{id}/" + action,
+        command(action),
+        methods=["POST"],
+        name=action,
+        responses={200: {"model": schemas["/strategies/{id}/" + action]}},
     )
 
 
-@router.post("/strategies/{id}/compare")
+@router.post(
+    "/strategies/{id}/compare",
+    responses={200: {"model": schemas["/strategies/{id}/compare"]}},
+)
 def compare(id: str, body: Revision, user: User, db: DB):
-    s = current(db, user, id, body)
-    p = Plan(**s["plan"])
-    end = now() // DAY * DAY
-    series = MarketDataProvider.history(p.symbol, 30, end)
-    buy = dict(
-        entry=dict(op="now"),
-        side="buy",
-        mode="Simulation",
-        expires_at=None,
-        exit_minutes=43200,
-        stop_pct=None,
-        take_pct=None,
-        installments=1,
-    )
-    variants = {
-        "Current": {},
-        "Buy and hold": buy,
-        "Deeper pullback": buy
-        | dict(
-            entry=dict(
-                op="drop",
-                value=min(99, p.entry.value + 2) if p.entry.op == "drop" else 5,
-            )
-        ),
-        "Weekly": buy | dict(installments=4, interval_days=7),
-        "Opposite": dict(side="sell" if p.side == "buy" else "buy"),
-    }
-    result = {}
-    for label, patch in variants.items():
-        r = replay(Plan(**(p.model_dump() | patch)), 30, end, series)
-        result[label] = {
-            k: r[k]
-            for k in [
-                "total_return_pct",
-                "profit_loss",
-                "max_drawdown_pct",
-                "trade_count",
-                "data_version",
-                "curve",
-            ]
-        }
-    result["Cash"] = dict(
-        total_return_pct=0,
-        profit_loss="0.00",
-        max_drawdown_pct=0,
-        trade_count=0,
-        data_version=r["data_version"],
-        curve=[point | dict(equity="10000.00") for point in r["curve"]],
-    )
-    return dict(
-        **body.model_dump(),
-        comparisons=result,
-        analysis=assessment(preferences(db, user), strategy=s),
-    )
+    s = current(db, user, id, body, lock=False)
+    return challenge.compare(s, preferences(db, user), body)
 
 
-@router.post("/strategies/{id}/stress")
+@router.post(
+    "/strategies/{id}/stress",
+    responses={200: {"model": schemas["/strategies/{id}/stress"]}},
+)
 def stress(id: str, body: Revision, user: User, db: DB):
-    s = current(db, user, id, body)
-    p = Plan(**s["plan"])
-    size = D(p.amount) * (1 if p.side == "buy" else -1)
-    return dict(
-        **body.model_dump(),
-        analysis=assessment(preferences(db, user), strategy=s),
-        label="Hypothetical full allocation before exits and fees",
-        scenarios=[
-            dict(
-                change_pct=change,
-                profit_loss=str(size * change / 100),
-                half_allocation=str(size * change / 200),
-            )
-            for change in [-50, -30, -20, -10, 10, 20, 30]
-        ],
-    )
+    s = current(db, user, id, body, lock=False)
+    return challenge.stress(s, preferences(db, user), body)
 
 
-@router.post("/strategies/{id}/council")
+@router.post(
+    "/strategies/{id}/council",
+    responses={200: {"model": schemas["/strategies/{id}/council"]}},
+)
 def council(id: str, body: Revision, user: User, db: DB):
-    s = current(db, user, id, body)
-    profile = get(db, "investor_profiles", user, "profile", {})
-    p = Plan(**s["plan"])
-    views = []
-    for investor in dict.fromkeys(
-        [profile.get("investor"), "Warren Buffett", "Jim Simons", "Ray Dalio"]
-    ):
-        if investor not in SKILLS:
-            continue
-        perspective = assessment(
-            profile | dict(investor=investor),
-            strategy=s,
-            replay=get(db, "backtest_runs", user, f"{id}:{body.version}:30", None),
-        )
-        views.append(
-            dict(
-                **perspective,
-                review=perspective["summary"],
-                suggested_patch={
-                    "amount": str(
-                        max(15 if p.mode == "Testnet" else 1, int(D(p.amount) / 2))
-                    )
-                }
-                if investor == "Ray Dalio"
-                else {"stop_pct": 3}
-                if investor == "Jim Simons"
-                else {"mode": "Watch"},
-            )
-        )
-    return dict(
-        **body.model_dump(), label="Illustrative research perspectives", views=views[:3]
-    )
+    s = current(db, user, id, body, lock=False)
+    history = get(db, "backtest_runs", user, f"{id}:{body.version}:30", None)
+    return challenge.council(s, preferences(db, user), body, history)

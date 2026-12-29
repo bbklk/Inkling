@@ -21,16 +21,38 @@ export interface Credentials {username: string; password: string}
 export interface User {id: string; username: string}
 export interface Session {user: User; csrf_token: string}
 export type InvestorName = 'Warren Buffett' | 'Charlie Munger' | 'Ray Dalio' | 'George Soros' | 'Peter Lynch' | 'Jim Simons' | 'Cathie Wood' | 'Custom'
+export type InvestorId = 'buffett' | 'munger' | 'dalio' | 'soros' | 'lynch' | 'simons' | 'wood' | 'custom'
 export interface InvestorSource {title: string; url: string}
-export interface Investor {investor: InvestorName; description: string; question: string; indicators: string[]; horizon: string; sources: InvestorSource[]}
-export interface Analysis extends Omit<Investor, 'description'> {
+export interface Investor {id?: InvestorId; lens?: string; investor: InvestorName; description: string; question: string; indicators: string[]; horizon: string; sources: InvestorSource[]}
+/** GET /api/investors. Profile updates still accept the full investor name. */
+export interface InvestorOverview extends Investor {id: InvestorId; lens: string}
+export interface Analysis extends Omit<Investor, 'description' | 'id'> {
   source: 'Rules' | 'Agno'
   lens: string
   summary: string
   checks: string[]
   counterargument: string
 }
-export interface InvestorProfile extends Record<string, unknown> {investor?: InvestorName | null; philosophy?: string | null}
+export interface InvestorProfile extends Record<string, unknown> {
+  investor?: InvestorName | null
+  philosophy?: string | null
+  experience?: string | null
+  assets?: string | null
+  goal?: string | null
+  reaction?: string | null
+  cooldown_until?: UTC | null
+}
+export interface PersonaResponse {
+  investor: InvestorName | null
+  risk_label: string
+  first_idea: string
+  explanation: string
+}
+/** POST /api/me/visit accepts and returns this shape. */
+export interface Visit {cursor: number}
+export interface PasswordChange {current_password: string; new_password: string}
+export interface LogoutResponse {ok: true}
+export interface RequestId {request_id: string}
 export interface IdeaInput {text: string; request_id: string}
 export interface Question {field: string; question: string; options: string[]}
 export interface Idea {analysis?: Analysis | null; idea_id: string; request_id: string; text: string; intent: string; understood: Record<string,unknown>; question: Question | null; answers?: Record<string,string>; quote?: Money|null; created_at?: UTC}
@@ -75,9 +97,22 @@ export interface Order extends Execution {
   reason: string
 }
 export interface Portfolio {accounts: Account[]; positions: Position[]; fills: Fill[]; orders: Order[]}
-export interface Home extends Session {profile: InvestorProfile; portfolio: Portfolio; ideas: Idea[]; strategies: unknown[]; since_last_visit: Activity[]}
+export interface ActivityResponse {events: Activity[]}
+export interface Home extends Session {
+  profile: InvestorProfile
+  portfolio: Portfolio
+  ideas: Idea[]
+  strategies: unknown[]
+  since_last_visit: Activity[]
+  since_last_visit_cursor?: number
+}
+/** GET /api/me/home returns stored rows. Reading it does not acknowledge events. */
+export interface HomeResponse extends Home {
+  strategies: SavedStrategy[]
+  since_last_visit_cursor: number
+}
 export interface Plan {symbol:string; side:'buy'|'sell'; amount:Money; mode:Mode; entry:Condition; basis:'utc_open'|'instruction'; reference:Money|null; reference_time:UTC|null; expires_at:UTC|null; exit_minutes:number; stop_pct:number|null; take_pct:number|null; installments:number; interval_days:number}
-export interface Condition {op:'now'|'drop'|'below'|'above'|'rsi_below'|'rsi_recovery'|'bounce'|'above_sma'|'volume'|'breakout'|'friday'|'all'|'any'|'not'; value?:number; period?:number; children?:Condition[]}
+export interface Condition {op:'now'|'drop'|'below'|'above'|'rsi_below'|'rsi_above'|'rsi_recovery'|'bounce'|'above_sma'|'volume'|'breakout'|'friday'|'all'|'any'|'not'; value?:number; period?:number; children?:Condition[]}
 export interface LastCheck {
   time: UTC
   price: Money
@@ -87,6 +122,7 @@ export interface LastCheck {
   distance_pct?: number
 }
 export interface Strategy extends VersionRequest {
+  idea_id?: string
   analysis?: Analysis | null
   original_idea: string
   thesis: string
@@ -103,6 +139,7 @@ export interface Strategy extends VersionRequest {
 }
 export interface DailyRange {date: string; open: number; low: number}
 export interface Backtest extends VersionRequest {
+  status?: string
   analysis?: Analysis | null
   label: string
   start: UTC
@@ -141,8 +178,7 @@ export interface Backtest extends VersionRequest {
   drawdown_time?: UTC
 }
 export interface Headline {title:string;source:string;url:string;published_at:UTC;topic:string}
-export interface Post {id:string;creator:string;title:string;thesis?:string;version:number;fee_pct:string;plan:Plan;demo:boolean;created_at:UTC}
-export interface Subscription {post_id:string;strategy_id:string;amount:Money;fee_pct:string;started_at:UTC;mode:'Simulation';activation_required:true}
+export interface BriefResponse {news: Headline[]}
 
 export interface ComparisonRow {
   title: string
@@ -178,4 +214,222 @@ export interface IdeaComparison {
     amount: Money
     scenarios: {drop_pct: number; loss: Money; half_loss: Money}[]
   } | null
+}
+
+// Public example. The daily signal uses the UTC open and the bar low.
+export interface WelcomeQuery extends PreviewQuery {drop_pct?: number}
+export interface WelcomeReplay {
+  label: string
+  source: string
+  data_version: string
+  symbol: Preview['symbol']
+  days: number
+  start: UTC
+  end: UTC
+  interval: '15m'
+  sample_size: number
+  mode: 'Simulation'
+  execution_enabled: false
+  side: 'buy'
+  amount: Money
+  basis: 'utc_open'
+  drop_pct: number
+  exit_minutes: number
+  initial_capital: Money
+  final_value: Money
+  profit_loss: Money
+  total_return_pct: number
+  benchmark_return_pct: number
+  max_drawdown_pct: number
+  trading_costs: Money
+  trade_count: number
+  trades: Array<Backtest['trades'][number] & {side: 'buy' | 'sell'}>
+  trigger_days: number
+  trigger_dates: string[]
+  daily_first_hits: Backtest['daily_first_hits']
+  daily_ranges: DailyRange[]
+  curve: Backtest['curve']
+  assumptions: string[]
+}
+
+// Stored records do not carry the live request or venue readiness fields.
+export type SavedStrategy = Omit<Strategy, 'request_id' | 'execution_readiness' | 'diff' | 'analysis'>
+export type StrategyVersion = Omit<SavedStrategy, 'status' | 'last_check' | 'cloid'>
+export interface IdeaDetailResponse extends Idea {strategies: SavedStrategy[]}
+export interface AnswerInput extends RequestId {field: string; answer: string}
+export interface IdeaComparisonInput extends RequestId {strategy_ids?: string[]}
+export interface ProposalsResponse extends RequestId {strategies: Strategy[]}
+export interface ResearchAsset {
+  title: string
+  rationale: string
+  plan: Plan
+  market_listed: boolean | null
+  testnet_enabled: boolean
+  coverage: [UTC, UTC] | null
+  source: string | null
+}
+export interface ResearchResponse extends RequestId {
+  assets: ResearchAsset[]
+  news: Headline[]
+  holdings: Position[]
+  analysis: Analysis | null
+}
+export type PlanPatch = Partial<Plan>
+export interface EditRequest extends VersionRequest {
+  patch?: PlanPatch
+  instruction?: string
+  restore_version?: number | null
+}
+export interface EditedStrategyResponse extends Strategy {diff: NonNullable<Strategy['diff']>}
+export interface BacktestRequest extends VersionRequest {days?: number}
+export interface StoredBacktest extends Omit<Backtest, 'execution_readiness' | 'analysis'> {days: number}
+export interface StrategyDetailResponse {
+  strategy: Strategy
+  versions: StrategyVersion[]
+  backtest: StoredBacktest | null
+}
+/** Explanations contain the strategy history without the activity stream cursor. */
+export interface StrategyEvent {
+  time: UTC
+  type: string
+  strategy_id: string
+  version?: number
+  mode?: Mode
+  reason?: string
+  [field: string]: unknown
+}
+export interface ExplanationResponse extends VersionRequest {
+  status: string
+  reason: string
+  entry: Condition
+  last_check: LastCheck | null
+  events: StrategyEvent[]
+  fills: Fill[]
+  analysis: Analysis | null
+  summary: string
+}
+
+// Strategy challenges. Suggested changes still require an explicit edit.
+export interface SuggestedPatch {title: string; patch: PlanPatch}
+export interface Improvement extends SuggestedPatch {reason: string}
+export interface VariantReplay {
+  total_return_pct: number
+  profit_loss: Money
+  max_drawdown_pct: number
+  trade_count: number
+  data_version: string
+  curve: Backtest['curve']
+  patch: PlanPatch
+}
+export interface CompareResponse extends VersionRequest {
+  initial_capital: Money
+  start: UTC
+  end: UTC
+  source: string
+  comparisons: Record<string, VariantReplay>
+  analysis: Analysis | null
+  suggested_patches: SuggestedPatch[]
+  change_my_mind: string
+  improvements: Improvement[]
+}
+export type StrategyComparisonResponse = CompareResponse
+export interface StressScenario {change_pct: number; profit_loss: Money; half_allocation: Money}
+export interface StressResponse extends VersionRequest {
+  label: string
+  scenarios: StressScenario[]
+  analysis: Analysis | null
+  suggested_patches: SuggestedPatch[]
+}
+export interface CouncilView extends Analysis {
+  review: string
+  suggested_patch: PlanPatch | null
+}
+export interface CouncilResponse extends VersionRequest {label: string; views: CouncilView[]}
+
+// Community
+export interface ReplaySummary {
+  total_return_pct: number
+  max_drawdown_pct: number
+  source: string
+  start: UTC
+  end: UTC
+  trade_count: number
+  profit_loss: Money | null
+  initial_capital: Money | null
+  benchmark_return_pct: number | null
+  allocation_return_pct: number | null
+}
+export interface Post {
+  id: string
+  creator: string
+  title: string
+  thesis?: string
+  version: number
+  fee_pct: string
+  plan: Plan
+  demo: boolean
+  created_at: UTC
+  strategy_id?: string | null
+  theme?: string
+  follower_count?: number
+  following_amount?: Money
+  remix_count?: number
+  is_owner?: boolean
+  published?: boolean
+  replay?: ReplaySummary | null
+  replay_error?: string | null
+}
+export interface PublishedPost extends Post {demo: false; thesis: string; replay: ReplaySummary}
+export interface DemoPost extends Post {demo: true; thesis: string; replay: ReplaySummary | null; replay_error: string | null}
+export interface PublishInput extends VersionRequest {title: string; thesis: string; fee_pct?: string}
+export interface RemixInput extends RequestId {amount?: Money | null}
+export interface JoinInput extends RequestId {amount: Money; confirmed_version: number}
+export interface Subscription {
+  post_id: string
+  strategy_id: string
+  amount: Money
+  fee_pct: string
+  started_at: UTC
+  mode: 'Simulation'
+  activation_required: true
+  status?: 'FOLLOWING'
+  title?: string
+}
+export interface StoppedSubscription extends Omit<Subscription, 'status' | 'activation_required'> {
+  status: 'STOPPED'
+  activation_required: false
+  stopped_at: UTC
+}
+export type SubscriptionResponse = (Subscription & {status: 'FOLLOWING'}) | StoppedSubscription
+export interface DiscoverResponse {
+  posts: (PublishedPost | DemoPost)[]
+  following: Subscription[]
+}
+export type CommunityReplay = Omit<Backtest, keyof VersionRequest | 'analysis' | 'execution_readiness' | 'status' | 'days'>
+export interface CommunityDetailResponse {post: PublishedPost | DemoPost; backtest: CommunityReplay}
+export interface FeeBreakdown {
+  accrued: Money
+  daily_fee: Money
+  profit_share_preview: Money | null
+  profit_share_rate_pct: string | null
+  unavailable_reason: string | null
+}
+export interface EarningsEntry extends FeeBreakdown {
+  post_id: string
+  title: string
+  follower: string
+  started_at: UTC
+  stopped_at: UTC | null
+  status: SubscriptionResponse['status']
+  active_seconds: number
+  amount: Money
+  rate_pct: string
+}
+export interface EarningsResponse extends FeeBreakdown {
+  mode: 'Simulation'
+  as_of: UTC
+  today: Money
+  aum: Money
+  followers: number
+  entries: EarningsEntry[]
 }

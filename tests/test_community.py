@@ -32,6 +32,6 @@ def test_join_and_fees(monkeypatch):
         == "Simulation"
     )
     assert len(alex.post(path + "/council", json=body).json()["views"]) == 3
-    assert len(alex.post(path + "/stress", json=body).json()["scenarios"]) == 7
+    assert len(alex.post(path + "/stress", json=body).json()["scenarios"]) == 8
     comp = alex.post(path + "/compare", json=body).json()["comparisons"]
     assert len(comp) == 6 and len(set(v["data_version"] for v in comp.values())) == 1
