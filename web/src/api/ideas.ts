@@ -53,14 +53,15 @@ const sent = new Map<string, number>()
 /**
  * Sends one answer and shows the idea the server returns. Only the reply to the latest answer sent
  * for an idea is shown, and never an older revision over a newer one, so a slow reply cannot paint
- * over a later one. Returns whether the reply was put on screen.
+ * over a later one. Returns the server's reply, whether or not it was the one put on screen.
  */
-export async function sendAnswer(client: QueryClient, id: string, body: AnswerBody): Promise<boolean> {
+export async function sendAnswer(client: QueryClient, id: string, body: AnswerBody): Promise<Idea> {
   const turn = (sent.get(id) ?? 0) + 1
   sent.set(id, turn)
   const idea = await post<Idea>(`/api/ideas/${id}/answers`, body)
   void client.invalidateQueries({ queryKey: keys.home })
-  return sent.get(id) === turn && showIdea(client, id, idea)
+  if (sent.get(id) === turn) showIdea(client, id, idea)
+  return idea
 }
 
 /** Saves one answer. The server validates it on its own and refuses with a message when it cannot be used. */

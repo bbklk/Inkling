@@ -3,6 +3,7 @@ import { Figure } from '@/components/Figure'
 import { LinePath, useFrame, useLine, usePluck } from '@/components/Line'
 import type { Idea } from '@/api/types'
 import type { LookName } from '@/lib/figure'
+import { useFlags } from '@/lib/flags'
 import { closedField, fieldLabel, MAX_ANSWER, questionParts } from '@/lib/ideas'
 import { CHOICE, FAN, fanRows, routeLayout, stageSize, type RouteStep } from '@/lib/ideasJourney'
 import { segment, strand, type LivingLine, type Pt } from '@/lib/line'
@@ -14,7 +15,8 @@ type Question = NonNullable<Idea['question']>
 export interface JourneyAnswer { request_id: string; field: string; answer: string; expected_revision?: number }
 
 export type JourneyOutcome =
-  | { ok: true }
+  /** Taken. `revision` is the revision of the idea the server answered with, when it counts them. */
+  | { ok: true; revision?: number }
   /** refused: the server will not take this answer. conflict: the idea changed elsewhere and was read again. failed: it never got an answer. */
   | { ok: false; kind: 'refused' | 'conflict' | 'failed'; message: string }
 
@@ -23,6 +25,8 @@ export interface JourneyProps {
   steps: RouteStep[]
   /** The question the server is asking now, exactly as it sent it. null when nothing is open. */
   question: Question | null
+  /** The revision of the idea that `steps` and `question` come from, when the server counts them. */
+  revision?: number
   look: LookName
   /** Strategies are being written from the answers. */
   preparing: boolean
@@ -41,6 +45,8 @@ interface Pending {
   /** The row that was chosen; the last row when the answer was typed. */
   row: number
   turn: number
+  /** Set once the server has taken the answer: the stage waits for the idea of at least this revision before it asks again. */
+  until?: number
 }
 
 /** After this long without a reply the page says it is waiting. */
@@ -60,7 +66,8 @@ function Strand({ from, to, into, state, dashed, hot, skip, seed, register }: {
   const still = useReducedMotion()
   const line = useLine({ n: N, breath: 1, stiffness: 160, damping: 8, seed })
   const drawn = useRef(still ? 1 : 0)
-  const inkAt = useRef(0)
+  /** How far the chosen strand has been pulled into the route, 0 to 1. */
+  const pulled = useRef(0)
   const [busy, setBusy] = useState(!still)
   const [fx, fy, tx, ty, ix, iy] = [from[0], from[1], to[0], to[1], into[0], into[1]]
 
@@ -71,8 +78,7 @@ function Strand({ from, to, into, state, dashed, hot, skip, seed, register }: {
   useLayoutEffect(() => {
     if (state === 'taken') {
       line.breath = 0
-      line.setTarget(segment([fx, fy], [ix, iy], N))
-      inkAt.current = performance.now() + 420
+      pulled.current = 0
     } else {
       line.setTarget(strand([fx, fy], [tx, ty], N), { immediate: first.current })
     }
@@ -102,9 +108,16 @@ function Strand({ from, to, into, state, dashed, hot, skip, seed, register }: {
     const step = dt / (state === 'gone' ? 0.24 : 0.3)
     drawn.current = want > drawn.current ? Math.min(want, drawn.current + step) : Math.max(want, drawn.current - step)
     line.grow = drawn.current
-    const inked = state === 'taken' && (line.ink || performance.now() >= inkAt.current || line.distance() < 0.6)
-    if (inked && !line.ink) line.toInk([[fx, fy], [ix, iy]])
-    if (drawn.current === want && (state !== 'taken' || inked)) setBusy(false)
+    if (state === 'taken' && !line.ink) {
+      // The curve flattens onto the route at an even, easing pace: no spring, so nothing overshoots the line.
+      pulled.current = Math.min(1, pulled.current + dt / 0.3)
+      const p = 1 - (1 - pulled.current) ** 3
+      const bent = strand([fx, fy], [tx, ty], N)
+      const flat = segment([fx, fy], [ix, iy], N)
+      line.setTarget(bent.map((b, i): Pt => [b[0] + (flat[i]![0] - b[0]) * p, b[1] + (flat[i]![1] - b[1]) * p]), { immediate: true })
+      if (pulled.current >= 1) line.toInk([[fx, fy], [ix, iy]])
+    }
+    if (drawn.current === want && (state !== 'taken' || line.ink)) setBusy(false)
   }, busy && !still)
 
   return <LinePath line={line} ink="rule" className={`journey-strand${dashed ? ' is-free' : ''}${hot && state === 'open' ? ' is-hot' : ''}`} data-state={state} />
@@ -116,8 +129,9 @@ function Strand({ from, to, into, state, dashed, hot, skip, seed, register }: {
  * strands. A small person walks the route when the "figures" preview is on; the route is complete
  * without them.
  */
-export function Journey({ steps, question, look, preparing, compose, send, note, meaning }: JourneyProps) {
+export function Journey({ steps, question, revision, look, preparing, compose, send, note, meaning }: JourneyProps) {
   const still = useReducedMotion()
+  const figures = useFlags((s) => s.figures)
   const titleId = useId()
   const stage = useRef<HTMLDivElement>(null)
   const svg = useRef<SVGSVGElement>(null)
@@ -129,10 +143,10 @@ export function Journey({ steps, question, look, preparing, compose, send, note,
   /** The earlier node that is open, if any. */
   const [open, setOpen] = useState<number | null>(null)
   const [pending, setPending] = useState<Pending | null>(null)
+  const [typedText, setTyped] = useState('')
   const [slow, setSlow] = useState(false)
   const [late, setLate] = useState(false)
   const [fault, setFault] = useState<{ at: number; kind: 'refused' | 'conflict' | 'failed'; message: string; answer: string; body: JourneyAnswer; row: number } | null>(null)
-  const [typed, setTyped] = useState('')
   const [hot, setHot] = useState<number | null>(null)
   const [skip, setSkip] = useState(0)
   const [agreed, setAgreed] = useState(0)
@@ -144,6 +158,8 @@ export function Journey({ steps, question, look, preparing, compose, send, note,
   const walkedHere = useRef(false)
   /** The person has somewhere to go, so the motion lasts as long as a walk and not just a strand. */
   const walking = useRef(false)
+  /** Where the keyboard goes once the stage has changed: to the question, or back to the node that was open. */
+  const focusNext = useRef<'question' | number | null>(null)
   useEffect(() => { alive.current = true; return () => { alive.current = false } }, [])
 
   useLayoutEffect(() => {
@@ -157,8 +173,18 @@ export function Journey({ steps, question, look, preparing, compose, send, note,
   }, [])
 
   const n = steps.length
-  // A node that no longer exists cannot stay open.
-  const opened = open !== null && open < n ? open : null
+  // The answer has been taken and the idea it led to is the one on screen. Until both are true the old
+  // question is not shown again, so it can never flash back between the reply and the redraw.
+  const landed = pending !== null && pending.until !== undefined && (typeof revision !== 'number' || revision >= pending.until)
+  useEffect(() => {
+    if (!landed) return
+    setPending(null)
+    setOpen(null)
+    setTyped('')
+  }, [landed])
+  const typed = landed ? '' : typedText
+  // A node that no longer exists cannot stay open, and a step that has just been answered closes.
+  const opened = !landed && open !== null && open < n ? open : null
   const reopened = opened !== null ? steps[opened]! : null
   /** What is being asked on the stage: an earlier step again, or the question the server has open. */
   const active: { at: number; field: string; question: Question | null; chosen: string | null } | null =
@@ -172,11 +198,24 @@ export function Journey({ steps, question, look, preparing, compose, send, note,
 
   const person = big ? 56 : 48
   const layout = routeLayout(width, n, Math.round(person * 2.3))
-  const answering = pending !== null
+  const answering = pending !== null && !landed
+  /** Changes with every send, a repeat of the same request included. */
+  const sending = pending?.turn
   const settled = !question && !answering
-  const { height: full, route, lift: up } = stageSize(Math.max(rows, 1), active && !pending ? askedHeight : 40, person)
-  // With nothing left to ask and no step open, the stage is only the route: what follows moves up.
-  const height = settled && opened === null ? route + 44 : full
+  // The route does not move while an answer is on its way: the question's last height is kept.
+  const size = stageSize(Math.max(rows, 1), active ? askedHeight : 40, person)
+  const up = size.lift
+  const route = size.route
+  const said = active?.question && !answering && note ? note(active.question) : null
+  /** The height everything on the stage is laid out in. */
+  const height = size.height + (said && rows > 2 ? 44 : 0)
+  // With nothing left to ask and no step open, the stage is only the route with its names and the
+  // person: the white above and below it goes. The drawing itself is not laid out again for that. It
+  // is lifted as it stands, so the route and the person on it move as one.
+  const lean = settled && opened === null
+  const rise = lean ? Math.max(0, route - (person + 34)) : 0
+  /** The room the stage takes on the page. */
+  const room = lean ? route - rise + 44 : height
   const fork = active ? (active.at === n ? layout.frontier : layout.nodes[active.at]!) : layout.frontier
   const ys = fanRows(Math.max(rows, 1), route)
 
@@ -189,35 +228,58 @@ export function Journey({ steps, question, look, preparing, compose, send, note,
     const watch = new ResizeObserver(measure)
     watch.observe(el)
     return () => watch.disconnect()
-  }, [active?.at, active?.field, pending === null])
+  }, [active?.at, active?.field, answering])
 
   const settleMotion = useCallback(() => { setSkip((s) => s + 1); setMoving(false) }, [])
   const startMotion = useCallback(() => { if (!still) setMoving(true) }, [still])
-  // Nothing here moves for longer than a short walk; the offer to skip never outstays it.
+  // The person walks when the frontier moves, which is when the server has taken an answer, never before.
+  const frontierWas = useRef<number | null>(null)
   useEffect(() => {
-    if (!moving || pending) return
+    if (width === 0) return
+    const was = frontierWas.current
+    frontierWas.current = layout.frontier
+    if (was !== null && was !== layout.frontier && figures) { walking.current = true; startMotion() }
+  }, [layout.frontier, width, figures, startMotion])
+
+  // The strands take a third of a second and a walk about one: the offer to skip never outstays what is moving.
+  useEffect(() => {
+    if (!moving) return
     const timer = setTimeout(() => setMoving(false), walking.current ? 1800 : 520)
     return () => clearTimeout(timer)
   }, [moving, pending, n, opened])
 
+  // When the stage takes more or less room, what follows it glides to its new place together with the
+  // lifted drawing instead of jumping there, so the two never run into each other on the way.
+  const roomWas = useRef<number | null>(null)
+  useLayoutEffect(() => {
+    const was = roomWas.current
+    roomWas.current = room
+    const el = stage.current
+    if (was === null || was === room || still || width === 0 || !el?.animate) return
+    const glide = (node: Element) => node.animate([{ transform: `translateY(${was - room}px)` }, { transform: 'translateY(0)' }], { duration: 320, easing: 'cubic-bezier(0.2, 0.75, 0.1, 1)' })
+    for (let next = el.nextElementSibling; next; next = next.nextElementSibling) glide(next)
+    for (let next = el.parentElement?.nextElementSibling; next; next = next.nextElementSibling) glide(next)
+  }, [room, still, width])
+
   const dispatch = useCallback((body: JourneyAnswer, at: number, row: number) => {
     const mine = ++turn.current
+    // The choice that was clicked is about to go; whoever was working inside the stage is taken on to the next question.
+    if (stage.current?.contains(document.activeElement)) focusNext.current = 'question'
     setFault(null)
     setSlow(false)
     setLate(false)
     setPending({ body, at, row, turn: mine })
-    walking.current = true
+    walking.current = false
     startMotion()
     void send(body).then((outcome) => {
       // A newer answer was sent after this one, or the page was left: this reply is not painted.
       if (turn.current !== mine || !alive.current) return
-      setPending(null)
       if (outcome.ok) {
         walkedHere.current = true
-        setOpen(null)
-        setTyped('')
+        setPending((was) => (was && was.turn === mine ? { ...was, until: outcome.revision ?? -1 } : was))
         return
       }
+      setPending(null)
       setFault({ at, kind: outcome.kind, message: outcome.message, answer: body.answer, body, row })
       setFan((f) => f + 1)
     })
@@ -225,24 +287,25 @@ export function Journey({ steps, question, look, preparing, compose, send, note,
 
   const choose = (answer: string, row: number) => {
     const value = answer.trim().slice(0, MAX_ANSWER)
-    if (!active || !value || pending) return
+    if (!active || !value || answering) return
     // The same answer again changes nothing: the step is simply closed.
     if (active.chosen !== null && value === active.chosen) { close(); return }
     dispatch(compose(active.field, value), active.at, row)
   }
 
   useEffect(() => {
-    if (!pending) return
+    if (!answering) return
     const waiting = setTimeout(() => setSlow(true), SLOW_MS)
     const overdue = setTimeout(() => setLate(true), LATE_MS)
     return () => { clearTimeout(waiting); clearTimeout(overdue) }
-  }, [pending])
+  }, [answering, sending])
 
   const close = useCallback(() => { setOpen(null); setFault(null); setHot(null); walking.current = false; startMotion() }, [startMotion])
   const toggle = (k: number) => {
-    if (pending) return
+    if (answering) return
     setFault(null)
     setHot(null)
+    if (opened !== k) focusNext.current = 'question'
     setOpen((was) => (was === k ? null : k))
     walking.current = false
     startMotion()
@@ -253,17 +316,17 @@ export function Journey({ steps, question, look, preparing, compose, send, note,
     if (opened === null && !moving) return
     const key = (e: KeyboardEvent) => {
       if (e.key !== 'Escape') return
-      if (opened !== null && !pending) close()
+      if (opened !== null && !answering) { focusNext.current = opened; close() }
       else settleMotion()
     }
     const away = (e: PointerEvent) => {
-      if (opened === null || pending) return
+      if (opened === null || answering) return
       if (!(e.target instanceof Element) || !e.target.closest('[data-journey-keep]')) close()
     }
     addEventListener('keydown', key)
     addEventListener('pointerdown', away)
     return () => { removeEventListener('keydown', key); removeEventListener('pointerdown', away) }
-  }, [opened, moving, pending, close, settleMotion])
+  }, [opened, moving, answering, close, settleMotion])
 
   // Pencil strands can be touched; ink cannot.
   const lines = useRef<LivingLine[]>([])
@@ -274,29 +337,45 @@ export function Journey({ steps, question, look, preparing, compose, send, note,
   usePluck(svg, lines.current, !still)
 
   const ahead = answering && pending.at === n
-  // Where the person should be: at the frontier, or already on the way to the next one while the answer is sent.
-  const personAt = ahead ? layout.frontier + layout.gap : layout.frontier
+  // The person stays at the frontier until the server has taken the answer; a refused one never moves them.
+  const personAt = layout.frontier
+  /** Where the next question will stand once this answer is taken. */
+  const nextAt = ahead ? layout.frontier + layout.gap : layout.frontier
   const asking = active ? `${active.at}:${active.field}` : ''
   useEffect(() => { setHot(null) }, [asking])
+  useEffect(() => {
+    const want = focusNext.current
+    if (want === null || answering) return
+    if (want === 'question') {
+      if (!asked.current) return
+      focusNext.current = null
+      asked.current.focus({ preventScroll: true })
+    } else {
+      focusNext.current = null
+      stage.current?.querySelectorAll<HTMLButtonElement>('button.journey-node')[want]?.focus({ preventScroll: true })
+    }
+  }, [asking, opened, answering, width])
   const stance = answering && slow ? 'wait' : opened !== null ? 'look' : settled && preparing ? 'read' : 'stand'
   const arrived = () => {
-    if (!pending) { walking.current = false; setMoving(false) }
+    walking.current = false
+    setMoving(false)
     // At the end of the route the reader's answers are all in: one small sign of agreement, once.
     if (settled && walkedHere.current) { walkedHere.current = false; setAgreed((a) => a + 1) }
   }
 
   const submit = (e: FormEvent) => { e.preventDefault(); choose(typed, rows - 1) }
-  const provisional = pending && pending.at === n ? pending.body : null
+  const provisional = answering && pending.at === n ? pending.body : null
   const shown = active && !answering
   const place = (x: number, y: number): CSSProperties => ({ transform: `translate(${Math.round(x)}px, ${Math.round(y)}px)` })
-  // A node's name ends at its dot: it stands over the stretch of route that led there, clear of the person and of any fan.
-  const before = (x: number): CSSProperties => ({ transform: `translate(calc(${Math.round(x + 5)}px - 100%), 0)` })
+  // A node's name ends just short of its dot: it stands over the stretch of route that led there, clear of any fan and of the person, who may be standing on the dot.
+  const before = (x: number): CSSProperties => ({ transform: `translate(calc(${Math.round(x - 11)}px - 100%), 0)` })
   const faultHere = fault && active && fault.at === active.at ? fault : null
   const refusedTyped = faultHere?.kind === 'refused' && !options.includes(faultHere.answer)
 
   return (
     <section className="journey" aria-labelledby={titleId} aria-busy={answering} data-figure-height={person}>
-      <div ref={stage} className="journey-stage" style={{ height }} data-open={opened !== null ? '' : undefined} data-answering={answering ? '' : undefined}>
+      <div ref={stage} className="journey-stage" style={{ height: room }} data-open={opened !== null ? '' : undefined} data-answering={answering ? '' : undefined}>
+        <div className="journey-inner" style={{ height, transform: `translateY(${-rise}px)` }}>
         <svg ref={svg} className="journey-lines" width={width} height={height} viewBox={`0 0 ${Math.max(width, 1)} ${height}`} aria-hidden="true" focusable="false">
           {/* Behind the frontier the route is held, in ink. */}
           <path className="journey-held" d={`M0 ${route}H${opened !== null ? fork : layout.frontier}`} />
@@ -332,7 +411,7 @@ export function Journey({ steps, question, look, preparing, compose, send, note,
         {/* The question, then its choices, then typing, then the earlier steps: the order a keyboard meets them in. */}
         {shown && width > 0 ? (
           <div className="journey-asked" data-journey-keep="" style={{ left: Math.round(fork), bottom: Math.round(height - route + up), maxWidth: Math.max(240, width - Math.round(fork) - 8) }}>
-            <h2 ref={asked} id={titleId} data-long={words?.lead ? '' : undefined}>
+            <h2 ref={asked} id={titleId} tabIndex={-1} data-long={words?.lead ? '' : undefined}>
               {words ? (
                 <>
                   {words.lead ? <span className="journey-lead">{words.lead} </span> : null}
@@ -342,7 +421,7 @@ export function Journey({ steps, question, look, preparing, compose, send, note,
             </h2>
           </div>
         ) : answering && slow ? (
-          <div className="journey-asked" style={{ left: Math.round(personAt), bottom: Math.round(height - route + up), maxWidth: Math.max(240, width - Math.round(personAt) - 8) }}>
+          <div className="journey-asked" style={{ left: Math.round(nextAt), bottom: Math.round(height - route + up), maxWidth: Math.max(240, width - Math.round(nextAt) - 8) }}>
             <p id={titleId} className="journey-thinking" role="status">Thinking it through&hellip;</p>
             {late ? <button type="button" className="journey-text" onClick={() => dispatch(pending.body, pending.at, pending.row)}>Try again</button> : null}
           </div>
@@ -386,9 +465,9 @@ export function Journey({ steps, question, look, preparing, compose, send, note,
 
         <ol className="journey-nodes" aria-label="Your answers so far">
           {width > 0 && steps.map((s, k) => {
-            const changing = pending && pending.at === k ? pending.body.answer : null
+            const changing = answering && pending.at === k ? pending.body.answer : null
             return (
-              <li key={s.id} style={{ ...before(layout.nodes[k]!), bottom: height - route + 12, maxWidth: Math.max(60, layout.gap - 8) }} data-away={opened !== null && k > opened ? '' : undefined}>
+              <li key={s.id} style={{ ...before(layout.nodes[k]!), bottom: height - route + 12, maxWidth: Math.max(56, layout.gap - 22) }} data-away={opened !== null && k > opened ? '' : undefined}>
                 <button
                   type="button" className="journey-node" data-journey-keep="" aria-expanded={opened === k} disabled={answering} tabIndex={opened !== null && k > opened ? -1 : undefined}
                   aria-label={`${s.label}: ${changing ?? s.answer}. ${opened === k ? 'Close' : 'Change'}`} onClick={() => toggle(k)}
@@ -400,7 +479,7 @@ export function Journey({ steps, question, look, preparing, compose, send, note,
             )
           })}
           {provisional && (
-            <li style={{ ...before(layout.frontier), bottom: height - route + 12, maxWidth: Math.max(60, layout.gap - 8) }}>
+            <li style={{ ...before(layout.frontier), bottom: height - route + 12, maxWidth: Math.max(56, layout.gap - 22) }}>
               <span className="journey-node is-provisional">
                 <span className="journey-field">{fieldLabel(provisional.field)}</span>
                 <span className="journey-answer" data-provisional="">{provisional.answer}</span>
@@ -415,9 +494,11 @@ export function Journey({ steps, question, look, preparing, compose, send, note,
           </p>
         )}
 
+        {said ? <div className="journey-below" data-journey-keep="">{said}</div> : null}
         {moving && !still ? (
           <button type="button" className="journey-text journey-skip" style={{ top: route + 14 }} onClick={settleMotion}>Skip animation</button>
         ) : null}
+        </div>
       </div>
 
       {faultHere?.kind === 'refused' && (
@@ -437,7 +518,6 @@ export function Journey({ steps, question, look, preparing, compose, send, note,
           <button type="button" className="journey-text" onClick={() => dispatch(faultHere.body, faultHere.at, faultHere.row)}>Try again</button>
         </p>
       )}
-      {shown && active.question && note ? note(active.question) : null}
     </section>
   )
 }

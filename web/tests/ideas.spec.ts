@@ -337,7 +337,7 @@ const WALK = [['Approach', 'Oversold'], ['Amount', '$20'], ['Runs on', 'Simulati
 
 interface Step { field: string; answer: string; valid: boolean }
 interface Routed { idea_revision: number; question: { field: string } | null; steps: Step[] }
-interface Marks { replies: number[]; shown: { at: number; ready: boolean; heading: string }[] }
+interface Marks { replies: number[]; shown: { at: number; ready: boolean; heading: string; end: boolean }[] }
 
 /** Turns the preview switches on or off for every page of the test, before the app starts. */
 const preview = (page: Page, flags: { journeyPaths: boolean; figures: boolean }) =>
@@ -383,7 +383,7 @@ const watchReplies = (page: Page) => page.addInitScript(() => {
     const key = `${heading}|${choices}|${end}`
     if (key === last) return
     last = key
-    marks.shown.push({ at: performance.now(), ready: (heading !== '' && choices > 0) || end, heading })
+    marks.shown.push({ at: performance.now(), ready: (heading !== '' && choices > 0) || end, heading, end })
   }).observe(document, { subtree: true, childList: true, attributes: true, characterData: true })
 })
 
@@ -414,7 +414,11 @@ test('route preview: the sample is walked by clicks, and each next question is u
   const marks = await page.evaluate(() => (window as unknown as { __route: Marks }).__route)
   expect(marks.replies).toHaveLength(WALK.length)
   const waits = marks.replies.map((reply) => {
-    const next = marks.shown.find((s) => s.at >= reply && s.ready)
+    // The question that was answered must not come back: what counts is the next one, or the end of the route.
+    const before = marks.shown.filter((s) => s.at < reply && s.ready).pop()
+    const after = marks.shown.filter((s) => s.at >= reply)
+    expect(after.filter((s) => s.heading !== '' && s.heading === before?.heading), 'the answered question was not shown again').toHaveLength(0)
+    const next = after.find((s) => s.ready && (s.end || s.heading !== before?.heading))
     expect(next, 'the stage was usable again after the reply').toBeTruthy()
     return Math.round(next!.at - reply)
   })
@@ -579,4 +583,60 @@ test('route preview: when the idea changed elsewhere it is read again and what w
   // The question is still usable.
   await pick(page, 'Approach', 'Oversold')
   await expect(stage(page).getByText('changed somewhere else')).toHaveCount(0)
+})
+
+test('route preview: a refused answer shows the server\u2019s words, keeps what was typed and leaves the question open', async ({ page }) => {
+  await preview(page, { journeyPaths: true, figures: true })
+  await signUp(page)
+  await write(page, PANIC)
+  const first = (await asked(page).textContent()) ?? ''
+
+  // The server refuses one answer, in its own words.
+  let refused = 0
+  await page.route('**/api/ideas/*/answers', async (route) => {
+    if (refused++ === 0) await route.fulfill({ status: 422, contentType: 'application/json', body: JSON.stringify({ detail: 'Choose a signal that can be measured' }) })
+    else await route.continue()
+  })
+  const typing = stage(page).getByLabel('Something else')
+  await typing.fill('when it feels cheap')
+  await typing.press('Enter')
+
+  await expect(stage(page).getByRole('alert')).toContainText('Choose a signal that can be measured')
+  await expect(asked(page)).toHaveText(first)
+  await expect(typing).toHaveValue('when it feels cheap')
+  await expect(typing).toHaveAttribute('aria-invalid', 'true')
+  await expect(nodes(page)).toHaveCount(0)
+  // The choices are back and still work.
+  await pick(page, 'Approach', 'Oversold')
+  await expect(stage(page).getByRole('alert')).toHaveCount(0)
+})
+
+test('route preview: the keyboard meets the question, its choices, typing, then the earlier steps', async ({ page }) => {
+  await preview(page, { journeyPaths: true, figures: true })
+  await signUp(page)
+  await write(page, PANIC)
+  await expect(asked(page)).toBeVisible()
+
+  // A choice made with the keyboard takes the keyboard on to the next question.
+  await choice(page, 'Oversold').focus()
+  const reply = answered(page)
+  await page.keyboard.press('Enter')
+  expect((await reply).status()).toBe(200)
+  await expect(node(page, 'Approach')).toHaveAccessibleName('Approach: Oversold. Change')
+  await expect(asked(page)).toBeFocused()
+
+  const met: string[] = []
+  for (let i = 0; i < 5; i++) {
+    await page.keyboard.press('Tab')
+    met.push(await page.evaluate(() => document.activeElement?.getAttribute('aria-label') ?? document.activeElement?.textContent ?? ''))
+  }
+  expect(met).toEqual(['$20', '$50', '$100', 'Something else', 'Approach: Oversold. Change'])
+
+  // Opening the earlier step from the keyboard goes to its question; Escape comes back to the step.
+  await page.keyboard.press('Enter')
+  await expect(node(page, 'Approach')).toHaveAttribute('aria-expanded', 'true')
+  await expect(asked(page)).toBeFocused()
+  await page.keyboard.press('Escape')
+  await expect(node(page, 'Approach')).toHaveAttribute('aria-expanded', 'false')
+  await expect(node(page, 'Approach')).toBeFocused()
 })

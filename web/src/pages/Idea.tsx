@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useRef, useState, type CSSProperties, type FormEvent, type MouseEvent } from 'react'
+import { startTransition, useCallback, useDeferredValue, useEffect, useMemo, useRef, useState, type CSSProperties, type FormEvent, type MouseEvent } from 'react'
 import { flushSync } from 'react-dom'
 import { Link, useNavigate, useParams } from 'react-router-dom'
 import { useQueryClient, type UseQueryResult } from '@tanstack/react-query'
@@ -76,7 +76,12 @@ export function IdeaPage() {
   )
 }
 
-function Workspace({ idea }: { idea: IdeaDetail }) {
+function Workspace({ idea: latest }: { idea: IdeaDetail }) {
+  /** The preview in which the questions are a route. With it off this page is exactly as it was. */
+  const journey = useFlags((s) => s.journeyPaths)
+  // On the route the next question is shown the moment its reply is in; the rest of the page follows it.
+  const following = useDeferredValue(latest)
+  const idea = journey ? following : latest
   const id = idea.idea_id
   const home = useHome()
   const answer = useAnswerIdea(id)
@@ -85,9 +90,6 @@ function Workspace({ idea }: { idea: IdeaDetail }) {
   const [inked, setInked] = useState<{ key: string; n: number } | null>(null)
   /** An answer was changed on this visit, so the strategies on the server no longer follow the answers. */
   const [changed, setChanged] = useState(false)
-  /** The preview in which the questions are a route. With it off this page is exactly as it was. */
-  const journey = useFlags((s) => s.journeyPaths)
-  const client = useQueryClient()
 
   // The page the reader has just sent their words to plays the reading once. Any other way in,
   // a reload included, shows everything settled.
@@ -191,22 +193,11 @@ function Workspace({ idea }: { idea: IdeaDetail }) {
   // The route preview sends its answers itself, so it can resend the same request and keep an old reply off the page.
   const written = useRef(false)
   written.current = linked.length + legacy.length > 0
-  const compose = useCallback((field: string, value: string) => answerBody(client, id, field, value), [client, id])
-  const sendOnRoute = useCallback(async (body: JourneyAnswer): Promise<JourneyOutcome> => {
-    try {
-      await sendAnswer(client, id, body)
-      setInked((was) => ({ key: body.field, n: (was?.n ?? 0) + 1 }))
-      if (written.current) setChanged(true)
-      return { ok: true }
-    } catch (error) {
-      const kind = statusOf(error) === 409 ? 'conflict' : refusedBy(error) ? 'refused' : 'failed'
-      // The idea changed somewhere else: it is read again before anything is said, so the page shows where it stands.
-      if (kind === 'conflict') await rereadIdea(client, id).catch(() => undefined)
-      return { ok: false, kind, message: message(error) }
-    }
-  }, [client, id])
-  const route = useMemo(() => (journey ? journeySteps(idea, recallQuestions(id)) : []), [journey, idea, id])
-  const look = lookFor(idea.analysis?.lens, Object.keys(LOOKS) as LookName[], 'reader')
+  // An answer given on the route: the part it filled is inked in the list, and strategies written before it no longer follow the answers.
+  const onRouteAnswer = useCallback((field: string) => {
+    setInked((was) => ({ key: field, n: (was?.n ?? 0) + 1 }))
+    if (written.current) setChanged(true)
+  }, [])
 
   const remembered = editing ? recallQuestions(id)[editing] : undefined
   const asking: Question | null = editing
@@ -235,12 +226,7 @@ function Workspace({ idea }: { idea: IdeaDetail }) {
       </header>
 
       {journey && (
-        <Journey
-          steps={route} question={idea.question} look={look} preparing={ask && proposed.isPending}
-          compose={compose} send={sendOnRoute}
-          note={(q) => (q.field === 'mode' && q.options.length > 0 ? <RunsNote idea={idea} options={q.options} /> : null)}
-          meaning={(q, option) => (q.field === 'mode' ? modeNote(q.options, eligibleFor(idea)).meanings[option] : undefined)}
-        />
+        <IdeaRoute idea={latest} preparing={ask && proposed.isPending} onAnswered={onRouteAnswer} />
       )}
 
       <div className="ideas-columns">
@@ -300,6 +286,43 @@ function Workspace({ idea }: { idea: IdeaDetail }) {
         </aside>
       </div>
     </main>
+  )
+}
+
+/**
+ * The questions of an idea as a route (preview). The server's reply to an answer is drawn here the
+ * moment it arrives, in a render of the route alone; the rest of the page follows when it has
+ * read the same reply.
+ */
+function IdeaRoute({ idea, preparing, onAnswered }: { idea: IdeaDetail; preparing: boolean; onAnswered: (field: string) => void }) {
+  const client = useQueryClient()
+  const id = idea.idea_id
+  /** The latest reply to an answer given here. It is used only while it is newer than the idea the page holds. */
+  const [ahead, setAhead] = useState<Idea | null>(null)
+  const shown = ahead && typeof ahead.idea_revision === 'number' && ahead.idea_revision > (idea.idea_revision ?? -1) ? ahead : idea
+  const steps = useMemo(() => journeySteps(shown, recallQuestions(id)), [shown, id])
+  const compose = useCallback((field: string, value: string) => answerBody(client, id, field, value), [client, id])
+  const send = useCallback(async (body: JourneyAnswer): Promise<JourneyOutcome> => {
+    try {
+      const reply = await sendAnswer(client, id, body)
+      setAhead(reply)
+      startTransition(() => onAnswered(body.field))
+      return { ok: true, revision: reply.idea_revision }
+    } catch (error) {
+      const kind = statusOf(error) === 409 ? 'conflict' : refusedBy(error) ? 'refused' : 'failed'
+      // The idea changed somewhere else: it is read again before anything is said, so the page shows where it stands.
+      if (kind === 'conflict') await rereadIdea(client, id).catch(() => undefined)
+      return { ok: false, kind, message: message(error) }
+    }
+  }, [client, id, onAnswered])
+  return (
+    <Journey
+      steps={steps} question={shown.question} revision={shown.idea_revision} preparing={preparing}
+      look={lookFor(idea.analysis?.lens, Object.keys(LOOKS) as LookName[], 'reader')}
+      compose={compose} send={send}
+      note={(q) => (q.field === 'mode' && q.options.length > 0 ? <RunsNote idea={shown} options={q.options} /> : null)}
+      meaning={(q, option) => (q.field === 'mode' ? modeNote(q.options, eligibleFor(shown)).meanings[option] : undefined)}
+    />
   )
 }
 
