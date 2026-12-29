@@ -3,7 +3,15 @@ import type { Point } from '@/lib/rule'
 import type { MarkKind } from './Mark'
 import { usd, utcClock, utcDay } from '@/lib/format'
 
-export interface CurveDot { time: number; price: number; kind: MarkKind; pulse?: boolean; title?: string }
+export interface CurveDot {
+  time: number
+  price: number
+  kind: MarkKind
+  pulse?: boolean
+  title?: string
+  /** The mark lands once when it first appears, as a record being stamped. */
+  stamp?: boolean
+}
 /** A stretch of the pencil rule line, in time, at one price level. */
 export interface CurveSegment { from: number; to: number; level: number }
 export interface CurveHandle {
@@ -24,6 +32,13 @@ interface Props {
   dots?: readonly CurveDot[]
   /** Ink is drawn up to this time; the rest stays as a faint trace. */
   playhead?: number | null
+  /** How the playhead shows: a vertical line with a tip on the price, or only the tip, like a pen on the line. */
+  head?: 'line' | 'pen'
+  /**
+   * The rule line as agreed: solid ink instead of pencil dashes. 'draw' inks it once along its
+   * length over the pencil, for the moment a rule is confirmed.
+   */
+  ruleInk?: boolean | 'draw'
   onScrub?: (time: number) => void
   handle?: CurveHandle | null
   drawIn?: boolean
@@ -61,7 +76,7 @@ function useSize<T extends Element>() {
  * The one curve. Time and price keep their true positions: x is linear in time,
  * y is linear in price, and nothing is smoothed.
  */
-export function Curve({ points, segments, stepLine, dots, playhead, onScrub, handle, drawIn, label, endLabel, axis = 'day', inset = 0, bleed }: Props) {
+export function Curve({ points, segments, stepLine, dots, playhead, head = 'line', ruleInk, onScrub, handle, drawIn, label, endLabel, axis = 'day', inset = 0, bleed }: Props) {
   const [ref, { w, h }] = useSize<HTMLDivElement>()
   const clip = useId()
   const frozen = useRef<{ lo: number; hi: number } | null>(null)
@@ -135,7 +150,23 @@ export function Curve({ points, segments, stepLine, dots, playhead, onScrub, han
 
   const g = geometry
   const last = points[points.length - 1]
-  const headX = g && playhead != null ? g.x(Math.min(g.t1, Math.max(g.t0, playhead))) : null
+  const headT = g && playhead != null ? Math.min(g.t1, Math.max(g.t0, playhead)) : null
+  const headX = g && headT !== null ? g.x(headT) : null
+  // Where the pen is on the line: the price at the playhead, between the two points around it.
+  let headY: number | null = null
+  if (g && headT !== null) {
+    let lo = 0
+    let hi = points.length - 1
+    while (hi - lo > 1) {
+      const mid = (lo + hi) >> 1
+      if (points[mid]!.time <= headT) lo = mid
+      else hi = mid
+    }
+    const a = points[lo]!
+    const b = points[hi]!
+    const k = b.time === a.time ? 0 : (headT - a.time) / (b.time - a.time)
+    headY = g.y(a.price + (b.price - a.price) * Math.min(1, Math.max(0, k)))
+  }
   const fmtT = axis === 'clock' ? utcClock : utcDay
 
   return (
@@ -145,7 +176,8 @@ export function Curve({ points, segments, stepLine, dots, playhead, onScrub, han
           {headX !== null && (
             <clipPath id={clip}><rect x={0} y={0} width={Math.max(0, headX)} height={h} /></clipPath>
           )}
-          {g.rule && <path className="rule-line" d={g.rule} />}
+          {g.rule && ruleInk !== true && <path className="rule-line" d={g.rule} />}
+          {g.rule && ruleInk && <path className={`rule-line inked${ruleInk === 'draw' ? ' m-ink' : ''}`} pathLength={ruleInk === 'draw' ? 1 : undefined} d={g.rule} />}
           {headX !== null && <path className="price ghost" d={g.d} />}
           <path
             className={`price${drawIn && headX === null ? ' draw' : ''}`}
@@ -166,7 +198,7 @@ export function Curve({ points, segments, stepLine, dots, playhead, onScrub, han
             const cx = g.x(dot.time)
             const cy = g.y(dot.price)
             return (
-              <g key={`${dot.time}-${i}`}>
+              <g key={`${dot.time}-${i}`} className={dot.stamp ? 'm-stamp' : undefined}>
                 {dot.title && <title>{dot.title}</title>}
                 {dot.pulse && <circle className="pulse" cx={cx} cy={cy} r={6} fill="none" stroke="#3157f6" strokeWidth={2} />}
                 {dot.kind === 'testnet' && <circle cx={cx} cy={cy} r={6} fill="#3157f6" stroke="#fff" strokeWidth={1.5} />}
@@ -176,7 +208,8 @@ export function Curve({ points, segments, stepLine, dots, playhead, onScrub, han
               </g>
             )
           })}
-          {headX !== null && <line x1={headX} x2={headX} y1={PAD_TOP - 8} y2={h - PAD_BOTTOM + 4} stroke="#171717" strokeWidth={1.5} />}
+          {headX !== null && head === 'line' && <line x1={headX} x2={headX} y1={PAD_TOP - 8} y2={h - PAD_BOTTOM + 4} stroke="#171717" strokeWidth={1.5} />}
+          {headX !== null && headY !== null && <circle className="pen-tip" cx={headX} cy={headY} r={head === 'pen' ? 5 : 4} />}
           {endLabel && last && headX === null && (
             <text
               x={g.labelRight}
