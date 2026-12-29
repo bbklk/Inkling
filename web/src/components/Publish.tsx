@@ -79,12 +79,9 @@ export function Publish({ strategy, versions, backtest }: { strategy: Strategy; 
   const attempt = useAttempt()
   const ids = useId()
 
-  // A copied strategy starts from someone else's sentence, which is theirs to keep. A copy the reader
-  // still follows with is named by the server. A remix, or the copy of a follow that was stopped, is
-  // named nowhere except in the note the server writes into it, so that note is the fallback.
-  const copied =
-    (discover.data?.following ?? []).some((f) => f.strategy_id === strategy.strategy_id)
-    || (strategy.assumptions[0] ?? '').startsWith('Based on ')
+  // A strategy made from a post starts from someone else's sentence, which is theirs to keep.
+  // The server names the post a follow's copy or a remix came from.
+  const copied = strategy.source_post_id != null
   const suggested = suggestTitle(strategy.plan)
   const [title, setTitle] = useState<string | null>(null)
   const [thesis, setThesis] = useState(() => (copied ? '' : strategy.original_idea.trim().slice(0, THESIS_MAX)))
