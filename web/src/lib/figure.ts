@@ -470,6 +470,9 @@ export class Walker {
   /** Face one way without walking. */
   face(way: 1 | -1): void { this.wantFacing = way }
 
+  /** The way they face, or are turning to face: 1 the way `s` grows, -1 the other. */
+  get way(): 1 | -1 { return this.wantFacing >= 0 ? 1 : -1 }
+
   /** Be there now, standing as asked, with no motion in between. */
   settle(): void {
     this.s = this.target

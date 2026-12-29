@@ -5,6 +5,7 @@ import { usd } from '@/lib/format'
 import { exactPath, LivingLine, Spring, type Pt } from '@/lib/line'
 import { useReducedMotion } from '@/lib/motion'
 import { dayLabel, dayStarts, posAt, ruleCorners, timeAt, type Playhead } from '@/lib/replay'
+import { Guide } from './Guide'
 
 export interface StageRule {
   /** The stretches of the rule line in time and price, exactly as the rule gives them. */
@@ -45,7 +46,18 @@ export interface StageRail {
   time(): number | null
   /** Calls back whenever the playhead moves or the stage is drawn again. Returns the way to stop. */
   watch(reader: () => void): () => void
+  /** The time axis as a floor to stand on: its y, and the x it runs between. Null with no line drawn. */
+  floor(): { y: number; left: number; right: number } | null
+  /**
+   * The least room above the floor between two x, under everything drawn there: the price
+   * line, the rule line and the trade marks with their words. Null with no line drawn.
+   */
+  room(x0: number, x1: number): number | null
 }
+
+/** How far a trade mark's stem and word reach from its dot, and how wide its word may be. */
+const MARK_REACH = 40
+const MARK_HALF = 34
 
 let rail: StageRail | null = null
 /** The rail of the stage that is on the page, or null when there is none. */
@@ -329,8 +341,8 @@ export function Stage({ points, rule, marks, hits, head, riding, stale, thinking
   // The rail: what a figure standing on the line needs to know, read from the stage as it is drawn now.
   const railGroup = useRef<SVGGElement>(null)
   const railReaders = useRef(new Set<() => void>())
-  const drawn = useRef({ g, points })
-  drawn.current = { g, points }
+  const drawn = useRef({ g, points, shape, marks })
+  drawn.current = { g, points, shape, marks }
   useEffect(() => {
     const mine: StageRail = {
       get group() { return railGroup.current },
@@ -347,6 +359,43 @@ export function Stage({ points, rule, marks, hits, head, riding, stale, thinking
       watch(reader) {
         railReaders.current.add(reader)
         return () => { railReaders.current.delete(reader) }
+      },
+      floor() {
+        const now = drawn.current
+        // The lowest price is written at the left end of the floor: the floor starts past it.
+        return now.g && now.points.length >= 2 ? { y: now.g.bottom, left: Math.round(usd(now.g.min).length * 7.6) + 12, right: now.g.right } : null
+      },
+      room(x0, x1) {
+        const now = drawn.current
+        if (!now.g || now.points.length < 2) return null
+        const g = now.g
+        const lo = Math.min(x0, x1)
+        const hi = Math.max(x0, x1)
+        let lowest = -Infinity
+        // A stroke from a to b, as far as it lies between the two x: its lower end is what counts.
+        const stroke = (ax: number, ay: number, bx: number, by: number) => {
+          const left = Math.min(ax, bx)
+          const right = Math.max(ax, bx)
+          if (right < lo || left > hi) return
+          const yAt = (x: number) => (bx === ax ? Math.max(ay, by) : ay + ((by - ay) * (Math.min(right, Math.max(left, x)) - ax)) / (bx - ax))
+          lowest = Math.max(lowest, yAt(lo), yAt(hi), bx === ax ? Math.max(ay, by) : -Infinity)
+          if (ax >= lo && ax <= hi) lowest = Math.max(lowest, ay)
+          if (bx >= lo && bx <= hi) lowest = Math.max(lowest, by)
+        }
+        const from = Math.max(0, Math.floor(posAt(now.points, g.timeOf(lo))) - 1)
+        const to = Math.min(now.points.length - 1, Math.ceil(posAt(now.points, g.timeOf(hi))) + 1)
+        for (let i = from; i < to; i++) {
+          const a = now.points[i]!
+          const b = now.points[i + 1]!
+          stroke(g.x(a.time), g.y(a.price), g.x(b.time), g.y(b.price))
+        }
+        const corners = now.shape
+        if (corners) for (let i = 0; i + 1 < corners.length; i++) stroke(corners[i]![0], corners[i]![1], corners[i + 1]![0], corners[i + 1]![1])
+        for (const m of now.marks) {
+          const mx = g.x(m.time)
+          if (mx + MARK_HALF >= lo && mx - MARK_HALF <= hi) lowest = Math.max(lowest, g.y(m.price) + MARK_REACH)
+        }
+        return lowest === -Infinity ? g.bottom - PAD_TOP : g.bottom - lowest
       },
     }
     rail = mine
@@ -500,7 +549,7 @@ export function Stage({ points, rule, marks, hits, head, riding, stale, thinking
           })}
 
           {/* Kept empty here: a figure that stands on the line is drawn above the lines and below the playhead. */}
-          <g ref={railGroup} data-figure-rail="" />
+          <g ref={railGroup} data-figure-rail=""><Guide /></g>
 
           <g ref={cross} className="studio-cross" visibility="hidden" aria-hidden="true">
             <path ref={crossLevel} />
