@@ -68,7 +68,7 @@ async function home(){
     socket.onmessage=e=>{const event=JSON.parse(e.data);if(event.time>Date.now()/1000-5)el(log,'p',stamp(event.time)+' · '+event.type)}
   }
 }
-api('me/home').then(home).catch(()=>{})
+home().catch(()=>{})
 for(const [name,text] of Object.entries({'ETH now':'Buy $20 of ETH now','Dip':'If ETH drops 3% today, buy $100 of it.','Biotech':'Biotech is going to be massive.','Valuation':'Anthropic is overvalued.','Risk':'I’m nervous about the market this month.'})){
   btn($('samples'),name,()=>{$('thought').value=text})
 }

@@ -16,7 +16,7 @@ from .schema1 import users, sessions
 from .market import now
 
 router = APIRouter()
-DB = Annotated[Session, Depends(transaction)]
+DB = Annotated[Session, Depends(transaction, scope="function")]
 hasher = PasswordHasher()
 WEEK = 7 * 86400
 COOKIE = "__Host-inkling"
@@ -61,7 +61,7 @@ def current(req: Request, db: DB):
     return auth["user"]["id"]
 
 
-User = Annotated[str, Depends(current)]
+User = Annotated[str, Depends(current, scope="function")]
 
 
 class Credentials(BaseModel):
