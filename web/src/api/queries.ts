@@ -1,3 +1,4 @@
+import { useRef } from 'react'
 import { useMutation, useQuery, useQueryClient, type QueryClient } from '@tanstack/react-query'
 import { ApiError, get, post, put, setCsrf } from './client'
 import type {
@@ -127,11 +128,20 @@ export const acknowledgeVisit = (cursor: number) => post<{ cursor: number }>('/a
 
 // ── Ideas ───────────────────────────────────────────────────────────────────
 
+/**
+ * One request id per sentence. Sending the same sentence again after a failure repeats the same
+ * request, so the server answers with the idea it already made instead of making a second one.
+ */
 export function useCreateIdea() {
   const client = useQueryClient()
+  const attempt = useRef<{ text: string; request_id: string } | null>(null)
   return useMutation({
-    mutationFn: (text: string) => post<Idea>('/api/ideas', { text, request_id: newId() }),
+    mutationFn: (text: string) => {
+      if (attempt.current?.text !== text) attempt.current = { text, request_id: newId() }
+      return post<Idea>('/api/ideas', attempt.current)
+    },
     onSuccess: (idea) => {
+      attempt.current = null
       client.setQueryData(keys.idea(idea.idea_id), idea)
       void client.invalidateQueries({ queryKey: keys.home })
     },
