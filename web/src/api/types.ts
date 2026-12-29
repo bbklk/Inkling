@@ -21,6 +21,8 @@ export interface Strategy extends C.Strategy {
   cloid?: string
   last_check?: LastCheck | null
   diff?: Partial<Record<keyof C.Plan, [unknown, unknown]>>
+  /** On a version that was just saved: what turned the request into this plan. */
+  edit_source?: 'Agno' | 'Rules' | 'Restore' | 'Patch'
 }
 
 export interface LastCheck { time: C.UTC; price: C.Money; market_time?: C.UTC; reference: C.Money }
@@ -59,7 +61,16 @@ export interface Proposal {
 
 export interface NewsItem { title?: string; source?: string; url?: string; published_at?: C.UTC; summary?: string }
 
-export interface Research { request_id: string; assets: Proposal[]; news: NewsItem[]; holdings: unknown[] }
+export interface Research {
+  request_id: string
+  assets: Proposal[]
+  news: NewsItem[]
+  /** Absent on older servers; 'unavailable' means the news could not be read, not that there is none. */
+  news_status?: 'available' | 'unavailable'
+  holdings: unknown[]
+  analysis?: C.Analysis | null
+  portfolio_context?: C.PortfolioContext | null
+}
 
 export interface StrategyList { request_id: string; strategies: Strategy[] }
 
@@ -121,6 +132,8 @@ export interface Home extends C.Session {
   ideas: Idea[]
   strategies: Strategy[]
   since_last_visit: C.Activity[]
+  /** The newest event included above; acknowledging it marks them as seen. */
+  since_last_visit_cursor?: number
 }
 
 export interface Explanation {
@@ -133,6 +146,7 @@ export interface Explanation {
   last_check: LastCheck | null
   events: C.Activity[]
   fills: Fill[]
+  analysis?: C.Analysis | null
   summary: string
 }
 

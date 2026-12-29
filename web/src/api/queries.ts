@@ -1,8 +1,8 @@
-import { keepPreviousData, useMutation, useQuery, useQueryClient, type QueryClient } from '@tanstack/react-query'
+import { useMutation, useQuery, useQueryClient, type QueryClient } from '@tanstack/react-query'
 import { ApiError, get, post, put, setCsrf } from './client'
 import type {
-  ActivityPage, Backtest, Credentials, Explanation, Health, Home, Idea, Plan, PortfolioView, Preview, Research,
-  Session, Strategy, StrategyBundle, StrategyList,
+  ActivityPage, Backtest, Credentials, Explanation, Health, Home, Idea, Plan, PortfolioView,
+  Session, Strategy, StrategyBundle,
 } from './types'
 import type { InvestorOverview, PersonaResponse } from '@contract'
 import { newId } from '@/lib/format'
@@ -25,17 +25,6 @@ const retry = (count: number, error: unknown) =>
   count < 2 && !(error instanceof ApiError && error.status >= 400 && error.status < 500)
 
 export const useHealth = () => useQuery({ queryKey: keys.health, queryFn: () => get<Health>('/api/health'), staleTime: 60_000, retry })
-
-/** Public prices for the welcome page. Without `days` the API returns the rolling last 24 hours. */
-export const usePreview = (symbol: 'ETH' | 'BTC' = 'ETH', days?: number) =>
-  useQuery({
-    queryKey: [...keys.preview, symbol, days ?? 0],
-    queryFn: () => get<Preview>(`/api/preview?symbol=${symbol}${days ? `&days=${days}` : ''}`),
-    staleTime: 30_000,
-    refetchInterval: days ? false : 60_000,
-    placeholderData: keepPreviousData,
-    retry,
-  })
 
 /** Doubles as the session check: 200 means signed in, 401 means guest. */
 export function useHome(enabled = true) {
@@ -107,10 +96,11 @@ export function useSaveProfile() {
   const client = useQueryClient()
   return useMutation({
     mutationFn: (profile: Record<string, unknown>) => put<unknown>('/api/me/profile', profile),
-    onSuccess: () => {
-      void client.invalidateQueries({ queryKey: keys.persona })
-      return client.invalidateQueries({ queryKey: keys.home })
-    },
+    // Both are awaited: the page that follows a saved profile reads the persona made from it.
+    onSuccess: () => Promise.all([
+      client.invalidateQueries({ queryKey: keys.persona }),
+      client.invalidateQueries({ queryKey: keys.home }),
+    ]),
   })
 }
 
@@ -145,29 +135,6 @@ export function useCreateIdea() {
       client.setQueryData(keys.idea(idea.idea_id), idea)
       void client.invalidateQueries({ queryKey: keys.home })
     },
-  })
-}
-
-export function useAnswer(ideaId: string) {
-  const client = useQueryClient()
-  return useMutation({
-    mutationFn: (input: { field: string; answer: string }) =>
-      post<Idea>(`/api/ideas/${ideaId}/answers`, { request_id: newId(), ...input }),
-    onSuccess: (idea) => {
-      client.setQueryData(keys.idea(ideaId), idea)
-      void client.invalidateQueries({ queryKey: keys.home })
-    },
-  })
-}
-
-export const useResearch = (ideaId: string) =>
-  useMutation({ mutationFn: () => post<Research>(`/api/ideas/${ideaId}/research`, { request_id: newId() }) })
-
-export function useProposeStrategies(ideaId: string) {
-  const client = useQueryClient()
-  return useMutation({
-    mutationFn: () => post<StrategyList>(`/api/ideas/${ideaId}/strategies`, { request_id: newId() }),
-    onSuccess: () => client.invalidateQueries({ queryKey: keys.home }),
   })
 }
 
@@ -227,8 +194,12 @@ export function useStrategyAction() {
   })
 }
 
+/** Ask why a strategy did or did not act. With a question the answer addresses it; without, it explains the latest state. */
 export const useExplain = () =>
-  useMutation({ mutationFn: (input: Ref) => post<Explanation>(`/api/strategies/${input.strategy_id}/explain`, ref(input)) })
+  useMutation({
+    mutationFn: (input: Ref & { question?: string }) =>
+      post<Explanation>(`/api/strategies/${input.strategy_id}/explain`, { ...ref(input), ...(input.question?.trim() ? { question: input.question.trim() } : {}) }),
+  })
 
 // ── Portfolio and activity ──────────────────────────────────────────────────
 

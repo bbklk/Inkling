@@ -46,16 +46,3 @@ export function Mark({ kind, children }: { kind: MarkKind; children?: React.Reac
     </span>
   )
 }
-
-export function Legend({ kinds, captions }: { kinds: MarkKind[]; captions?: Partial<Record<MarkKind, string>> }) {
-  return (
-    <ul className="legend" aria-label="How to read the marks">
-      {kinds.map((k) => (
-        <li key={k} className="mark" style={{ fontWeight: 400, color: 'var(--graphite)' }}>
-          <Glyph kind={k} />
-          {captions?.[k] ?? names[k]}
-        </li>
-      ))}
-    </ul>
-  )
-}

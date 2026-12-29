@@ -10,7 +10,12 @@ const possessive = (name: string) => `${name}\u2019s`
  * the reader's chosen investor's published method applied to this idea. It is a method,
  * not a person speaking, and the block always says who wrote it.
  */
-export function Analysis({ analysis, compact = false }: { analysis: AnalysisData | null | undefined; compact?: boolean }) {
+export function Analysis({ analysis, compact = false, counter = true }: {
+  analysis: AnalysisData | null | undefined
+  compact?: boolean
+  /** False where the page around it already sets out the case against, so it is not said twice. */
+  counter?: boolean
+}) {
   const id = useId()
   if (!analysis) return null
   const own = analysis.investor === 'Custom'
@@ -32,8 +37,12 @@ export function Analysis({ analysis, compact = false }: { analysis: AnalysisData
         </>
       )}
 
-      <h3>The case against</h3>
-      <p className="small">{analysis.counterargument}</p>
+      {counter && (
+        <>
+          <h3>The case against</h3>
+          <p className="small">{analysis.counterargument}</p>
+        </>
+      )}
 
       <details className="ana-more">
         <summary>What this method looks at, and where it comes from</summary>

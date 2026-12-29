@@ -159,35 +159,11 @@ p .mark, li > .mark:first-child { vertical-align: -3px; }
   @keyframes pulse { 0% { transform: scale(1); opacity: 0.9; } 100% { transform: scale(3.4); opacity: 0; } }
 }
 
-/* ── Welcome ─────────────────────────────────────────────────────────────── */
-.welcome { min-height: 100svh; display: flex; flex-direction: column; }
-.welcome .copy { padding: clamp(24px, 6vh, 64px) var(--gutter) 0; max-width: 1180px; }
-.welcome h1 { font-family: var(--serif); font-weight: 400; font-size: clamp(46px, 7.6vw, 112px); line-height: 0.98; letter-spacing: -0.022em; }
-.say { font-family: var(--serif); font-size: clamp(27px, 3.4vw, 50px); line-height: 1.28; letter-spacing: -0.01em; margin-top: clamp(14px, 3vh, 30px); }
-.welcome .hint { font-size: var(--t-15); color: var(--graphite); margin-top: 10px; }
-.welcome .plot { flex: 1 1 auto; min-height: 200px; height: 30vh; margin-top: clamp(8px, 2vh, 24px); }
-.welcome .answer { display: flex; justify-content: space-between; align-items: flex-end; gap: 40px; padding: 18px var(--gutter) 36px; }
-.welcome .answer .lede { font-size: clamp(16px, 1.35vw, 19px); line-height: 1.5; max-width: 760px; }
-.welcome .answer b, .result b { font-weight: 600; }
-.legend { display: grid; gap: 7px; flex: none; }
-.welcome .range { display: inline-flex; gap: 4px; margin-left: 10px; }
-.how { border-top: 1px solid var(--rule); padding: clamp(40px, 8vh, 88px) var(--gutter); display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: clamp(24px, 4vw, 64px); }
-.how h2 { font-family: var(--serif); font-weight: 400; font-size: var(--t-34); letter-spacing: -0.015em; }
-.how p { margin-top: 8px; color: var(--graphite); max-width: 34ch; }
-.how .demo { margin-top: 18px; min-height: 132px; }
+/* ── Choices ─────────────────────────────────────────────────────────────── */
+.result b { font-weight: 600; }
 .chip { display: inline-flex; align-items: center; min-height: 40px; padding: 0 14px; border: 1.5px dashed var(--pencil); border-radius: 10px; background: transparent; font-size: var(--t-15); text-align: left; }
 .chip[aria-pressed='true'], .chip.on { border-style: solid; border-color: var(--cobalt); color: var(--cobalt); }
 .chips { display: flex; flex-wrap: wrap; gap: 8px; }
-@media (max-width: 900px) { .how { grid-template-columns: 1fr; } .legend { display: none; } }
-@media (max-width: 700px) {
-  .welcome .plot { order: 2; height: 26vh; flex: 0 0 auto; }
-  .welcome .copy { display: contents; }
-  .welcome h1 { order: 1; padding: 22px var(--gutter) 0; }
-  .welcome .say { order: 3; padding: 0 var(--gutter); margin-top: 10px; }
-  .welcome .hint { order: 4; padding: 0 var(--gutter); }
-  .welcome .answer { order: 5; }
-  .welcome .how { order: 6; }
-}
 
 /* ── Forms ───────────────────────────────────────────────────────────────── */
 .field { display: grid; gap: 6px; }
@@ -285,7 +261,6 @@ a.row:hover .title { text-decoration: underline; text-decoration-thickness: 1.5p
   .sheet { grid-template-columns: minmax(0, 0.8fr) minmax(0, 1fr); }
   .timeline > li { grid-template-columns: 1fr; }
   .studio .chart { order: -1; height: 30vh; }
-  .welcome .answer { padding-bottom: 28px; }
 }
 
 /* Hand-offs. What the reader wrote travels from the line it was written on to the head of its
