@@ -145,14 +145,6 @@ export function Curve({ points, segments, stepLine, dots, playhead, onScrub, han
           {headX !== null && (
             <clipPath id={clip}><rect x={0} y={0} width={Math.max(0, headX)} height={h} /></clipPath>
           )}
-          {axis !== 'none' && (
-            <g className="axis" aria-hidden="true">
-              <text x={g.labelLeft} y={g.y(g.max) - 6}>{usd(g.max)}</text>
-              <text x={g.labelLeft} y={Math.min(h - PAD_BOTTOM - 4, g.y(g.min) + 15)}>{usd(g.min)}</text>
-              <text x={g.labelLeft} y={h - 6}>{fmtT(g.t0)}</text>
-              <text x={g.labelRight} y={h - 6} textAnchor="end">{fmtT(g.t1)}</text>
-            </g>
-          )}
           {g.rule && <path className="rule-line" d={g.rule} />}
           {headX !== null && <path className="price ghost" d={g.d} />}
           <path
@@ -161,6 +153,14 @@ export function Curve({ points, segments, stepLine, dots, playhead, onScrub, han
             d={g.d}
             clipPath={headX !== null ? `url(#${clip})` : undefined}
           />
+          {axis !== 'none' && (
+            <g className="axis" aria-hidden="true">
+              <text x={g.labelLeft} y={g.y(g.max) - 6}>{usd(g.max)}</text>
+              <text x={g.labelLeft} y={Math.min(h - PAD_BOTTOM - 4, g.y(g.min) + 15)}>{usd(g.min)}</text>
+              <text x={g.labelLeft} y={h - 6}>{fmtT(g.t0)}</text>
+              <text x={g.labelRight} y={h - 6} textAnchor="end">{fmtT(g.t1)}</text>
+            </g>
+          )}
           {(dots ?? []).map((dot, i) => {
             if (headX !== null && g.x(dot.time) > headX + 0.5) return null
             const cx = g.x(dot.time)
@@ -180,7 +180,7 @@ export function Curve({ points, segments, stepLine, dots, playhead, onScrub, han
           {endLabel && last && headX === null && (
             <text
               x={g.labelRight}
-              y={Math.max(14, g.recentY - 12)}
+              y={w < 560 ? 12 : Math.max(14, g.recentY - 12)}
               textAnchor="end"
               fontSize={14}
               fontWeight={600}
