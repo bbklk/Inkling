@@ -11,6 +11,7 @@ import { usd, utcClockSeconds, utcDay, utcStamp } from '@/lib/format'
 import { opNames, planText, type Op } from '@/lib/plan'
 import { modeName } from '@/lib/status'
 import '@/styles/execution.css'
+import '@/styles/portfolio.css'
 
 /** The server's reason, which is either the rule that fired or why a position was closed. */
 function reasonText(reason: string): string {
@@ -146,9 +147,15 @@ export function ActivityPage() {
   const count = days.reduce((n, d) => n + d.lines.length, 0)
 
   return (
-    <main className="page">
-      <h1 className="exec-title">Activity</h1>
-      <p className="exec-sub">The ledger of everything that happened, newest first. Open a line to see what was recorded. Times are UTC.</p>
+    <main className="page pf pf-activity">
+      {/* The same head as the portfolio: the two pages are the two halves of one record. */}
+      <header className="pf-head">
+        <div>
+          <h1 className="pf-title serif">Activity</h1>
+          <p className="pf-glance serif">The ledger of everything that happened, newest first.</p>
+        </div>
+        <p className="pf-terms tiny quiet">Open a line to see what was recorded. Times are UTC.</p>
+      </header>
 
       {options.length > 0 && (
         <div className="exec-filter">
