@@ -181,6 +181,26 @@ describe('Walker', () => {
     expect(walker.state().gait).toBe(0)
   })
 
+  it('comes to rest after a walk and after a change of stance, but not while waiting', () => {
+    const walker = new Walker({ height: 56, at: 0 })
+    expect(walker.resting).toBe(true)
+    walker.goTo(120)
+    expect(walker.resting).toBe(false)
+    run(walker, 4)
+    expect(walker.resting).toBe(true)
+    walker.stand('read')
+    expect(walker.resting).toBe(false)
+    run(walker, 3)
+    expect(walker.resting).toBe(true)
+    walker.agreeOnce()
+    expect(walker.resting).toBe(false)
+    run(walker, 1.5)
+    expect(walker.resting).toBe(true)
+    walker.stand('wait')
+    run(walker, 5)
+    expect(walker.resting).toBe(false)
+  })
+
   it('does not walk a way that is too long to watch', () => {
     const walker = new Walker({ height: 40, at: 0 })
     walker.goTo(100, 8)

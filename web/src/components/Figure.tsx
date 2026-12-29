@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useRef, type RefObject } from 'react'
+import { useEffect, useMemo, useRef, useState, type RefObject } from 'react'
 import { useFrame } from '@/components/Line'
 import { LOOKS, Walker, figurePaths, pose, type Ground, type Look, type LookName, type Stance } from '@/lib/figure'
 import { useFlags } from '@/lib/flags'
@@ -23,6 +23,8 @@ export interface FigureProps {
   skip?: number
   /** A way longer than this many of their own heights is not walked; they are simply there. */
   leap?: number
+  /** Keep redrawing even at rest, for a ground that itself moves under the feet. */
+  alive?: boolean
   onArrive?: () => void
   /** For callers that need to read where the person is. */
   walker?: RefObject<Walker | null>
@@ -35,7 +37,7 @@ export interface FigureProps {
  * only while the "figures" preview is on. With reduced motion the person is simply standing where
  * they should be. The page must be complete without them.
  */
-export function Figure({ ground, at, from, height = 56, look = 'reader', stance = 'stand', gaze = 1, agreed, skip, leap, onArrive, walker: expose }: FigureProps) {
+export function Figure({ ground, at, from, height = 56, look = 'reader', stance = 'stand', gaze = 1, agreed, skip, leap, alive = false, onArrive, walker: expose }: FigureProps) {
   const on = useFlags((s) => s.figures)
   const still = useReducedMotion()
   const appearance = typeof look === 'string' ? LOOKS[look] : look
@@ -58,16 +60,20 @@ export function Figure({ ground, at, from, height = 56, look = 'reader', stance 
     return () => { walker.onArrive = null; if (expose) expose.current = null }
   }, [walker, expose])
 
-  useEffect(() => { walker.still = still }, [walker, still])
-  useEffect(() => { walker.goTo(at, leap) }, [walker, at]) // eslint-disable-line react-hooks/exhaustive-deps
-  useEffect(() => { walker.stand(stance, gaze) }, [walker, stance, gaze])
+  // The person is redrawn only while something about them is changing. Anything that can change
+  // them wakes the drawing; once they have come to rest it stops until the next change.
+  const [awake, setAwake] = useState(true)
+  useEffect(() => { walker.still = still; setAwake(true) }, [walker, still])
+  useEffect(() => { walker.goTo(at, leap); setAwake(true) }, [walker, at]) // eslint-disable-line react-hooks/exhaustive-deps
+  useEffect(() => { walker.stand(stance, gaze); setAwake(true) }, [walker, stance, gaze])
+  useEffect(() => { setAwake(true) }, [ground, on])
   const firstAgree = useRef(agreed)
   useEffect(() => {
-    if (agreed !== firstAgree.current) { firstAgree.current = agreed; walker.agreeOnce() }
+    if (agreed !== firstAgree.current) { firstAgree.current = agreed; walker.agreeOnce(); setAwake(true) }
   }, [walker, agreed])
   const firstSkip = useRef(skip)
   useEffect(() => {
-    if (skip !== firstSkip.current) { firstSkip.current = skip; walker.settle() }
+    if (skip !== firstSkip.current) { firstSkip.current = skip; walker.settle(); setAwake(true) }
   }, [walker, skip])
 
   // Only what changed is written, so a person standing still costs the page nothing to paint.
@@ -90,7 +96,8 @@ export function Figure({ ground, at, from, height = 56, look = 'reader', stance 
       circle.setAttribute('cy', paths.head.cy.toFixed(1))
       circle.setAttribute('r', paths.head.r.toFixed(1))
     }
-  }, on)
+    if (walker.resting && !alive) setAwake(false)
+  }, on && (awake || alive))
   // A new set of elements (the switch was turned off and on) has to be drawn from nothing.
   useEffect(() => { drawn.current = { behind: '', body: '', front: '', hair: '', sheet: '', head: '' } }, [on])
 

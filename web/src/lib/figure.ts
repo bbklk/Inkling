@@ -192,7 +192,7 @@ export function pose(state: FigureState, ground: Ground, look: Look = LOOKS.read
   // The body rides a little lower when both feet are down and rises over the planted one.
   const u = sWalk / cycle - state.phase
   const rise = Math.cos(4 * Math.PI * (u - P.stance * P.lead))
-  const breath = Math.sin(state.time * 1.6) * 0.004 * H * (1 - g)
+  const breath = Math.sin(state.time * 1.6) * 0.006 * H * (1 - g) * state.wait
   const sway = Math.sin(state.time * 1.9) * 0.012 * H * state.wait * (1 - g)
   const legLength = thigh + shin
   const hipHeight = legLength * lerp(0.985, 0.962 + 0.022 * rise, g) + P.ankle * H
@@ -476,6 +476,14 @@ export class Walker {
   }
 
   get moving(): boolean { return !this.arrived }
+
+  /** True when nothing about the person is changing, so nothing needs to be drawn again. Waiting is not rest. */
+  get resting(): boolean {
+    if (!this.arrived || this.agreeing || this.stance === 'wait') return false
+    if (this.gait > 0.002 || this.facing !== this.wantFacing || Math.abs(this.gaze - this.wantGaze) > 0.004) return false
+    const w = this.weights
+    return Math.abs(w.look - (this.stance === 'look' ? 1 : 0)) < 0.004 && Math.abs(w.read - (this.stance === 'read' ? 1 : 0)) < 0.004 && w.wait < 0.004
+  }
 
   step(dt: number): void {
     if (this.still) { this.settle(); return }
