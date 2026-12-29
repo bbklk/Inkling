@@ -1,5 +1,5 @@
 import { lazy, Suspense, useEffect } from 'react'
-import { Navigate, Outlet, Route, Routes, useLocation } from 'react-router-dom'
+import { Navigate, Outlet, Route, Routes, useLocation, useNavigationType } from 'react-router-dom'
 import { useQueryClient } from '@tanstack/react-query'
 import { onUnauthorized } from '@/api/client'
 import { useHome } from '@/api/queries'
@@ -15,6 +15,7 @@ const Onboarding = lazy(() => import('@/pages/Onboarding').then((m) => ({ defaul
 const Home = lazy(() => import('@/pages/Home').then((m) => ({ default: m.Home })))
 const IdeaPage = lazy(() => import('@/pages/Idea').then((m) => ({ default: m.IdeaPage })))
 const StrategyPage = lazy(() => import('@/pages/Strategy').then((m) => ({ default: m.StrategyPage })))
+const LabPage = lazy(() => import('@/pages/Lab').then((m) => ({ default: m.LabPage })))
 const PortfolioPage = lazy(() => import('@/pages/Portfolio').then((m) => ({ default: m.PortfolioPage })))
 const ActivityPage = lazy(() => import('@/pages/Activity').then((m) => ({ default: m.ActivityPage })))
 const Discover = lazy(() => import('@/pages/Discover').then((m) => ({ default: m.Discover })))
@@ -25,6 +26,16 @@ const Account = lazy(() => import('@/pages/Account').then((m) => ({ default: m.A
 const Opening = ({ text = 'Opening' }: { text?: string }) => (
   <main className="page"><p className="busy" role="status">{text}</p></main>
 )
+
+/** A new page starts at its top; going back or forward keeps the browser's own position. */
+function ScrollToTop() {
+  const { pathname } = useLocation()
+  const kind = useNavigationType()
+  useEffect(() => {
+    if (kind === 'PUSH') window.scrollTo(0, 0)
+  }, [pathname, kind])
+  return null
+}
 
 function Members() {
   const phase = useSession((s) => s.phase)
@@ -54,6 +65,8 @@ export function App() {
   }, [client])
 
   return (
+    <>
+    <ScrollToTop />
     <Routes>
       <Route path="/" element={<Welcome />} />
       <Route element={<Guests />}>
@@ -65,6 +78,7 @@ export function App() {
         <Route path="/home" element={<Home />} />
         <Route path="/idea/:id" element={<IdeaPage />} />
         <Route path="/strategy/:id" element={<StrategyPage />} />
+        <Route path="/strategy/:id/lab" element={<LabPage />} />
         <Route path="/portfolio" element={<PortfolioPage />} />
         <Route path="/activity" element={<ActivityPage />} />
         <Route path="/discover" element={<Discover />} />
@@ -74,5 +88,6 @@ export function App() {
       </Route>
       <Route path="*" element={<Navigate to="/" replace />} />
     </Routes>
+    </>
   )
 }
