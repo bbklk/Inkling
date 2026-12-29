@@ -6,8 +6,9 @@ const external = process.env.INKLING_URL
 
 export default defineConfig({
   testDir: './tests',
-  timeout: 60_000,
-  expect: { timeout: 10_000 },
+  // A busy machine can stretch every wait; the limits can be raised for a run without editing tests.
+  timeout: Number(process.env.INKLING_E2E_TIMEOUT ?? 60_000),
+  expect: { timeout: Number(process.env.INKLING_E2E_EXPECT ?? 10_000) },
   fullyParallel: false,
   workers: 1,
   reporter: [['list']],
