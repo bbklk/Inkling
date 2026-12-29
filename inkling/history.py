@@ -163,6 +163,7 @@ def replay(plan: Plan, days=30, end=None, series=None):
     curve = []
     first_hits = {}
     day_index = {}
+    day_ranges = {}
     held = 0
     costs = 0.0
     pending = None
@@ -210,6 +211,9 @@ def replay(plan: Plan, days=30, end=None, series=None):
         if d not in day_index:
             day_index[d] = i - start_i
             opening = b.open
+            day_ranges[d] = dict(date=d, open=opening, low=b.low)
+        else:
+            day_ranges[d]["low"] = min(day_ranges[d]["low"], b.low)
         if exit_signal:
             trade(b, False, *exit_signal, b.open)
             exit_signal = None
@@ -315,6 +319,8 @@ def replay(plan: Plan, days=30, end=None, series=None):
         trades=trades,
         curve=curve,
         day_index=day_index,
+        day_open={date: row["open"] for date, row in day_ranges.items()},
+        daily_ranges=list(day_ranges.values()),
         worst_day=list(day_index)[int(changes.argmin())],
         best_day=list(day_index)[int(changes.argmax())],
         drawdown_time=curve[int(drawdowns.argmax())]["time"],

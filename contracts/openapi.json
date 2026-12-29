@@ -25,6 +25,42 @@
       "get": {
         "summary": "Get Preview",
         "operationId": "get_preview_api_preview_get",
+        "parameters": [
+          {
+            "name": "symbol",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "enum": [
+                "ETH",
+                "BTC"
+              ],
+              "type": "string",
+              "default": "ETH",
+              "title": "Symbol"
+            }
+          },
+          {
+            "name": "days",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "integer",
+                  "maximum": 30,
+                  "minimum": 1
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "Completed UTC days. Omit for the most recent 96 closed 15m bars.",
+              "title": "Days"
+            },
+            "description": "Completed UTC days. Omit for the most recent 96 closed 15m bars."
+          }
+        ],
         "responses": {
           "200": {
             "description": "Successful Response",
@@ -32,6 +68,19 @@
               "application/json": {
                 "schema": {
                   "$ref": "#/components/schemas/Preview"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "Requested market data unavailable"
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
                 }
               }
             }
@@ -1483,7 +1532,34 @@
         "properties": {
           "symbol": {
             "type": "string",
+            "enum": [
+              "ETH",
+              "BTC"
+            ],
             "title": "Symbol"
+          },
+          "days": {
+            "type": "integer",
+            "title": "Days"
+          },
+          "start": {
+            "type": "integer",
+            "title": "Start"
+          },
+          "end": {
+            "type": "integer",
+            "title": "End"
+          },
+          "fallback_reason": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Fallback Reason"
           },
           "price": {
             "type": "string",
@@ -1503,6 +1579,10 @@
           },
           "interval": {
             "type": "string",
+            "enum": [
+              "15m",
+              "1h"
+            ],
             "title": "Interval"
           },
           "bars": {
@@ -1516,6 +1596,9 @@
         "type": "object",
         "required": [
           "symbol",
+          "days",
+          "start",
+          "end",
           "price",
           "as_of",
           "source",

@@ -1,10 +1,13 @@
 """Public, read-only testnet feed. Timestamps on our wire are in seconds."""
 
+import json
 import time
 from functools import lru_cache
 from pathlib import Path
+from typing import Literal
 
 import httpx
+from fastapi import HTTPException
 from pydantic import BaseModel
 
 TESTNET = "https://api.hyperliquid-testnet.xyz"
@@ -31,12 +34,16 @@ class Bar(BaseModel):
 
 
 class Preview(BaseModel):
-    symbol: str
+    symbol: Literal["ETH", "BTC"]
+    days: int
+    start: int
+    end: int
+    fallback_reason: str | None = None
     price: str
     as_of: int
     source: str
     stale: bool
-    interval: str
+    interval: Literal["15m", "1h"]
     bars: list[Bar]
 
 
@@ -64,23 +71,71 @@ def candles(symbol, start, end, interval="15m"):
     ]
 
 
-@lru_cache(maxsize=4)
-def preview(bucket):
+@lru_cache(maxsize=64)
+def _preview_bars(symbol, start, end, interval):
+    # Completed history can outlive many quote refreshes. Only cache valid windows.
+    bars = candles(symbol, start, end, interval)
+    step = 900 if interval == "15m" else 3600
+    if [b.time for b in bars] != list(range(start, end, step)):
+        raise ValueError("Gaps or unexpected candle order")
+    if any(
+        not (
+            0
+            < b.low
+            <= min(b.open, b.close)
+            <= max(b.open, b.close)
+            <= b.high
+            < float("inf")
+            and 0 <= b.volume < float("inf")
+        )
+        for b in bars
+    ):
+        raise ValueError("Invalid candles")
+    return bars
+
+
+@lru_cache(maxsize=2)
+def _preview_quotes(bucket):
+    prices = info("allMids")
+    return prices, now()
+
+
+@lru_cache(maxsize=16)
+def preview(bucket, symbol="ETH", days=None):
+    """Keep the rolling welcome feed distinct from whole-day historical ranges."""
+    boundary = 900 if days is None else 86400
+    end = bucket * 10 // boundary * boundary
+    days = days or 1
+    interval = "15m" if days == 1 else "1h"
+    start = end - days * 86400
     try:
-        end = bucket * 10 // 900 * 900
-        bars = candles("ETH", end - 86400, end)
-        if len(bars) != 96:
-            raise ValueError("incomplete")
+        bars = _preview_bars(symbol, start, end, interval)
+        quotes, as_of = _preview_quotes(bucket)
+        price = quotes[symbol]
+        if not 0 < float(price) < float("inf"):
+            raise ValueError("Invalid mid")
         return Preview(
-            symbol="ETH",
-            price=info("allMids")["ETH"],
-            as_of=now(),
+            symbol=symbol,
+            days=days,
+            start=start,
+            end=end,
+            price=price,
+            as_of=as_of,
             source="Hyperliquid Testnet",
             stale=False,
-            interval="15m",
+            interval=interval,
             bars=bars,
         )
-    except (httpx.HTTPError, ValueError, KeyError, TypeError):
-        return Preview.model_validate_json(
-            (Path(__file__).parent / "eth-sample.json").read_text()
+    except (httpx.HTTPError, ValueError, KeyError, TypeError, OverflowError):
+        if symbol != "ETH" or days != 1:
+            raise HTTPException(
+                503, f"{symbol} preview unavailable for {days} day(s). Retry later."
+            ) from None
+        sample = json.loads((Path(__file__).parent / "eth-sample.json").read_text())
+        return Preview(
+            **sample,
+            days=1,
+            start=sample["bars"][0]["time"],
+            end=sample["as_of"],
+            fallback_reason="Live data unavailable. Showing a dated ETH sample.",
         )

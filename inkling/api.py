@@ -1,6 +1,7 @@
 import os
+from typing import Literal
 
-from fastapi import FastAPI, Request
+from fastapi import FastAPI, Query, Request
 from fastapi.exceptions import RequestValidationError
 from fastapi.responses import JSONResponse
 
@@ -22,9 +23,20 @@ def health():
     )
 
 
-@app.get("/api/preview")
-def get_preview() -> Preview:
-    return preview(now() // 10)
+@app.get(
+    "/api/preview",
+    responses={503: {"description": "Requested market data unavailable"}},
+)
+def get_preview(
+    symbol: Literal["ETH", "BTC"] = "ETH",
+    days: int | None = Query(
+        default=None,
+        ge=1,
+        le=30,
+        description="Completed UTC days. Omit for the most recent 96 closed 15m bars.",
+    ),
+) -> Preview:
+    return preview(now() // 10, symbol, days)
 
 
 @app.exception_handler(RequestValidationError)
