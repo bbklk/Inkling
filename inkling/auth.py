@@ -14,6 +14,7 @@ from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
 from . import account_contracts as ac
+from . import portfolio_context
 from .db import activity, engine, get, put, record, rows, transaction, uid
 from .market import now
 from .personas import SKILLS, assessment
@@ -199,8 +200,7 @@ def history(user: User, db: DB, after: int = 0):
 @router.get("/api/portfolio", responses={200: {"model": ac.PortfolioResponse}})
 def portfolio(user: User, db: DB):
     return dict(
-        accounts=rows(db, "portfolios", user),
-        positions=[p for p in rows(db, "positions", user, limit=None) if p["open"]],
+        **portfolio_context.balances(db, user),
         fills=rows(db, "fills", user),
         orders=rows(db, "orders", user),
     )
@@ -213,16 +213,21 @@ def home(req: Request, user: User, db: DB):
     cursor = updates[-1]["cursor"] if updates else last["cursor"]
     profile = get(db, "investor_profiles", user, "profile", {})
     ideas = rows(db, "ideas", user)
+    book = portfolio(user, db)
+    context = (
+        portfolio_context.snapshot(db, user, book)
+        if any(map(portfolio_context.personal, ideas))
+        else None
+    )
     for idea in ideas:
-        previous = (idea.get("analysis") or {}).get("investor")
-        if previous != profile.get("investor") or previous == "Custom":
-            idea["analysis"] = assessment(profile, idea=idea)
+        portfolio_context.refresh(db, user, idea, context=context)
+        idea["analysis"] = assessment(profile, idea=idea)
     return dict(
         **session(db, req),
         profile=profile,
         ideas=ideas,
         strategies=rows(db, "strategies", user),
-        portfolio=portfolio(user, db),
+        portfolio=book,
         since_last_visit=updates,
         since_last_visit_cursor=cursor,
     )

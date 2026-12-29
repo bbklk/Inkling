@@ -55,6 +55,7 @@ def summary(result, amount):
         "source",
         "start",
         "end",
+        "trigger_days",
         "trade_count",
         "profit_loss",
         "initial_capital",
@@ -65,6 +66,7 @@ def summary(result, amount):
             key: result.get(key)
             for key in (
                 *fields,
+                *ac.ReplayInterpretation.model_fields,
                 "allocation_return_pct",
                 "replay_version",
                 "fees",

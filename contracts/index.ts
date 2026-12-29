@@ -55,7 +55,16 @@ export interface LogoutResponse {ok: true}
 export interface RequestId {request_id: string}
 export interface IdeaInput {text: string; request_id: string}
 export interface Question {field: string; question: string; options: string[]}
-export interface Idea {analysis?: Analysis | null; idea_id: string; request_id: string; text: string; intent: string; understood: Record<string,unknown> & {testnet_eligible?: boolean}; question: Question | null; answers?: Record<string,string>; quote?: Money|null; created_at?: UTC}
+export interface PortfolioContext {
+  mode: 'Simulation'
+  cash: Money
+  equity: Money
+  net_exposure: Money
+  gross_exposure: Money
+  positions: number
+  summary: string
+}
+export interface Idea {portfolio_context?: PortfolioContext | null; analysis?: Analysis | null; idea_id: string; request_id: string; text: string; intent: string; understood: Record<string,unknown> & {testnet_eligible?: boolean; mode?: Mode | null}; question: Question | null; answers?: Record<string,string>; quote?: Money|null; created_at?: UTC}
 export interface VersionRequest {request_id: string; strategy_id: string; version: number}
 export interface Activation extends VersionRequest {confirmed_version: number; idempotency_key: string}
 export interface Readiness {ready: boolean; reason_code: 'READY'|'CONFIG_PENDING'|'AUTH_INVALID'|'LEVERAGE_PENDING'|'INSUFFICIENT_MARGIN'|'VENUE_UNAVAILABLE'; leverage: number|null; checked_at: UTC}
@@ -149,6 +158,21 @@ export interface Strategy extends VersionRequest {
 }
 export interface DailyRange {date: string; open: number; low: number}
 export interface ReplayCosts {
+  return_scope?: 'isolated_replay' | null
+  account_impact_usd?: Money | null
+  account_impact_pp?: number | null
+  allocation_usd?: Money | null
+  portfolio_return_pct?: number | null
+  entry_count?: number | null
+  exit_count?: number | null
+  round_trip_count?: number | null
+  fill_count?: number | null
+  position_status?: 'no_entry' | 'open' | 'closed' | null
+  requested_hold_minutes?: number | null
+  actual_hold_minutes?: number | null
+  elapsed_hold_minutes?: number | null
+  holding_rounded_up?: boolean | null
+  holding_note?: string | null
   replay_version?: number | null
   fees?: Money | null
   slippage?: Money | null
@@ -172,7 +196,7 @@ export interface Backtest extends VersionRequest, ReplayMetrics {
   daily_first_hits: {date: string; signal_time: UTC; reference: Money}[]
   replay_reference: {price: Money; time: UTC; proxy: boolean} | null
   curve: {time: UTC; as_of: UTC; price: number; equity: Money; benchmark: Money}[]
-  trades: {time: UTC; signal_time: UTC; side: string; price: Money; quantity: string; fee: Money; reason: string}[]
+  trades: {role?: 'entry' | 'exit' | null; time: UTC; signal_time: UTC; side: string; price: Money; quantity: string; fee: Money; reason: string}[]
   max_drawdown_pct: number
   total_return_pct: number
   profit_loss: Money
@@ -213,7 +237,7 @@ export interface ComparisonRow extends ReplayMetrics {
   side: 'buy' | 'sell'
   entry: Condition
   error: string | null
-  trigger_days?: number
+  trigger_days?: number | null
   trade_count?: number
   total_return_pct?: number
   max_drawdown_pct?: number
@@ -224,6 +248,7 @@ export interface ComparisonRow extends ReplayMetrics {
   trading_costs?: Money
 }
 export interface IdeaComparison {
+  portfolio_context?: PortfolioContext | null
   request_id: string
   start: UTC
   end: UTC
@@ -256,7 +281,7 @@ export interface WelcomeReplay extends ReplayMetrics {
   amount: Money
   basis: 'utc_open'
   drop_pct: number
-  exit_minutes: number
+  exit_minutes: 5 | 60 | 1440
   initial_capital: Money
   final_value: Money
   profit_loss: Money
@@ -291,7 +316,9 @@ export interface ResearchAsset {
   source: string | null
 }
 export interface ResearchResponse extends RequestId {
+  portfolio_context?: PortfolioContext | null
   assets: ResearchAsset[]
+  news_status?: 'available' | 'unavailable'
   news: Headline[]
   holdings: Position[]
   analysis: Analysis | null
@@ -302,7 +329,7 @@ export interface EditRequest extends VersionRequest {
   instruction?: string
   restore_version?: number | null
 }
-export interface EditedStrategyResponse extends Strategy {diff: NonNullable<Strategy['diff']>}
+export interface EditedStrategyResponse extends Strategy {edit_source?: 'Agno' | 'Rules' | 'Restore' | 'Patch'; diff: NonNullable<Strategy['diff']>}
 export interface BacktestRequest extends VersionRequest {days?: number}
 export interface StoredBacktest extends Omit<Backtest, 'execution_readiness' | 'analysis'> {days: number}
 export interface StrategyDetailResponse {
@@ -335,7 +362,8 @@ export interface ExplanationResponse extends VersionRequest {
 // Strategy challenges. Suggested changes still require an explicit edit.
 export interface SuggestedPatch {title: string; patch: PlanPatch}
 export interface Improvement extends SuggestedPatch {reason: string}
-export interface VariantReplay {
+export interface VariantReplay extends ReplayMetrics {
+  trigger_days?: number | null
   total_return_pct: number
   profit_loss: Money
   max_drawdown_pct: number
@@ -371,6 +399,7 @@ export interface CouncilResponse extends VersionRequest {label: string; views: C
 
 // Community
 export interface ReplaySummary extends ReplayCosts {
+  trigger_days?: number | null
   total_return_pct: number
   max_drawdown_pct: number
   source: string

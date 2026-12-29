@@ -57,6 +57,7 @@ class WelcomeRange(BaseModel):
 
 
 class WelcomeFill(BaseModel):
+    role: Literal["entry", "exit"] | None = None
     time: int
     signal_time: int
     side: Literal["buy", "sell"]
@@ -76,6 +77,38 @@ class WelcomeReplay(BaseModel):
     profit_loss_exact: str | None = None
     benchmark_price_return_pct: float | None = None
     allocation_return_pct: float | None = None
+    return_scope: Literal["isolated_replay"] | None = None
+    account_impact_usd: str | None = None
+    account_impact_pp: float | None = Field(
+        default=None,
+        description="Contribution in percentage points of hypothetical initial capital.",
+    )
+    allocation_usd: str | None = Field(
+        default=None, description="Full planned strategy budget in USD."
+    )
+    portfolio_return_pct: float | None = Field(
+        default=None,
+        description="Isolated replay return including idle cash. No personal account data is used.",
+    )
+    entry_count: int | None = None
+    exit_count: int | None = None
+    fill_count: int | None = None
+    round_trip_count: int | None = None
+    position_status: Literal["no_entry", "open", "closed"] | None = None
+    requested_hold_minutes: int | None = None
+    actual_hold_minutes: int | None = Field(
+        default=None,
+        description="From the first fill to the closing fill. Null until the position closes.",
+    )
+    elapsed_hold_minutes: int | None = Field(
+        default=None,
+        description="From the first fill to the exit or latest sampled close. Null without an entry.",
+    )
+    holding_rounded_up: bool | None = Field(
+        default=None,
+        description="Whether a time-limit exit waited for a later open. Null for other outcomes.",
+    )
+    holding_note: str | None = None
 
     label: str
     source: str

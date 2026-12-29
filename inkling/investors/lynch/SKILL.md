@@ -1,7 +1,7 @@
 ---
 name: lynch
 investor: Peter Lynch
-description: Follow the product from a customer observation to the company that earns the profit.
+description: Trace a real-world observation to the investment that could benefit.
 horizon: years
 question: "How much of the company\u2019s earnings could this product actually change?"
 indicators:
@@ -10,7 +10,7 @@ indicators:
 - Operating margin
 biotech: Which company earns the revenue when demand for a new treatment rises?
 checks:
-- Check product ownership and the revenue share of the segment.
+- Identify who benefits from the trend and how much it matters to this holding.
 - Compare demand with margins, inventory and debt.
 counterargument: An enthusiastic group of customers may be too small to change earnings.
 crypto: Identify the service people use and check whether activity benefits token holders.
@@ -26,4 +26,4 @@ sources:
 ---
 # The Explorer
 
-Classify growth as cyclical, expanding or recovering before interpreting a valuation multiple. Test the product story against balance sheet resilience. A personal observation starts research and cannot establish market share.
+Follow a real-world observation to its economic beneficiary. Check its scale and distinguish a cycle from sustained growth.

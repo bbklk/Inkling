@@ -129,7 +129,18 @@ class IdeaQuestion(BaseModel):
     options: list[str]
 
 
+class PortfolioContext(BaseModel):
+    mode: Literal["Simulation"]
+    cash: str
+    equity: str
+    net_exposure: str
+    gross_exposure: str
+    positions: int
+    summary: str
+
+
 class SavedIdea(BaseModel, extra="allow"):
+    portfolio_context: PortfolioContext | None = None
     idea_id: str
     request_id: str
     text: str
@@ -166,7 +177,26 @@ class HomeResponse(SessionResponse):
     since_last_visit_cursor: int | None = None
 
 
-class ReplaySummary(BaseModel):
+class ReplayInterpretation(BaseModel):
+    return_scope: Literal["isolated_replay"] | None = None
+    account_impact_usd: str | None = None
+    account_impact_pp: float | None = None
+    allocation_usd: str | None = None
+    portfolio_return_pct: float | None = None
+    entry_count: int | None = None
+    exit_count: int | None = None
+    round_trip_count: int | None = None
+    fill_count: int | None = None
+    position_status: Literal["no_entry", "open", "closed"] | None = None
+    requested_hold_minutes: int | None = None
+    actual_hold_minutes: int | None = None
+    elapsed_hold_minutes: int | None = None
+    holding_rounded_up: bool | None = None
+    holding_note: str | None = None
+
+
+class ReplaySummary(ReplayInterpretation):
+    trigger_days: int | None = None
     replay_version: int | None = None
     closed_trade_count: int | None = None
     fees: str | None = None
@@ -252,6 +282,7 @@ class EquityPoint(BaseModel):
 
 
 class ReplayTrade(BaseModel, extra="allow"):
+    role: Literal["entry", "exit"] | None = None
     time: int
     signal_time: int
     side: str

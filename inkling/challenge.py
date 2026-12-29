@@ -7,6 +7,7 @@ from .history import DAY, MarketDataProvider, replay
 from .market import now
 from .personas import SKILLS, assessment
 from .rules import Plan
+from .strategy_contracts import ComparisonMetrics
 
 
 def _money(value):
@@ -164,6 +165,7 @@ def compare(s, profile, body):
         results[title] = {
             key: report[key]
             for key in (
+                *ComparisonMetrics.model_fields,
                 "total_return_pct",
                 "profit_loss",
                 "max_drawdown_pct",

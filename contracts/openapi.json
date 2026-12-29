@@ -1985,6 +1985,181 @@
       },
       "BacktestResponse": {
         "properties": {
+          "return_scope": {
+            "anyOf": [
+              {
+                "type": "string",
+                "const": "isolated_replay"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Return Scope"
+          },
+          "account_impact_usd": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Account Impact Usd"
+          },
+          "account_impact_pp": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Account Impact Pp"
+          },
+          "allocation_usd": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Allocation Usd"
+          },
+          "portfolio_return_pct": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Portfolio Return Pct"
+          },
+          "entry_count": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Entry Count"
+          },
+          "exit_count": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Exit Count"
+          },
+          "round_trip_count": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Round Trip Count"
+          },
+          "fill_count": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Fill Count"
+          },
+          "position_status": {
+            "anyOf": [
+              {
+                "type": "string",
+                "enum": [
+                  "no_entry",
+                  "open",
+                  "closed"
+                ]
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Position Status"
+          },
+          "requested_hold_minutes": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Requested Hold Minutes"
+          },
+          "actual_hold_minutes": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Actual Hold Minutes"
+          },
+          "elapsed_hold_minutes": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Elapsed Hold Minutes"
+          },
+          "holding_rounded_up": {
+            "anyOf": [
+              {
+                "type": "boolean"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Holding Rounded Up"
+          },
+          "holding_note": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Holding Note"
+          },
+          "trigger_days": {
+            "type": "integer",
+            "title": "Trigger Days"
+          },
           "replay_version": {
             "anyOf": [
               {
@@ -2119,10 +2294,6 @@
           "data_version": {
             "type": "string",
             "title": "Data Version"
-          },
-          "trigger_days": {
-            "type": "integer",
-            "title": "Trigger Days"
           },
           "trigger_dates": {
             "items": {
@@ -2338,6 +2509,7 @@
         "additionalProperties": true,
         "type": "object",
         "required": [
+          "trigger_days",
           "total_return_pct",
           "max_drawdown_pct",
           "source",
@@ -2347,7 +2519,6 @@
           "profit_loss",
           "label",
           "data_version",
-          "trigger_days",
           "trigger_dates",
           "daily_first_hits",
           "replay_reference",
@@ -2479,6 +2650,181 @@
       },
       "CommunityReplay": {
         "properties": {
+          "return_scope": {
+            "anyOf": [
+              {
+                "type": "string",
+                "const": "isolated_replay"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Return Scope"
+          },
+          "account_impact_usd": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Account Impact Usd"
+          },
+          "account_impact_pp": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Account Impact Pp"
+          },
+          "allocation_usd": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Allocation Usd"
+          },
+          "portfolio_return_pct": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Portfolio Return Pct"
+          },
+          "entry_count": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Entry Count"
+          },
+          "exit_count": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Exit Count"
+          },
+          "round_trip_count": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Round Trip Count"
+          },
+          "fill_count": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Fill Count"
+          },
+          "position_status": {
+            "anyOf": [
+              {
+                "type": "string",
+                "enum": [
+                  "no_entry",
+                  "open",
+                  "closed"
+                ]
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Position Status"
+          },
+          "requested_hold_minutes": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Requested Hold Minutes"
+          },
+          "actual_hold_minutes": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Actual Hold Minutes"
+          },
+          "elapsed_hold_minutes": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Elapsed Hold Minutes"
+          },
+          "holding_rounded_up": {
+            "anyOf": [
+              {
+                "type": "boolean"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Holding Rounded Up"
+          },
+          "holding_note": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Holding Note"
+          },
+          "trigger_days": {
+            "type": "integer",
+            "title": "Trigger Days"
+          },
           "replay_version": {
             "anyOf": [
               {
@@ -2614,10 +2960,6 @@
             "type": "string",
             "title": "Data Version"
           },
-          "trigger_days": {
-            "type": "integer",
-            "title": "Trigger Days"
-          },
           "trigger_dates": {
             "items": {
               "type": "string"
@@ -2733,6 +3075,7 @@
         "additionalProperties": true,
         "type": "object",
         "required": [
+          "trigger_days",
           "total_return_pct",
           "max_drawdown_pct",
           "source",
@@ -2742,7 +3085,6 @@
           "profit_loss",
           "label",
           "data_version",
-          "trigger_days",
           "trigger_dates",
           "daily_first_hits",
           "replay_reference",
@@ -2777,6 +3119,177 @@
       },
       "ComparisonRow": {
         "properties": {
+          "return_scope": {
+            "anyOf": [
+              {
+                "type": "string",
+                "const": "isolated_replay"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Return Scope"
+          },
+          "account_impact_usd": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Account Impact Usd"
+          },
+          "account_impact_pp": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Account Impact Pp"
+          },
+          "allocation_usd": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Allocation Usd"
+          },
+          "portfolio_return_pct": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Portfolio Return Pct"
+          },
+          "entry_count": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Entry Count"
+          },
+          "exit_count": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Exit Count"
+          },
+          "round_trip_count": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Round Trip Count"
+          },
+          "fill_count": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Fill Count"
+          },
+          "position_status": {
+            "anyOf": [
+              {
+                "type": "string",
+                "enum": [
+                  "no_entry",
+                  "open",
+                  "closed"
+                ]
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Position Status"
+          },
+          "requested_hold_minutes": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Requested Hold Minutes"
+          },
+          "actual_hold_minutes": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Actual Hold Minutes"
+          },
+          "elapsed_hold_minutes": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Elapsed Hold Minutes"
+          },
+          "holding_rounded_up": {
+            "anyOf": [
+              {
+                "type": "boolean"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Holding Rounded Up"
+          },
+          "holding_note": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Holding Note"
+          },
           "replay_version": {
             "anyOf": [
               {
@@ -2853,6 +3366,17 @@
               }
             ],
             "title": "Allocation Return Pct"
+          },
+          "trigger_days": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Trigger Days"
           },
           "benchmark_return_pct": {
             "anyOf": [
@@ -2951,17 +3475,6 @@
               }
             ],
             "title": "Error"
-          },
-          "trigger_days": {
-            "anyOf": [
-              {
-                "type": "integer"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Trigger Days"
           },
           "trade_count": {
             "anyOf": [
@@ -3066,7 +3579,8 @@
           "version",
           "error"
         ],
-        "title": "ComparisonRow"
+        "title": "ComparisonRow",
+        "description": "Unavailable histories carry an error and omit the replay statistics."
       },
       "Condition": {
         "properties": {
@@ -3825,6 +4339,7 @@
           },
           "instruction": {
             "type": "string",
+            "maxLength": 1500,
             "title": "Instruction",
             "default": ""
           },
@@ -3964,6 +4479,16 @@
             ],
             "title": "Cloid"
           },
+          "edit_source": {
+            "type": "string",
+            "enum": [
+              "Agno",
+              "Rules",
+              "Restore",
+              "Patch"
+            ],
+            "title": "Edit Source"
+          },
           "diff": {
             "additionalProperties": {
               "prefixItems": [
@@ -3992,6 +4517,7 @@
           "request_id",
           "confirmation",
           "execution_readiness",
+          "edit_source",
           "diff"
         ],
         "title": "EditedStrategyResponse"
@@ -4443,6 +4969,16 @@
       },
       "IdeaComparisonResponse": {
         "properties": {
+          "portfolio_context": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/PortfolioContext"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
           "request_id": {
             "type": "string",
             "title": "Request Id"
@@ -4502,6 +5038,16 @@
       },
       "IdeaDetailResponse": {
         "properties": {
+          "portfolio_context": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/PortfolioContext"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
           "idea_id": {
             "type": "string",
             "title": "Idea Id"
@@ -4626,6 +5172,16 @@
       },
       "IdeaResponse": {
         "properties": {
+          "portfolio_context": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/PortfolioContext"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
           "idea_id": {
             "type": "string",
             "title": "Idea Id"
@@ -5339,6 +5895,50 @@
         ],
         "title": "PortfolioAccount"
       },
+      "PortfolioContext": {
+        "properties": {
+          "mode": {
+            "type": "string",
+            "const": "Simulation",
+            "title": "Mode"
+          },
+          "cash": {
+            "type": "string",
+            "title": "Cash"
+          },
+          "equity": {
+            "type": "string",
+            "title": "Equity"
+          },
+          "net_exposure": {
+            "type": "string",
+            "title": "Net Exposure"
+          },
+          "gross_exposure": {
+            "type": "string",
+            "title": "Gross Exposure"
+          },
+          "positions": {
+            "type": "integer",
+            "title": "Positions"
+          },
+          "summary": {
+            "type": "string",
+            "title": "Summary"
+          }
+        },
+        "type": "object",
+        "required": [
+          "mode",
+          "cash",
+          "equity",
+          "net_exposure",
+          "gross_exposure",
+          "positions",
+          "summary"
+        ],
+        "title": "PortfolioContext"
+      },
       "PortfolioResponse": {
         "properties": {
           "accounts": {
@@ -6010,6 +6610,188 @@
       },
       "ReplaySummary": {
         "properties": {
+          "return_scope": {
+            "anyOf": [
+              {
+                "type": "string",
+                "const": "isolated_replay"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Return Scope"
+          },
+          "account_impact_usd": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Account Impact Usd"
+          },
+          "account_impact_pp": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Account Impact Pp"
+          },
+          "allocation_usd": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Allocation Usd"
+          },
+          "portfolio_return_pct": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Portfolio Return Pct"
+          },
+          "entry_count": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Entry Count"
+          },
+          "exit_count": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Exit Count"
+          },
+          "round_trip_count": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Round Trip Count"
+          },
+          "fill_count": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Fill Count"
+          },
+          "position_status": {
+            "anyOf": [
+              {
+                "type": "string",
+                "enum": [
+                  "no_entry",
+                  "open",
+                  "closed"
+                ]
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Position Status"
+          },
+          "requested_hold_minutes": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Requested Hold Minutes"
+          },
+          "actual_hold_minutes": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Actual Hold Minutes"
+          },
+          "elapsed_hold_minutes": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Elapsed Hold Minutes"
+          },
+          "holding_rounded_up": {
+            "anyOf": [
+              {
+                "type": "boolean"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Holding Rounded Up"
+          },
+          "holding_note": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Holding Note"
+          },
+          "trigger_days": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Trigger Days"
+          },
           "replay_version": {
             "anyOf": [
               {
@@ -6136,6 +6918,21 @@
       },
       "ReplayTrade": {
         "properties": {
+          "role": {
+            "anyOf": [
+              {
+                "type": "string",
+                "enum": [
+                  "entry",
+                  "exit"
+                ]
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Role"
+          },
           "time": {
             "type": "integer",
             "title": "Time"
@@ -6269,6 +7066,16 @@
       },
       "ResearchResponse": {
         "properties": {
+          "portfolio_context": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/PortfolioContext"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
           "request_id": {
             "type": "string",
             "title": "Request Id"
@@ -6279,6 +7086,21 @@
             },
             "type": "array",
             "title": "Assets"
+          },
+          "news_status": {
+            "anyOf": [
+              {
+                "type": "string",
+                "enum": [
+                  "available",
+                  "unavailable"
+                ]
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "News Status"
           },
           "news": {
             "items": {
@@ -6344,6 +7166,16 @@
       },
       "SavedIdea": {
         "properties": {
+          "portfolio_context": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/PortfolioContext"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
           "idea_id": {
             "type": "string",
             "title": "Idea Id"
@@ -6532,6 +7364,181 @@
       },
       "StoredBacktest": {
         "properties": {
+          "return_scope": {
+            "anyOf": [
+              {
+                "type": "string",
+                "const": "isolated_replay"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Return Scope"
+          },
+          "account_impact_usd": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Account Impact Usd"
+          },
+          "account_impact_pp": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Account Impact Pp"
+          },
+          "allocation_usd": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Allocation Usd"
+          },
+          "portfolio_return_pct": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Portfolio Return Pct"
+          },
+          "entry_count": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Entry Count"
+          },
+          "exit_count": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Exit Count"
+          },
+          "round_trip_count": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Round Trip Count"
+          },
+          "fill_count": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Fill Count"
+          },
+          "position_status": {
+            "anyOf": [
+              {
+                "type": "string",
+                "enum": [
+                  "no_entry",
+                  "open",
+                  "closed"
+                ]
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Position Status"
+          },
+          "requested_hold_minutes": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Requested Hold Minutes"
+          },
+          "actual_hold_minutes": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Actual Hold Minutes"
+          },
+          "elapsed_hold_minutes": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Elapsed Hold Minutes"
+          },
+          "holding_rounded_up": {
+            "anyOf": [
+              {
+                "type": "boolean"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Holding Rounded Up"
+          },
+          "holding_note": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Holding Note"
+          },
+          "trigger_days": {
+            "type": "integer",
+            "title": "Trigger Days"
+          },
           "replay_version": {
             "anyOf": [
               {
@@ -6666,10 +7673,6 @@
           "data_version": {
             "type": "string",
             "title": "Data Version"
-          },
-          "trigger_days": {
-            "type": "integer",
-            "title": "Trigger Days"
           },
           "trigger_dates": {
             "items": {
@@ -6861,6 +7864,7 @@
         "additionalProperties": true,
         "type": "object",
         "required": [
+          "trigger_days",
           "total_return_pct",
           "max_drawdown_pct",
           "source",
@@ -6870,7 +7874,6 @@
           "profit_loss",
           "label",
           "data_version",
-          "trigger_days",
           "trigger_dates",
           "daily_first_hits",
           "replay_reference",
@@ -7676,6 +8679,22 @@
             ],
             "title": "Theme"
           },
+          "mode": {
+            "anyOf": [
+              {
+                "type": "string",
+                "enum": [
+                  "Watch",
+                  "Testnet",
+                  "Simulation"
+                ]
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Mode"
+          },
           "testnet_eligible": {
             "anyOf": [
               {
@@ -7744,6 +8763,265 @@
       },
       "VariantReplay": {
         "properties": {
+          "return_scope": {
+            "anyOf": [
+              {
+                "type": "string",
+                "const": "isolated_replay"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Return Scope"
+          },
+          "account_impact_usd": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Account Impact Usd"
+          },
+          "account_impact_pp": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Account Impact Pp"
+          },
+          "allocation_usd": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Allocation Usd"
+          },
+          "portfolio_return_pct": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Portfolio Return Pct"
+          },
+          "entry_count": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Entry Count"
+          },
+          "exit_count": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Exit Count"
+          },
+          "round_trip_count": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Round Trip Count"
+          },
+          "fill_count": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Fill Count"
+          },
+          "position_status": {
+            "anyOf": [
+              {
+                "type": "string",
+                "enum": [
+                  "no_entry",
+                  "open",
+                  "closed"
+                ]
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Position Status"
+          },
+          "requested_hold_minutes": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Requested Hold Minutes"
+          },
+          "actual_hold_minutes": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Actual Hold Minutes"
+          },
+          "elapsed_hold_minutes": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Elapsed Hold Minutes"
+          },
+          "holding_rounded_up": {
+            "anyOf": [
+              {
+                "type": "boolean"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Holding Rounded Up"
+          },
+          "holding_note": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Holding Note"
+          },
+          "replay_version": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Replay Version"
+          },
+          "closed_trade_count": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Closed Trade Count"
+          },
+          "fees": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Fees"
+          },
+          "slippage": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Slippage"
+          },
+          "profit_loss_exact": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Profit Loss Exact"
+          },
+          "benchmark_price_return_pct": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Benchmark Price Return Pct"
+          },
+          "allocation_return_pct": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Allocation Return Pct"
+          },
+          "trigger_days": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Trigger Days"
+          },
           "patch": {
             "additionalProperties": true,
             "type": "object",
@@ -7806,6 +9084,21 @@
       },
       "WelcomeFill": {
         "properties": {
+          "role": {
+            "anyOf": [
+              {
+                "type": "string",
+                "enum": [
+                  "entry",
+                  "exit"
+                ]
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Role"
+          },
           "time": {
             "type": "integer",
             "title": "Time"
@@ -8008,6 +9301,183 @@
               }
             ],
             "title": "Allocation Return Pct"
+          },
+          "return_scope": {
+            "anyOf": [
+              {
+                "type": "string",
+                "const": "isolated_replay"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Return Scope"
+          },
+          "account_impact_usd": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Account Impact Usd"
+          },
+          "account_impact_pp": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Account Impact Pp",
+            "description": "Contribution in percentage points of hypothetical initial capital."
+          },
+          "allocation_usd": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Allocation Usd",
+            "description": "Full planned strategy budget in USD."
+          },
+          "portfolio_return_pct": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Portfolio Return Pct",
+            "description": "Isolated replay return including idle cash. No personal account data is used."
+          },
+          "entry_count": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Entry Count"
+          },
+          "exit_count": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Exit Count"
+          },
+          "fill_count": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Fill Count"
+          },
+          "round_trip_count": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Round Trip Count"
+          },
+          "position_status": {
+            "anyOf": [
+              {
+                "type": "string",
+                "enum": [
+                  "no_entry",
+                  "open",
+                  "closed"
+                ]
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Position Status"
+          },
+          "requested_hold_minutes": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Requested Hold Minutes"
+          },
+          "actual_hold_minutes": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Actual Hold Minutes",
+            "description": "From the first fill to the closing fill. Null until the position closes."
+          },
+          "elapsed_hold_minutes": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Elapsed Hold Minutes",
+            "description": "From the first fill to the exit or latest sampled close. Null without an entry."
+          },
+          "holding_rounded_up": {
+            "anyOf": [
+              {
+                "type": "boolean"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Holding Rounded Up",
+            "description": "Whether a time-limit exit waited for a later open. Null for other outcomes."
+          },
+          "holding_note": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Holding Note"
           },
           "label": {
             "type": "string",

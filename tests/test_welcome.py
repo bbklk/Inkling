@@ -245,3 +245,54 @@ def test_full_day_hold_has_no_forced_exit_at_sample_end(feed):
     assert data["trade_count"] == 1 and data["closed_trade_count"] == 0
     assert data["trades"][0]["side"] == "buy"
     assert data["execution_enabled"] is False
+
+
+def test_welcome_separates_completed_and_open_holding_periods(feed):
+    client, _, _ = feed
+    closed = client.get(URL).json()
+    assert closed["return_scope"] == "isolated_replay"
+    assert closed["account_impact_usd"] == closed["profit_loss_exact"]
+    assert (
+        closed["account_impact_pp"]
+        == closed["portfolio_return_pct"]
+        == closed["total_return_pct"]
+    )
+    assert closed["allocation_usd"] == "100.00"
+    assert closed["allocation_return_pct"] == pytest.approx(
+        float(closed["profit_loss_exact"]), abs=1e-8
+    )
+    assert closed["trigger_days"] == closed["round_trip_count"] == 1
+    assert closed["entry_count"] == closed["exit_count"] == 1
+    assert closed["fill_count"] == len(closed["trades"]) == 2
+    assert [t["role"] for t in closed["trades"]] == ["entry", "exit"]
+    assert closed["position_status"] == "closed"
+    assert closed["requested_hold_minutes"] == 5
+    assert closed["actual_hold_minutes"] == closed["elapsed_hold_minutes"] == 15
+    assert closed["holding_rounded_up"] is True
+    assert (
+        "5-minute" in closed["holding_note"]
+        and "15-minute bar" in closed["holding_note"]
+    )
+    active = client.get(URL + "?exit_minutes=1440").json()
+    assert active["position_status"] == "open"
+    assert active["requested_hold_minutes"] == 1440
+    assert active["elapsed_hold_minutes"] == 1410
+    assert active["actual_hold_minutes"] is active["holding_rounded_up"] is None
+    assert active["round_trip_count"] == active["exit_count"] == 0
+    assert active["fill_count"] == active["entry_count"] == 1
+
+
+def test_welcome_schema_accepts_earlier_records_without_inventing_interpretation(feed):
+    client, _, _ = feed
+    body = client.get(URL).json()
+    earlier = {
+        key: value
+        for key, value in body.items()
+        if welcome.WelcomeReplay.model_fields[key].is_required()
+    }
+    for trade in earlier["trades"]:
+        trade.pop("role")
+    model = welcome.WelcomeReplay.model_validate(earlier)
+    assert model.trade_count == 2 and model.trades[0].role is None
+    assert model.portfolio_return_pct is model.actual_hold_minutes is None
+    assert model.return_scope is model.position_status is None

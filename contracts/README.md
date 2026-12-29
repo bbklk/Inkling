@@ -58,3 +58,23 @@ For each row, check `error` before showing statistics. Percent returns and drawd
 - `POST /api/strategies/{id}/explain` accepts an optional `question`. Questions about buying or selling in English or Chinese select the latest matching fill and its order reason. Other questions return the current evidence summary. The event cursor matches activity. The history includes all fills for the requested owner, strategy and version.
 - New activation events distinguish `action=confirm` from `action=resume`. A watch trigger closes with `action=alert`. Fill events carry the execution side, aggregate quantity, volume-weighted price, fee, fill count and reduce-only flag. Portfolio lists all open positions and the most recent 100 fills and orders. Testnet cash tracks net flows in this ledger. It is not wallet buying power.
 - An uncertain submission stays in reconciliation until the venue supplies matching evidence. Never retry with a new order ID. Position mismatch and reconciliation events report changes in wallet agreement. No external position is assigned automatically.
+
+## Editing in context
+
+POST the whole instruction in a single `/api/strategies/{id}/versions` request. Send the current version and strategy ID. The phrase “把金额减半，把跌幅增加两个百分点，其他条件保持不变。” changes a $100 allocation with a 3% drop to $50 with a 5% drop. “把金额减半” changes only the amount. A two-point increase is additive. A single version diff identifies the changed fields. The client should display both sides of that diff and request a new replay.
+
+The bounded amendment schema carries a relative amount action and signed percentage-point change. The server validates both against the complete instruction and applies arithmetic to the current plan. `edit_source` identifies accepted Agno interpretation, local Rules, direct Patch or Restore. If the provider is down or disagrees, only independently recognized changes can proceed. Unsupported clauses, ambiguous compound triggers and fractional-cent budgets reject the entire update. A stale version returns 409.
+
+Explicit simulation is retained in `understood.mode`, `answers.mode` and the proposal. Skip redundant mode prompts. Follow the returned question for the reference and exit. Never infer execution rights from a summary. Older saved strategies remain immutable.
+
+## Portfolio and research
+
+When the user chooses My portfolio, display `portfolio_context.summary` before hypothetical SPY alternatives. Cash, equity and signed and gross market exposure refer to that user's simulation ledger. A cash-only account has zero direct loss in the market decline scenarios. An explicit hypothetical comparison uses the supplied budget separately.
+
+Use `analysis.indicators` for the current idea or strategy version. Catalogue indicators describe the general method. Research questions and counterarguments can revert to complete local sentences if a model response is incomplete or about another domain. Suggested indicators identify what to investigate. Only recorded fills and replay fields establish execution evidence. An unavailable news feed carries `news_status=unavailable` and an empty list. That state says nothing about whether events occurred.
+
+## Reading the new replay fields
+
+- `return_scope=isolated_replay` means a single strategy with idle cash. `allocation_return_pct` uses `allocation_usd`. `account_impact_usd` is the strategy contribution in dollars and `account_impact_pp` the contribution in percentage points of initial equity. `portfolio_return_pct` is the percentage change in the simulated portfolio's full equity. With one strategy and no other flows the last two rates have equal numerical values. These fields do not estimate the user's personal account return.
+- Keep `trigger_days`, `entry_count`, `exit_count`, `round_trip_count` and `fill_count` separate. Read `trades[].role` for each fill, especially shorts. A staged entry can have several fills in one round trip.
+- Show `requested_hold_minutes` beside `actual_hold_minutes` and `holding_note`. An open position has elapsed time and no realized holding duration. No entry has neither. A time exit with `holding_rounded_up=true` waited for the next available open.

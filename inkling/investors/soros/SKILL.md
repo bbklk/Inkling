@@ -1,12 +1,11 @@
 ---
 name: soros
 investor: George Soros
-description: Trace how investor expectations could change financing conditions and the underlying
-  business.
+description: Trace the feedback between investor expectations, prices and financing conditions.
 horizon: weeks to months
 question: Which event would break the feedback loop?
 indicators:
-- Biotech fund flows
+- Net fund flows
 - Equity issuance proceeds
 - Financing costs
 biotech: Could higher share prices help biotech firms fund their next milestone, and what would interrupt that cycle?

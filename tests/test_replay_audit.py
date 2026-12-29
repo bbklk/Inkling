@@ -304,3 +304,101 @@ def test_daily_history_cannot_silently_shorten_a_multiweek_window():
             days=13,
             symbol="SPY",
         )
+
+
+@pytest.mark.parametrize("side", ["buy", "sell"])
+def test_one_isolated_position_can_have_multiple_entry_fills(side):
+    bars = crypto(days=3)
+    result = run(
+        bars,
+        days=3,
+        side=side,
+        amount="500",
+        installments=2,
+        interval_days=1,
+        exit_minutes=2 * 1440,
+    )
+    assert result["return_scope"] == "isolated_replay"
+    assert result["allocation_usd"] == "500.00"
+    assert result["account_impact_usd"] == result["profit_loss_exact"]
+    impact = Decimal(result["account_impact_usd"])
+    assert impact < 0
+    assert result["account_impact_pp"] == pytest.approx(
+        float(100 * impact / 10000), abs=1e-8
+    )
+    assert (
+        result["portfolio_return_pct"]
+        == result["account_impact_pp"]
+        == result["total_return_pct"]
+    )
+    assert result["allocation_return_pct"] == pytest.approx(
+        float(100 * impact / 500), abs=1e-8
+    )
+    assert result["trigger_days"] == 3
+    assert result["entry_count"] == 2 and result["exit_count"] == 1
+    assert result["fill_count"] == result["trade_count"] == 3
+    assert result["round_trip_count"] == result["closed_trade_count"] == 1
+    assert [trade["role"] for trade in result["trades"]] == ["entry", "entry", "exit"]
+    assert result["trades"][0]["side"] == result["trades"][1]["side"] == side
+    assert result["trades"][2]["side"] != side
+    assert result["position_status"] == "closed"
+    assert (
+        result["requested_hold_minutes"]
+        == result["elapsed_hold_minutes"]
+        == result["actual_hold_minutes"]
+        == 2880
+    )
+    assert result["holding_rounded_up"] is False
+
+
+def test_open_daily_position_marks_elapsed_time_at_the_last_close_across_dst():
+    bars = sessions()
+    result = run(bars, days=6, symbol="SPY", exit_minutes=7 * 1440)
+    assert result["position_status"] == "open"
+    assert result["actual_hold_minutes"] is result["holding_rounded_up"] is None
+    # Friday 14:30 UTC entry through Tuesday 20:00 UTC valuation, including the weekend.
+    assert result["elapsed_hold_minutes"] == 4 * 1440 + 330
+    assert result["round_trip_count"] == result["exit_count"] == 0
+    assert result["entry_count"] == result["fill_count"] == 1
+    assert "Open" in result["holding_note"]
+
+
+def test_later_session_open_extends_realized_duration_past_time_limit():
+    result = run(sessions(), days=6, symbol="SPY", exit_minutes=2 * 1440)
+    assert result["requested_hold_minutes"] == 2880
+    assert result["actual_hold_minutes"] == 71 * 60
+    assert result["holding_rounded_up"] is True
+    assert "trading session" in result["holding_note"]
+
+
+def test_stop_loss_exit_is_distinct_from_time_limit_rounding():
+    bars = crypto()
+    bars[1] = bar(bars[1].time, close=96)
+    result = run(bars, stop_pct=3, exit_minutes=60)
+    assert result["requested_hold_minutes"] == 60
+    assert result["actual_hold_minutes"] == result["elapsed_hold_minutes"] == 15
+    assert result["holding_rounded_up"] is None
+    assert "stop loss" in result["holding_note"]
+
+
+def test_watch_signals_have_no_trade_or_holding_duration():
+    result = run(crypto(3), days=3, mode="Watch")
+    assert result["trigger_days"] == 3
+    assert result["entry_count"] == result["exit_count"] == 0
+    assert result["round_trip_count"] == result["fill_count"] == 0
+    assert result["position_status"] == "no_entry"
+    assert result["elapsed_hold_minutes"] is result["actual_hold_minutes"] is None
+    assert result["holding_rounded_up"] is None
+    assert result["account_impact_usd"] == "0.00000000"
+    assert result["portfolio_return_pct"] == result["allocation_return_pct"] == 0
+
+
+def test_unfilled_installments_still_belong_to_the_planned_budget():
+    result = run(
+        crypto(), amount="100", installments=4, interval_days=7, exit_minutes=43200
+    )
+    assert result["entry_count"] == 1
+    assert result["allocation_usd"] == "100.00"
+    assert result["allocation_return_pct"] == pytest.approx(
+        float(result["profit_loss_exact"]), abs=1e-8
+    )

@@ -9,7 +9,9 @@ from .account_contracts import (
     EquityPoint,
     FillRecord,
     NewsHeadline,
+    PortfolioContext,
     PositionRecord,
+    ReplayInterpretation,
     SavedIdea,
     SavedStrategy,
 )
@@ -45,6 +47,7 @@ class UnderstoodIdea(BaseModel, extra="allow"):
     today: bool
     expression: str | None = None
     theme: str | None = None
+    mode: Mode | None = None
     testnet_eligible: bool | None = None
 
 
@@ -68,8 +71,10 @@ class ResearchAsset(BaseModel, extra="allow"):
 
 
 class ResearchResponse(BaseModel, extra="allow"):
+    portfolio_context: PortfolioContext | None = None
     request_id: str
     assets: list[ResearchAsset]
+    news_status: Literal["available", "unavailable"] | None = None
     news: list[NewsHeadline]
     holdings: list[PositionRecord]
     analysis: InvestorAnalysis | None
@@ -88,7 +93,7 @@ class Exposure(BaseModel):
     scenarios: list[ExposureScenario]
 
 
-class ComparisonRow(BaseModel, extra="allow"):
+class ComparisonMetrics(ReplayInterpretation):
     replay_version: int | None = None
     closed_trade_count: int | None = None
     fees: str | None = None
@@ -96,8 +101,13 @@ class ComparisonRow(BaseModel, extra="allow"):
     profit_loss_exact: str | None = None
     benchmark_price_return_pct: float | None = None
     allocation_return_pct: float | None = None
-    benchmark_return_pct: float | None = None
+    trigger_days: int | None = None
+
+
+class ComparisonRow(ComparisonMetrics, extra="allow"):
     """Unavailable histories carry an error and omit the replay statistics."""
+
+    benchmark_return_pct: float | None = None
 
     title: str
     rationale: str
@@ -109,7 +119,6 @@ class ComparisonRow(BaseModel, extra="allow"):
     strategy_id: str | None
     version: int | None
     error: str | None
-    trigger_days: int | None = None
     trade_count: int | None = None
     total_return_pct: float | None = None
     max_drawdown_pct: float | None = None
@@ -121,6 +130,7 @@ class ComparisonRow(BaseModel, extra="allow"):
 
 
 class IdeaComparisonResponse(BaseModel, extra="allow"):
+    portfolio_context: PortfolioContext | None = None
     request_id: str
     days: int
     start: int
@@ -185,6 +195,7 @@ class ProposalsResponse(BaseModel):
 
 
 class EditedStrategyResponse(StrategyResponse):
+    edit_source: Literal["Agno", "Rules", "Restore", "Patch"]
     diff: dict[str, tuple[Any, Any]]
 
 
@@ -259,7 +270,7 @@ class ExplanationResponse(RevisionResponse):
     summary: str
 
 
-class VariantReplay(BaseModel, extra="allow"):
+class VariantReplay(ComparisonMetrics, extra="allow"):
     patch: dict[str, Any]
     total_return_pct: float
     profit_loss: str

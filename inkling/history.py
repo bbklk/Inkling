@@ -152,6 +152,56 @@ def observation_time(bar, crypto):
     return int(session.replace(hour=16, minute=0, second=0).timestamp())
 
 
+def _holding_summary(trades, requested, last_close, crypto):
+    """One replay can build one position through several entries, then close it once."""
+    entries = sum(fill["role"] == "entry" for fill in trades)
+    exits = len(trades) - entries
+    status = "closed" if exits else "open" if entries else "no_entry"
+    elapsed = actual = rounded = None
+    if not entries:
+        note = "No entry filled, so no holding period was observed."
+    else:
+        # All lots follow the first fill's clock. The last close marks an open
+        # position without implying a sale or counting time after the sample.
+        until = trades[-1]["time"] if exits else last_close
+        elapsed = (until - trades[0]["time"]) // 60
+        if not exits:
+            note = (
+                f"Open at the last sampled close after {elapsed} minutes. "
+                "The final value uses that close. No exit filled."
+            )
+        else:
+            actual = elapsed
+            reason = trades[-1]["reason"]
+            if reason == "Holding limit":
+                rounded = actual > requested
+                if rounded:
+                    timing = "15-minute bar" if crypto else "trading session"
+                    note = (
+                        f"The {requested}-minute limit fell between available opens. "
+                        f"The next {timing} opened after {actual} minutes."
+                    )
+                else:
+                    note = f"The exit filled at the requested {actual}-minute limit."
+            else:
+                note = (
+                    f"The {reason.lower()} signal led to a next-open exit after {actual} minutes. "
+                    f"The requested holding limit was {requested} minutes."
+                )
+    return {
+        "entry_count": entries,
+        "exit_count": exits,
+        "fill_count": len(trades),
+        "round_trip_count": int(status == "closed"),
+        "position_status": status,
+        "requested_hold_minutes": requested,
+        "actual_hold_minutes": actual,
+        "elapsed_hold_minutes": elapsed,
+        "holding_rounded_up": rounded,
+        "holding_note": note,
+    }
+
+
 def replay(plan: Plan, days=30, end=None, series=None):
     end = now() // DAY * DAY if end is None else end
     if days <= 0 or end % DAY:
@@ -242,6 +292,7 @@ def replay(plan: Plan, days=30, end=None, series=None):
                 time=b.time,
                 signal_time=signal,
                 side="buy" if direction > 0 else "sell",
+                role="entry" if enter else "exit",
                 price=format(execution, "f"),
                 quantity=format(qty, "f"),
                 fee=money(charge, 8),
@@ -344,7 +395,17 @@ def replay(plan: Plan, days=30, end=None, series=None):
     digest = hashlib.sha256(
         "".join(b.model_dump_json() for b in bars).encode()
     ).hexdigest()
-    closed = bool(trades and not lots)
+    # Crypto timestamps label the final second inclusively. Count the whole
+    # bar. Daily equity observations already use the session close boundary.
+    holding = _holding_summary(
+        trades, plan.exit_minutes, curve[-1]["as_of"] + int(crypto), crypto
+    )
+    closed = holding["position_status"] == "closed"
+    # No other strategies, balances or external cash flows enter this run.
+    # The strategy's contribution in percentage points therefore equals the
+    # isolated portfolio's percentage return, even with unused cash.
+    portfolio_return = round(float(100 * pnl / initial), 8)
+    impact = money(pnl, 8)
     data = dict(
         label="Historical replay",
         replay_version=2,
@@ -358,12 +419,18 @@ def replay(plan: Plan, days=30, end=None, series=None):
         initial_capital=money(initial),
         final_value=money(value),
         profit_loss=money(pnl),
-        profit_loss_exact=money(pnl, 8),
-        total_return_pct=round(float(100 * pnl / initial), 8),
+        profit_loss_exact=impact,
+        return_scope="isolated_replay",
+        account_impact_usd=impact,
+        account_impact_pp=portfolio_return,
+        portfolio_return_pct=portfolio_return,
+        total_return_pct=portfolio_return,
+        allocation_usd=money(notional),
         allocation_return_pct=round(float(100 * pnl / notional), 8),
         max_drawdown_pct=round(float(max(drawdowns)), 6),
-        trade_count=len(trades),
-        closed_trade_count=int(closed),
+        **holding,
+        trade_count=holding["fill_count"],
+        closed_trade_count=holding["round_trip_count"],
         trading_costs=money(fees + slippage),
         fees=money(fees, 8),
         slippage=money(slippage, 8),
@@ -391,8 +458,10 @@ def replay(plan: Plan, days=30, end=None, series=None):
             f"{fee * 100:.3f}% fee plus 0.05% slippage per fill. Funding, dividends and borrow excluded.",
             "Open positions use the final close. The cost-free benchmark invests the planned budget at the first open and holds to the final close.",
             "Benchmark return uses the same starting account. Benchmark price return measures the underlying price change.",
-            "Account returns use initial capital. Drawdown measures the drop from running peak equity. Allocation return uses the full planned budget. Statistics use unrounded equity.",
-            "Trade count includes individual fills. Win rate uses closed positions only. Time in market is the percentage of sampled bars held.",
+            "This isolated replay uses hypothetical capital. The strategy is the only source of profit or loss, so its contribution in percentage points equals the replay portfolio return in percent.",
+            "Allocation return divides net profit or loss by the full planned budget, including unfilled installments. Portfolio return includes idle cash and uses initial capital.",
+            "Drawdown measures the drop from running peak equity. Statistics use unrounded equity.",
+            "Each entry or exit fill counts once. A round trip includes all installments and a closing fill. Win rate uses closed positions only. Time in market is the percentage of sampled bars held.",
             "Short, selected sample. No statistical significance or future performance inferred.",
         ],
     )

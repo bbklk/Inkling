@@ -21,7 +21,7 @@ _ETH_VIEW = re.compile(
     rf"{_ETH}\s*(?:(?:is |looks |is getting )?(?:too )?expensive|太贵了?)?"
 )
 _PERCENT = r"(?<![\d.,-])(\d+(?:\.\d+)?)\s*%"
-_MOVE = r"(?:\bdrops?\b|\bfalls?\b|\bpullback\b|下?跌|回落|回调)"
+_MOVE = r"(?:\bdrops?\b|\bfalls?\b|\bpullback\b|\bdown\b|下?跌了?|回落了?|回调了?)"
 _DROP_TERM = re.compile(rf"(?:{_MOVE}\s*(?:by |of )?{_PERCENT}|{_PERCENT}\s*{_MOVE})")
 _SYMBOL = re.compile(
     r"(?<![a-z0-9])(?:"
@@ -76,8 +76,8 @@ def _check_clause(text, *, drop=False, friday=False, limit=False, conditional=Tr
         )
     rest = _SYMBOL.sub(" ", text)
     rest = re.sub(
-        r"\b(?:please|i|want|to|buy|sell|short|of|for|it|now|today|if|when|is|its|price|and|on|only|the|a|with)\b"
-        r"|买入?|卖出?|做多|做空|现在|今天|今日|如果|当|时|则|且|价格|的|在|立即",
+        r"\b(?:please|i|want|to|buy|sell|short|of|for|it|now|today|if|when|is|its|price|and|on|only|the|a|with|worth)\b"
+        r"|我想|就|买入?|卖出?|做多|做空|现在|今天|今日|如果|当|时|则|且|价格|的|在|立即",
         " ",
         rest,
     )
@@ -196,3 +196,64 @@ def indicators(text, drop):
         raise ValueError("Specify an entry condition")
     _check_clause(text, drop=bool(drop), friday=any(t.op == "friday" for t in terms))
     return Condition(op="all", children=terms)
+
+
+_SIMULATION = re.compile(
+    r"(?:只(?:做|用|允许|进行|要)?|仅(?:做|用|限|允许|进行)?|使用)?模拟(?:交易|盘)?(?:即可)?"
+    r"|\b(?:only )?(?:paper[ -]trad(?:e|ing)|simulation|simulate)(?: only)?\b",
+    re.I,
+)
+
+
+def simulation_only(text):
+    match = _SIMULATION.search(text)
+    if not match:
+        return False
+    prefix = text[: match.start()].rstrip()
+    return not re.search(r"(?:不要|不想|不做|不|别|\bnot|\bno|\bdon't)$", prefix, re.I)
+
+
+def normalize_phrasing(text):
+    text = re.sub(r"(\d)\s*percent\b(?!\s+points?)", r"\1%", text)
+    text = re.sub(r"((?:下?跌|回落|回调)了?\s*\d+(?:\.\d+)?)\s*个点", r"\1%", text)
+
+    def chinese_percent(match):
+        raw = match[1]
+        if raw.isdecimal():
+            return raw + "%"
+        digits = "零一二三四五六七八九"
+        if raw in digits and len(raw) == 1:
+            return str(digits.index(raw)) + "%"
+        if raw == "两":
+            return "2%"
+        if re.fullmatch("[一二三四五六七八九]?十[一二三四五六七八九]?", raw):
+            tens, units = raw.split("十")
+            return (
+                str(
+                    (digits.index(tens) if tens else 1) * 10
+                    + (digits.index(units) if units else 0)
+                )
+                + "%"
+            )
+        return match[0]
+
+    text = re.sub(
+        r"百分之\s*(\d+|[零一二两三四五六七八九十百]+)(?![\d.点零一二两三四五六七八九十百])",
+        chinese_percent,
+        text,
+    )
+    if simulation_only(text):
+        # A ban on real orders can accompany an explicit paper-trade request.
+        # A ban on buying/selling itself still forces watch mode.
+        text = re.sub(
+            r"不要(?:真的|实际|真实|实盘)下单|(?:do not|don['’]t) place (?:a )?(?:live|real) orders?\b",
+            "",
+            text,
+        )
+    return text
+
+
+def without_mode(text):
+    if simulation_only(text):
+        return _SIMULATION.sub(" ", text).strip(" .,。")
+    return text

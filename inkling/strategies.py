@@ -6,7 +6,8 @@ from fastapi import APIRouter, HTTPException
 from pydantic import BaseModel, ConfigDict, Field, ValidationError
 from sqlalchemy import select
 
-from . import challenge, venue
+from . import challenge, edits, intent_guard, portfolio_context, venue
+from .account_contracts import ReplayInterpretation
 from .auth import DB, User
 from .db import get, put, record, rows, uid
 from .history import CRYPTO, DAY, MarketDataProvider, replay
@@ -50,7 +51,7 @@ class ExplainRequest(Revision):
 
 class Edit(Revision):
     patch: dict = Field(default_factory=dict)
-    instruction: str = ""
+    instruction: str = Field(default="", max_length=1500)
     restore_version: int | None = None
 
 
@@ -137,7 +138,7 @@ def ideas(body: Input, user: User, db: DB):
         created_at=now(),
         intent=u["intent"],
         understood=u,
-        answers={},
+        answers={"mode": u["mode"]} if u.get("mode") else {},
         question=question(u, {}),
     )
     if u["symbol"] in CRYPTO:
@@ -151,7 +152,7 @@ def ideas(body: Input, user: User, db: DB):
 
 @router.get("/ideas/{id}", responses={200: {"model": schemas["/ideas/{id}"]}})
 def open_idea(id: str, user: User, db: DB):
-    idea = get(db, "ideas", user, id)
+    idea = portfolio_context.refresh(db, user, get(db, "ideas", user, id))
     table = tables["strategies"]
     plans = list(
         db.scalars(
@@ -167,6 +168,10 @@ def open_idea(id: str, user: User, db: DB):
 
 def checked_answer(idea, field, value):
     value = unicodedata.normalize("NFKC", value).strip()
+    if field == "focus" and idea["intent"] in portfolio_context.INTENTS:
+        value = portfolio_context.focus(value)
+        if not value:
+            raise HTTPException(422, "Choose My portfolio or Hypothetical portfolio")
     if field in {"risk", "frequency", "horizon", "timing"}:
         raise HTTPException(422, "Use a typed plan edit for risk, schedule or expiry")
     if field == "side":
@@ -190,6 +195,15 @@ def checked_answer(idea, field, value):
         value = value.upper()
         if value not in Asset.__args__:
             raise HTTPException(422, "Choose a supported asset")
+    if (
+        field == "mode"
+        and idea["understood"].get("mode")
+        and value != idea["understood"]["mode"]
+    ):
+        raise HTTPException(
+            422,
+            "This idea has an explicit execution constraint. Start a new idea to change it.",
+        )
     if field == "mode" and value not in ("Watch", "Testnet", "Simulation"):
         raise HTTPException(422, "Choose Watch, Simulation or Testnet")
     if field == "amount":
@@ -285,6 +299,7 @@ def answer(id: str, body: Answer, user: User, db: DB):
         question=question(idea["understood"], idea["answers"]),
         request_id=body.request_id,
     )
+    portfolio_context.refresh(db, user, idea)
     put(db, "clarifications", user, id + ":" + body.field, body.model_dump())
     idea["analysis"] = guided_review(preferences(db, user), idea=idea)
     return put(db, "ideas", user, id, idea)
@@ -306,6 +321,15 @@ def options(idea, profile):
 )
 def research(id: str, body: RequestId, user: User, db: DB):
     idea = get(db, "ideas", user, id)
+    book = portfolio_context.balances(db, user)
+    holdings = book["positions"]
+    if portfolio_context.personal(idea):
+        holdings = [x for x in holdings if x["mode"] == "Simulation"]
+        portfolio_context.refresh(
+            db, user, idea, context=portfolio_context.snapshot(db, user, book)
+        )
+    else:
+        portfolio_context.refresh(db, user, idea)
     try:
         listed = {
             a["name"] for a in info("meta")["universe"] if not a.get("isDelisted")
@@ -331,7 +355,7 @@ def research(id: str, body: RequestId, user: User, db: DB):
                 source=source,
             )
         )
-    holdings = [p for p in rows(db, "positions", user, limit=None) if p["open"]]
+    news = brief([idea])
     return put(
         db,
         "research_results",
@@ -340,8 +364,10 @@ def research(id: str, body: RequestId, user: User, db: DB):
         dict(
             request_id=body.request_id,
             assets=assets,
-            news=brief([idea]),
+            news=news,
+            news_status="available" if news else "unavailable",
             holdings=holdings,
+            portfolio_context=idea.get("portfolio_context"),
             analysis=guided_review(
                 profile, idea=idea, assets=assets, holdings=holdings
             ),
@@ -355,14 +381,19 @@ def exposure(idea, positions, options):
     held = [x for x in positions if x["open"] and x["mode"] == "Simulation"]
     selected = idea["answers"].get("focus", "").lower()
     hypothetical = bool(re.search("hypothetical|假设|假如", selected))
-    if held and not hypothetical:
+    if (held or portfolio_context.personal(idea)) and not hypothetical:
         amount = sum(
             D(r["quantity"])
             * D(r.get("mark") or r["price"])
             * (1 if r["side"] == "buy" else -1)
             for r in held
         )
-        basis = "Net exposure across open simulation positions at last marks or entry prices. Each asset falls equally. The SPY comparison below is hypothetical."
+        basis = (
+            (idea.get("portfolio_context") or {}).get("summary")
+            or "Net exposure across open simulation positions at last marks or entry prices. Each asset falls equally. The SPY comparison below is hypothetical."
+        )
+        if not held:
+            basis = "Only simulated cash is held. Current market exposure and direct loss are $0.00. SPY proposals are hypothetical."
     else:
         amount = max(D(item["plan"]["amount"]) for item in options)
         basis = (
@@ -392,6 +423,13 @@ def exposure(idea, positions, options):
 def compare_idea(id: str, body: Comparison, user: User, db: DB):
     """Compare without authorizing, saving a replay, or changing plan state."""
     idea = get(db, "ideas", user, id)
+    book = portfolio_context.balances(db, user)
+    context = (
+        portfolio_context.snapshot(db, user, book)
+        if portfolio_context.personal(idea)
+        else None
+    )
+    portfolio_context.refresh(db, user, idea, context=context)
     profile = preferences(db, user)
     if body.strategy_ids:
         candidates = []
@@ -441,6 +479,7 @@ def compare_idea(id: str, body: Comparison, user: User, db: DB):
             ):
                 row[field] = report[field]
             for field in (
+                *ReplayInterpretation.model_fields,
                 "fees",
                 "slippage",
                 "closed_trade_count",
@@ -461,7 +500,8 @@ def compare_idea(id: str, body: Comparison, user: User, db: DB):
         start=end - 30 * DAY,
         end=end,
         rows=reports,
-        exposure=exposure(idea, rows(db, "positions", user, limit=None), candidates),
+        portfolio_context=idea.get("portfolio_context"),
+        exposure=exposure(idea, book["positions"], candidates),
         analysis=assessment(profile, idea=idea),
     )
 
@@ -590,7 +630,8 @@ def details(id: str, user: User, db: DB):
     responses={200: {"model": schemas["/strategies/{id}/versions"]}},
 )
 def edit(id: str, body: Edit, user: User, db: DB):
-    s = current(db, user, id, body)
+    # Never hold a strategy lock while waiting for model inference.
+    s = current(db, user, id, body, lock=False)
     position = get(db, "positions", user, id, None)
     if s["status"] in BUSY or (position and position["open"]):
         raise HTTPException(
@@ -607,6 +648,7 @@ def edit(id: str, body: Edit, user: User, db: DB):
     if body.restore_version:
         p = get(db, "strategy_versions", user, f"{id}:{body.restore_version}")["plan"]
     t = unicodedata.normalize("NFKC", body.instruction).lower().rstrip(".。!！").strip()
+    source = "Rules" if t else "Restore" if body.restore_version else "Patch"
     if t and (body.patch or body.restore_version):
         raise HTTPException(422, "Submit one change at a time")
     if re.fullmatch(r"(?:make (?:it|this) )?safer|(?:更|再)?(?:安全|稳健)(?:一点)?", t):
@@ -631,9 +673,11 @@ def edit(id: str, body: Edit, user: User, db: DB):
     ):
         p["entry"] = dict(op="all", children=[p["entry"], dict(op="friday")])
     elif t:
-        raise HTTPException(
-            422, "Unrecognized instruction. Try one change or edit the fields directly."
-        )
+        try:
+            changes, source = edits.amend(orig, body.instruction)
+            p.update(changes)
+        except ValueError as exc:
+            raise HTTPException(422, str(exc)) from None
     if {"reference", "reference_time"} & body.patch.keys():
         raise HTTPException(422, "Snapshot is immutable")
     p.update(body.patch)
@@ -662,6 +706,8 @@ def edit(id: str, body: Edit, user: User, db: DB):
         raise HTTPException(
             422, "Daily history needs a holding period of at least one day"
         )
+    if plan.mode == "Testnet" and intent_guard.simulation_only(s["original_idea"]):
+        raise HTTPException(422, "This idea explicitly requires simulation")
     if plan.mode == "Testnet" and (
         orig["mode"] != "Testnet" or not s.get("validated_testnet_origin")
     ):
@@ -673,6 +719,16 @@ def edit(id: str, body: Edit, user: User, db: DB):
         raise HTTPException(
             422,
             "No change recognized. Try double, safer, opposite, Friday or a stop loss.",
+        )
+    latest = current(db, user, id, body)
+    position = get(db, "positions", user, id, None)
+    if (
+        latest["status"] in BUSY
+        or latest["plan"] != orig
+        or (position and position["open"])
+    ):
+        raise HTTPException(
+            409, "The strategy changed during editing. Reload before continuing."
         )
     updated = save(
         db,
@@ -688,6 +744,7 @@ def edit(id: str, body: Edit, user: User, db: DB):
     return dict(
         **present(updated, body.request_id),
         analysis=assessment(preferences(db, user), strategy=updated),
+        edit_source=source,
         diff={k: [orig[k], v] for k, v in updated["plan"].items() if orig[k] != v},
     )
 
@@ -941,7 +998,18 @@ def explain(id: str, body: ExplainRequest, user: User, db: DB):
 def command(action):
     def run(id: str, body: Revision, user: User, db: DB):
         s = current(db, user, id, body)
+        transitions = {
+            "pause": {"ACTIVE": "PAUSED"},
+            "resume": {"PAUSED": "ACTIVE"},
+            "cancel": {"ACTIVE": "CANCELLED", "PAUSED": "CANCELLED"},
+            "close": {"MONITORING": "CLOSING", "PARTIALLY_FILLED": "CLOSING"},
+        }
+        state = transitions[action].get(s["status"])
+        if not state:
+            raise HTTPException(409, "Action unavailable in current state")
         if action == "resume":
+            if not (s.get("confirmation") or {}).get("confirmed_at"):
+                raise HTTPException(409, "Missing confirmation")
             plan = Plan(**s["plan"])
             if plan.expires_at and plan.expires_at <= now():
                 raise HTTPException(409, "Expired")
@@ -956,15 +1024,6 @@ def command(action):
                 readiness = venue.status(plan.side, plan.amount)
                 if not readiness["ready"]:
                     raise HTTPException(409, dict(execution_readiness=readiness))
-        transitions = {
-            "pause": {"ACTIVE": "PAUSED"},
-            "resume": {"PAUSED": "ACTIVE"},
-            "cancel": {"ACTIVE": "CANCELLED", "PAUSED": "CANCELLED"},
-            "close": {"MONITORING": "CLOSING", "PARTIALLY_FILLED": "CLOSING"},
-        }
-        state = transitions[action].get(s["status"])
-        if not state:
-            raise HTTPException(409, "Action unavailable in current state")
         s["status"] = state
         record(
             db,
