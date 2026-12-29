@@ -243,8 +243,8 @@ export function pose(state: FigureState, ground: Ground, look: Look = LOOKS.read
     if (index === 0) {
       // Agreeing: the near hand comes up, as when marking a tick.
       const up = Math.sin(clamp01(state.agree) * Math.PI)
-      upperAngle = lerp(upperAngle, 0.5, up)
-      elbowBend = lerp(elbowBend, 2.05, up)
+      upperAngle = lerp(upperAngle, 0.95, up)
+      elbowBend = lerp(elbowBend, 1.7, up)
       // Looking: the near hand rests at the hip.
       upperAngle = lerp(upperAngle, -0.28, state.look * 0.8)
       elbowBend = lerp(elbowBend, 0.75, state.look * 0.8)
