@@ -109,6 +109,10 @@ class WelcomeReplay(BaseModel):
         description="Whether a time-limit exit waited for a later open. Null for other outcomes.",
     )
     holding_note: str | None = None
+    replay_entry_policy: (
+        Literal["single_window", "daily_until_first_entry", "watch_only"] | None
+    ) = None
+    no_entry_reason: str | None = None
 
     label: str
     source: str

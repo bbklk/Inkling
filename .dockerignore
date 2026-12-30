@@ -7,3 +7,13 @@
 **/__pycache__
 !demo/
 !gateway.conf
+!contracts/index.ts
+!web/package.json
+!web/package-lock.json
+!web/index.html
+!web/vite.config.ts
+!web/playwright.config.ts
+!web/tsconfig.json
+!web/public/
+!web/src/
+!web/tests/

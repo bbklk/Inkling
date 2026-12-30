@@ -165,14 +165,15 @@ def observation_time(bar, crypto):
     return int(session.replace(hour=16, minute=0, second=0).timestamp())
 
 
-def _holding_summary(trades, requested, last_close, crypto):
+def _holding_summary(trades, requested, last_close, crypto, policy, triggered):
     """One replay can build one position through several entries, then close it once."""
     entries = sum(fill["role"] == "entry" for fill in trades)
     exits = len(trades) - entries
     status = "closed" if exits else "open" if entries else "no_entry"
     elapsed = actual = rounded = None
+    no_entry_reason = None
     if not entries:
-        note = "No entry filled, so no holding period was observed."
+        note = no_entry_reason = _no_entry_reason(policy, triggered, crypto)
     else:
         # All lots follow the first fill's clock. The last close marks an open
         # position without implying a sale or counting time after the sample.
@@ -201,7 +202,16 @@ def _holding_summary(trades, requested, last_close, crypto):
                     f"The {reason.lower()} signal led to a next-open exit after {actual} minutes. "
                     f"The requested holding limit was {requested} minutes."
                 )
+    if policy == "daily_until_first_entry":
+        scope = (
+            "Replay assumes a fresh authorization each UTC day until the first entry."
+        )
+        if entries:
+            scope += f" Entry filled on {day(trades[0]['time'])} UTC."
+        note = f"{scope} {note}"
     return {
+        "replay_entry_policy": policy,
+        "no_entry_reason": no_entry_reason,
         "entry_count": entries,
         "exit_count": exits,
         "fill_count": len(trades),
@@ -213,6 +223,28 @@ def _holding_summary(trades, requested, last_close, crypto):
         "holding_rounded_up": rounded,
         "holding_note": note,
     }
+
+
+def _entry_policy(plan):
+    if plan.mode == "Watch":
+        return "watch_only"
+    # The planner sets a UTC-midnight expiry for a "today" instruction.
+    return "daily_until_first_entry" if plan.expires_at is not None else "single_window"
+
+
+def _no_entry_reason(policy, triggered, crypto):
+    if policy == "watch_only":
+        return "Watch records alerts only and cannot fill orders."
+    if not triggered:
+        return "The entry condition never matched a completed bar in this window."
+    if policy == "daily_until_first_entry":
+        if not crypto:
+            return (
+                "Daily bars confirm the signal at the close. The next session "
+                "opens after that day's UTC deadline."
+            )
+        return "Every signal arrived on the last bar of its UTC day, too late for a same-day fill."
+    return "The first signal arrived on the final bar. No next open was available in this window."
 
 
 def replay(plan: Plan, days=30, end=None, series=None):
@@ -269,6 +301,8 @@ def replay(plan: Plan, days=30, end=None, series=None):
     fees = slippage = Decimal(0)
     unrounded = []
     pending = None
+    policy = _entry_policy(plan)
+    daily = policy == "daily_until_first_entry"
     exit_signal = None
     lots = []
     entered = 0
@@ -338,7 +372,7 @@ def replay(plan: Plan, days=30, end=None, series=None):
         if (
             pending is not None
             and entered < plan.installments
-            and (not plan.expires_at or day(pending) == d)
+            and (not daily or day(pending) == d)
         ):
             trade(b, True, pending, "Next open after " + plan.entry.op, b.open)
             entered += 1
@@ -377,11 +411,9 @@ def replay(plan: Plan, days=30, end=None, series=None):
                 first_hits[d] = dict(
                     date=d, signal_time=observed_at, reference=str(base)
                 )
-            if (
-                plan.mode != "Watch"
-                and not entered
-                and (not plan.expires_at or d == day(start))
-            ):
+            # Each UTC day can supply a fresh signal until the first entry.
+            # A previous day's expired signal can never carry into today's open.
+            if policy != "watch_only" and not entered:
                 pending = observed_at
         value = cash + sign * sum(q for _, q, _ in lots) * close
         unrounded.append(float(value))
@@ -400,10 +432,10 @@ def replay(plan: Plan, days=30, end=None, series=None):
     values = frame["value"].to_numpy()
     peaks = np.maximum.accumulate(np.r_[float(initial), values])[1:]
     drawdowns = 100 * (1 - values / peaks)
-    daily = np.array(
+    daily_equity = np.array(
         [values[j - 1] for j in list(day_index.values())[1:] + [len(values)]]
     )
-    changes = np.diff(np.r_[float(initial), daily])
+    changes = np.diff(np.r_[float(initial), daily_equity])
     pnl = value - initial
     digest = hashlib.sha256(
         "".join(b.model_dump_json() for b in bars).encode()
@@ -411,7 +443,12 @@ def replay(plan: Plan, days=30, end=None, series=None):
     # Crypto timestamps label the final second inclusively. Count the whole
     # bar. Daily equity observations already use the session close boundary.
     holding = _holding_summary(
-        trades, plan.exit_minutes, curve[-1]["as_of"] + int(crypto), crypto
+        trades,
+        plan.exit_minutes,
+        curve[-1]["as_of"] + int(crypto),
+        crypto,
+        policy,
+        bool(first_hits),
     )
     closed = holding["position_status"] == "closed"
     # No other strategies, balances or external cash flows enter this run.
@@ -489,9 +526,10 @@ def replay(plan: Plan, days=30, end=None, series=None):
             if reference["proxy"]
             else "A known instruction quote remains fixed throughout replay."
         )
-    if plan.expires_at:
+    if daily:
         data["assumptions"].append(
-            "The hypothetical authorization expires at the end of the first UTC day. A final-bar signal can expire before the next open."
+            "Replay assumes a new one-day authorization each UTC day until the first entry. "
+            "The next open must be on the signal day. The running rule expires once and does not renew."
         )
     if plan.mode == "Watch":
         data["assumptions"].append("Watch records triggers and holds cash throughout.")

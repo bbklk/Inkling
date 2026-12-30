@@ -1,14 +1,13 @@
 """Replay clock, reference and precision invariants on synthetic fixed prices."""
 
-from datetime import datetime, UTC
+from datetime import UTC, datetime
 
 import pytest
 from fastapi import HTTPException
 
 from inkling.history import DAY, replay
 from inkling.market import Bar
-from inkling.rules import Plan, Condition, matches
-
+from inkling.rules import Condition, Plan, matches
 
 START = int(datetime(2026, 1, 1, tzinfo=UTC).timestamp())
 
@@ -51,13 +50,90 @@ def test_midnight_resets_daily_basis_and_keeps_intraday_counts_separate():
         for v in [3, 5]
     ]
     assert a["trigger_days"] == 2 and b["trigger_days"] == 1
-    assert a["trades"] == b["trades"] == []
+    # The 23:45 bar cannot enter at midnight. Both scenarios enter only
+    # after a fresh trigger against the second day's open.
+    assert a["trades"] == b["trades"]
+    assert a["trades"][0]["signal_time"] == START + DAY + 1799
+    assert a["trades"][0]["time"] == START + DAY + 1800
     assert a["data_version"] == b["data_version"]
     assert [e["signal_time"] for e in a["daily_first_hits"]] == [
         START + DAY - 1,
         START + DAY + 1799,
     ]
     assert [e["reference"] for e in a["daily_first_hits"]] == ["100.0", "200.0"]
+
+
+def test_today_replay_renews_until_first_fill_only_and_keeps_live_expiry():
+    # Mirror the reported 30-day / 7-day pattern with synthetic prices.
+    days = {3, 4, 5, 7, 11, 13, 18, 21, 23, 25, 27}
+    bars = [
+        bar(i, low=96 if i // 96 in days and i % 96 == 2 else None)
+        for i in range(30 * 96)
+    ]
+    plan = Plan(
+        entry={"op": "drop", "value": 3}, amount="100", expires_at=START + 31 * DAY
+    )
+    original = plan.model_dump()
+    end = START + 30 * DAY
+    for window, count, first in ((30, 11, 3), (7, 3, 23)):
+        rows = bars[-96 * window :]
+        result = replay(plan, window, end, (rows, "fixture"))
+        without_today = replay(
+            plan.model_copy(update={"expires_at": None}), window, end, (rows, "fixture")
+        )
+        assert result["trigger_days"] == count
+        assert (
+            result["entry_count"]
+            == result["exit_count"]
+            == result["round_trip_count"]
+            == 1
+        )
+        assert result["fill_count"] == 2
+        assert result["trades"][0]["time"] == START + first * DAY + 2700
+        for field in (
+            "trades",
+            "data_version",
+            "fees",
+            "slippage",
+            "account_impact_usd",
+        ):
+            assert result[field] == without_today[field]
+        assert without_today["replay_entry_policy"] == "single_window"
+        assert result["replay_entry_policy"] == "daily_until_first_entry"
+        assert result["no_entry_reason"] is None
+        assert result["trigger_dates"][0] in result["holding_note"]
+        assert "each UTC day" in result["holding_note"]
+        assert "does not renew" in " ".join(result["assumptions"])
+    assert plan.model_dump() == original
+
+
+@pytest.mark.parametrize("last_hit", [None, 95, 191])
+def test_today_no_fill_explains_late_signal_vs_no_trigger(last_hit):
+    bars = [bar(i, low=96 if i == last_hit else None) for i in range(192)]
+    args = {"days": 2, "entry": {"op": "drop", "value": 3}}
+    today = run(bars, expires_at=START + 3 * DAY, **args)
+    assert today["fill_count"] == 0 and today["trigger_days"] == int(
+        last_hit is not None
+    )
+    assert today["no_entry_reason"] in today["holding_note"]
+    assert ("never matched" if last_hit is None else "same-day fill") in today[
+        "no_entry_reason"
+    ]
+    unlimited = run(bars, **args)
+    if last_hit == 95:
+        assert unlimited["trades"][0]["time"] == START + DAY
+    if last_hit == 191:
+        assert "final bar" in unlimited["no_entry_reason"]
+
+
+def test_today_expiry_does_not_close_an_existing_position_at_midnight():
+    bars = [bar(i, low=96 if i in (94, 97) else None) for i in range(192)]
+    result = run(bars, days=2, expires_at=START + DAY, entry={"op": "drop", "value": 3})
+    assert result["trigger_days"] == 2
+    entry, exit_ = result["trades"]
+    assert entry["time"] == START + DAY - 900
+    assert exit_["time"] == START + DAY
+    assert exit_["reason"] == "Holding limit"
 
 
 def test_fixed_reference_does_not_look_ahead():
@@ -84,6 +160,8 @@ def test_fixed_reference_does_not_look_ahead():
 def test_watch_has_alerts_without_fills():
     result = run([bar(i) for i in range(96)], mode="Watch")
     assert result["trigger_days"] == 1
+    assert result["replay_entry_policy"] == "watch_only"
+    assert "Watch" in result["no_entry_reason"]
     assert result["trades"] == []
     assert result["profit_loss"] == "0.00"
 

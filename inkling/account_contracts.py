@@ -225,6 +225,10 @@ class ReplayInterpretation(BaseModel):
     elapsed_hold_minutes: int | None = None
     holding_rounded_up: bool | None = None
     holding_note: str | None = None
+    replay_entry_policy: (
+        Literal["single_window", "daily_until_first_entry", "watch_only"] | None
+    ) = None
+    no_entry_reason: str | None = None
 
 
 class ReplaySummary(ReplayInterpretation):

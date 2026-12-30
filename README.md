@@ -22,7 +22,7 @@ Open **http://localhost:18481** in a modern browser. Use localhost for the secur
 3. Replay 30 days. Check the assumptions, mode, trigger and exit. Confirm the displayed version. The worker runs independently of the browser.
 4. Refresh after several seconds. Ask why, inspect the order and close an open position. Log out and sign back in to restore your notebook. Use another browser profile for Sam.
 
-The bundled browser focuses on this path. The broader research, profile and community endpoints are documented in [contracts](contracts/README.md). Send same-origin JSON with a session cookie and X-CSRF-Token. The preview has a dated fallback. Missing history blocks replay.
+The gateway builds the desktop client from `web/` with Node 24 and its npm lockfile. The Preview menu controls the idea route and illustrated figures. Open `/?preview=on` or `/?preview=off` to compare them. To run frontend tests locally, use `cd web && npm ci --ignore-scripts && npm test && npm run build`. The broader research, profile and community endpoints are documented in [contracts](contracts/README.md). Send same-origin JSON with a session cookie and X-CSRF-Token. The preview has a dated fallback. Missing history blocks replay.
 
 ## Choose an investor lens
 
@@ -53,7 +53,7 @@ For local API development, set DATABASE_URL to a dedicated PostgreSQL database u
 
 ## Reading a replay
 
-The chart starts with $10,000. The passive benchmark invests the same dollar budget. A daily trigger count is a separate diagnostic from a single hypothetical authorization. Signals inspect completed bars and fill at the following open. A five-minute hold rounds up to one 15-minute crypto bar. Fees and slippage are estimates. Funding, dividends, borrow costs and intrabar ordering are omitted. A short, selected window cannot establish an investment edge. No strategy is optimized on its displayed replay.
+The chart starts with $10,000. The passive benchmark invests the same dollar budget. For a “today” condition, the replay checks each completed UTC day until the first tradable signal with a same-day next open. It simulates one run. A live instruction still expires at the next UTC midnight and never renews. The trigger count covers the whole historical window. Signals inspect completed bars and fill at the following open. A five-minute hold rounds up to one 15-minute crypto bar. Fees and slippage are estimates. Funding, dividends, borrow costs and intrabar ordering are omitted. A short, selected window cannot establish an investment edge. No strategy is optimized on its displayed replay.
 
 ## Start with an opinion
 

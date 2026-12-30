@@ -87,7 +87,7 @@ interface SingleRunProps { backtest: Backtest; plan: Plan; stale: boolean; picke
 export const SingleRun = memo(function SingleRun({ backtest, plan, stale, picked, onPick }: SingleRunProps) {
   const trades = backtest.trades
   const symbol = backtest.symbol ?? plan.symbol
-  const firstDay = utcDay(backtest.start)
+  const legacyDay = plan.expires_at != null && !backtest.replay_entry_policy ? utcDay(backtest.start) : null
   const run = summarise(trades, plan.side)
   const counts = runCounts(backtest, plan.side)
   const acted = plan.side === 'buy' ? 'bought' : 'sold'
@@ -100,10 +100,12 @@ export const SingleRun = memo(function SingleRun({ backtest, plan, stale, picked
       : <>Watch only never places an order, and in this window there was nothing to tell you about.</>
   } else if (trades.length === 0 && backtest.trigger_days === 0) {
     words = <>The condition was never met, so the run would have {acted} nothing.</>
-  } else if (trades.length === 0 && plan.expires_at != null) {
+  } else if (trades.length === 0 && backtest.no_entry_reason) {
+    words = <>The run {acted} nothing. {backtest.no_entry_reason}</>
+  } else if (trades.length === 0 && legacyDay) {
     words = (
       <>
-        Your rule is for one day only. The replay starts it on the first day of the window, {firstDay}, and lets it end that midnight UTC.
+        Your rule is for one day only. The replay starts it on the first day of the window, {legacyDay}, and lets it end that midnight UTC.
         The condition was not met that day, so the run {acted} nothing, even though it was met on {plural(backtest.trigger_days, 'other day')}.
       </>
     )
@@ -115,8 +117,9 @@ export const SingleRun = memo(function SingleRun({ backtest, plan, stale, picked
       <>
         {plan.installments > 1
           ? <>This rule enters in up to {plan.installments} parts. The run {acted} {times(counts.entries)}.</>
-          : <>But this rule {plan.side === 'buy' ? 'buys' : 'sells'} once, so the run acts on the first hit only{first ? <>, on {utcDay(first.time)}</> : null}.{backtest.trigger_days > 1 && <> The other {plural(backtest.trigger_days - 1, 'day')} it was met are not traded.</>}</>}
-        {plan.expires_at != null && <> Because the rule is for one day only, the replay starts it on {firstDay} and ends it that midnight UTC.</>}
+          : <>But this rule {plan.side === 'buy' ? 'buys' : 'sells'} once, so the run takes the first eligible entry{first ? <>, on {utcDay(first.time)}</> : null}.{backtest.trigger_days > 1 && <> The other {plural(backtest.trigger_days - 1, 'day')} it was met are not traded.</>}</>}
+        {legacyDay && <> Because the rule is for one day only, the replay starts it on {legacyDay} and ends it that midnight UTC.</>}
+        {backtest.replay_entry_policy === 'daily_until_first_entry' && <> Once activated, the actual rule expires at midnight UTC and does not renew.</>}
         {counts.open && <> The position was still open when the window ended, so it is valued at the last price.</>}
       </>
     )

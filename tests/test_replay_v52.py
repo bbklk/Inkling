@@ -48,6 +48,9 @@ def test_trigger_days_are_independent_of_one_authorization(symbol):
         # The next session's open is outside the one-day authorization.
         assert limited["trigger_days"] == run["trigger_days"]
         assert limited["fill_count"] == 0 and limited["position_status"] == "no_entry"
+        assert limited["replay_entry_policy"] == "daily_until_first_entry"
+        assert "next session" in limited["no_entry_reason"]
+        assert limited["no_entry_reason"] in limited["holding_note"]
     else:
         assert "midpoint" in note and run["trigger_days"] == 30
 
@@ -213,3 +216,53 @@ def test_demo_copy_needs_its_own_replay_and_matching_execution_mode(monkeypatch)
     assert history["trigger_days"] == run["trigger_days"] == 30
     assert history["fill_count"] == run["fill_count"] == 2
     assert reply["evidence"]["fill_count"] == 0
+
+
+def test_today_refreshes_legacy_drafts_but_retains_confirmed_evidence(monkeypatch):
+    client = signup("Today")
+    user = client.get("/api/me/home").json()["user"]["id"]
+    monkeypatch.setattr(strategies, "info", lambda *_: {"ETH": "100"})
+    monkeypatch.setattr(MarketDataProvider, "history", staticmethod(candles))
+    idea = client.post(
+        "/api/ideas", json=dict(request_id="d", text="If ETH drops 3% today, buy $100.")
+    ).json()
+    url = "/api/ideas/" + idea["idea_id"]
+    for k, v in [
+        ("basis", "UTC open"),
+        ("mode", "Simulation"),
+        ("exit", "After 5 minutes"),
+    ]:
+        client.post(
+            url + "/answers", json=dict(request_id=k, field=k, answer=v)
+        ).raise_for_status()
+    plan = client.post(url + "/strategies", json=dict(request_id="plan")).json()[
+        "strategies"
+    ][0]
+    sid = plan["strategy_id"]
+    path = "/api/strategies/" + sid
+    ref = dict(request_id="one", strategy_id=sid, version=1)
+    confirm = ref | dict(idempotency_key="one-only", confirmed_version=1)
+
+    def legacy():
+        with Session(db.engine) as session, session.begin():
+            key = f"{sid}:1:30"
+            saved = db.get(session, "backtest_runs", user, key)
+            saved.pop("replay_entry_policy")
+            db.put(session, "backtest_runs", user, key, saved)
+
+    client.post(path + "/backtest", json=ref).raise_for_status()
+    legacy()
+    assert client.get(path).json()["backtest"] is None
+    assert client.post(path + "/activate", json=confirm).status_code == 409
+    fresh = client.post(
+        path + "/backtest", json=ref | dict(request_id="refresh")
+    ).json()
+    assert fresh["replay_entry_policy"] == "daily_until_first_entry"
+    why = ask(client, path, ref, "Explain the replay")
+    assert "live deadline does not renew" in why["evidence"]["historical"]["note"]
+    assert why["evidence"]["fill_count"] == 0
+    active = client.post(path + "/activate", json=confirm).json()
+    assert active["plan"]["expires_at"] == (idea["created_at"] // DAY + 1) * DAY
+    legacy()
+    assert "replay_entry_policy" not in client.get(path).json()["backtest"]
+    assert "replay_entry_policy" not in client.post(path + "/backtest", json=ref).json()

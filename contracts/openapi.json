@@ -2168,6 +2168,33 @@
             ],
             "title": "Holding Note"
           },
+          "replay_entry_policy": {
+            "anyOf": [
+              {
+                "type": "string",
+                "enum": [
+                  "single_window",
+                  "daily_until_first_entry",
+                  "watch_only"
+                ]
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Replay Entry Policy"
+          },
+          "no_entry_reason": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "No Entry Reason"
+          },
           "data_version": {
             "type": "string",
             "title": "Data Version"
@@ -2833,6 +2860,33 @@
             ],
             "title": "Holding Note"
           },
+          "replay_entry_policy": {
+            "anyOf": [
+              {
+                "type": "string",
+                "enum": [
+                  "single_window",
+                  "daily_until_first_entry",
+                  "watch_only"
+                ]
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Replay Entry Policy"
+          },
+          "no_entry_reason": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "No Entry Reason"
+          },
           "data_version": {
             "type": "string",
             "title": "Data Version"
@@ -3301,6 +3355,33 @@
               }
             ],
             "title": "Holding Note"
+          },
+          "replay_entry_policy": {
+            "anyOf": [
+              {
+                "type": "string",
+                "enum": [
+                  "single_window",
+                  "daily_until_first_entry",
+                  "watch_only"
+                ]
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Replay Entry Policy"
+          },
+          "no_entry_reason": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "No Entry Reason"
           },
           "replay_version": {
             "anyOf": [
@@ -7254,6 +7335,33 @@
             ],
             "title": "Holding Note"
           },
+          "replay_entry_policy": {
+            "anyOf": [
+              {
+                "type": "string",
+                "enum": [
+                  "single_window",
+                  "daily_until_first_entry",
+                  "watch_only"
+                ]
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Replay Entry Policy"
+          },
+          "no_entry_reason": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "No Entry Reason"
+          },
           "data_version": {
             "anyOf": [
               {
@@ -8106,6 +8214,33 @@
               }
             ],
             "title": "Holding Note"
+          },
+          "replay_entry_policy": {
+            "anyOf": [
+              {
+                "type": "string",
+                "enum": [
+                  "single_window",
+                  "daily_until_first_entry",
+                  "watch_only"
+                ]
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Replay Entry Policy"
+          },
+          "no_entry_reason": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "No Entry Reason"
           },
           "data_version": {
             "type": "string",
@@ -9597,6 +9732,33 @@
             ],
             "title": "Holding Note"
           },
+          "replay_entry_policy": {
+            "anyOf": [
+              {
+                "type": "string",
+                "enum": [
+                  "single_window",
+                  "daily_until_first_entry",
+                  "watch_only"
+                ]
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Replay Entry Policy"
+          },
+          "no_entry_reason": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "No Entry Reason"
+          },
           "replay_version": {
             "anyOf": [
               {
@@ -10141,6 +10303,33 @@
               }
             ],
             "title": "Holding Note"
+          },
+          "replay_entry_policy": {
+            "anyOf": [
+              {
+                "type": "string",
+                "enum": [
+                  "single_window",
+                  "daily_until_first_entry",
+                  "watch_only"
+                ]
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Replay Entry Policy"
+          },
+          "no_entry_reason": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "No Entry Reason"
           },
           "label": {
             "type": "string",

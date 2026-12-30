@@ -681,10 +681,24 @@ def generate(id: str, body: IdeaWrite, user: User, db: DB):
     )
 
 
+def obsolete_today_replay(strategy, run):
+    # Keep the exact historical record for confirmed plans. Drafts can refresh
+    # via the normal missing-replay path without rewriting any stored evidence.
+    return bool(
+        run
+        and not strategy.get("confirmation")
+        and strategy["plan"].get("expires_at") is not None
+        and strategy["plan"]["mode"] != "Watch"
+        and run.get("replay_entry_policy") != "daily_until_first_entry"
+    )
+
+
 @router.get("/strategies/{id}", responses={200: {"model": schemas["/strategies/{id}"]}})
 def details(id: str, user: User, db: DB):
     s = get(db, "strategies", user, id)
     history = get(db, "backtest_runs", user, f"{id}:{s['version']}:30", None)
+    if obsolete_today_replay(s, history):
+        history = None
     if history:
         history.pop("reviewed_plan", None)
         history = dict(
@@ -939,6 +953,7 @@ def activate(id: str, body: Activation, user: User, db: DB):
     snapshot = get(db, "strategy_versions", user, f"{id}:{body.version}", None)
     if (
         not audit
+        or obsolete_today_replay(s, audit)
         or not snapshot
         or snapshot.get("plan") != s["plan"]
         or audit.get("reviewed_plan") != s["plan"]

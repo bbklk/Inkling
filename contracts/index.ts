@@ -197,6 +197,8 @@ export interface ReplayCosts {
   elapsed_hold_minutes?: number | null
   holding_rounded_up?: boolean | null
   holding_note?: string | null
+  replay_entry_policy?: 'single_window' | 'daily_until_first_entry' | 'watch_only' | null
+  no_entry_reason?: string | null
   replay_version?: number | null
   fees?: Money | null
   slippage?: Money | null

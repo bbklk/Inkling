@@ -170,6 +170,16 @@ def _review(db, user, s, p):
         f"One hypothetical run produced {history.fill_count} simulated fills. "
         + sampling_note(p.symbol)
     )
+    if run.get("replay_entry_policy") == "daily_until_first_entry":
+        history.note += " The replay checks each UTC day until the first eligible entry. The live deadline does not renew."
+        if run.get("no_entry_reason"):
+            history.note += " " + run["no_entry_reason"]
+    elif (
+        p.expires_at is not None
+        and p.mode != "Watch"
+        and not run.get("replay_entry_policy")
+    ):
+        history.note += " This saved replay used only the first UTC day for entry."
     return rationale, history, run
 
 
