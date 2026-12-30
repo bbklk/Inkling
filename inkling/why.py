@@ -1,7 +1,8 @@
 """Explain one authorized revision from stored evidence without fetching quotes."""
 
 import re
-from decimal import Decimal
+from datetime import UTC, datetime
+from decimal import ROUND_HALF_UP, Decimal
 from typing import Literal
 
 from pydantic import BaseModel, ValidationError
@@ -51,6 +52,10 @@ def _question(text):
         q,
     ):
         return "pending"
+    if re.search(r"\balert(?:ed|s)?\b|提醒", q) and not re.search(
+        r"建议|推荐|recommend|suggest|replay|backtest|回测", q
+    ):
+        return "execution"
     if re.search(
         r"建议|推荐|选[择了]|依据|理由|recommend|suggest|propos|rationale|choose|chose|why this",
         q,
@@ -59,6 +64,13 @@ def _question(text):
     if re.search(r"回测|历史|触发日|backtest|replay|historical|trigger days", q):
         return "history"
     return "execution"
+
+
+def _usd(value, places=2):
+    amount = Decimal(str(value)).quantize(
+        Decimal(1).scaleb(-places), rounding=ROUND_HALF_UP
+    )
+    return f"${amount:,.{places}f}"
 
 
 def _condition(c, base):
@@ -71,8 +83,8 @@ def _condition(c, base):
     return {
         "now": "the next eligible check",
         "drop": f"price falls at least {v}% from {base}",
-        "below": f"price is at or below ${v}",
-        "above": f"price is at or above ${v}",
+        "below": f"price is at or below {_usd(c.value)}",
+        "above": f"price is at or above {_usd(c.value)}",
         "rsi_below": f"RSI({n}) is below {v}",
         "rsi_above": f"RSI({n}) is above {v}",
         "rsi_recovery": f"RSI({n}) crosses up to or above {v}",
@@ -84,11 +96,14 @@ def _condition(c, base):
     }[c.op]
 
 
-def _rule(p):
-    base = "the UTC open" if p.symbol in CRYPTO else "the session open"
+def _basis(p):
     if p.basis == "instruction":
-        base = "the instruction quote"
-    condition = _condition(p.entry, base)
+        return "the instruction quote"
+    return "the UTC open" if p.symbol in CRYPTO else "the session open"
+
+
+def _rule(p):
+    condition = _condition(p.entry, _basis(p))
     if p.mode == "Watch":
         return f"Alert only for {p.symbol}. Condition is {condition}."
     rule = f"{p.side.capitalize()} ${p.amount} of {p.symbol}. Entry condition is {condition}."
@@ -183,33 +198,60 @@ def _review(db, user, s, p):
     return rationale, history, run
 
 
+def _when(row):
+    if not isinstance(row.get("time"), int):
+        return ""
+    return datetime.fromtimestamp(row["time"], UTC).strftime(
+        " at %H:%M:%S UTC on %Y-%m-%d"
+    )
+
+
 def _last_sample(p, check):
     if not check:
-        return "No sampled price is recorded yet."
+        return f"I'm still waiting for the first price check for {p.symbol}. No sampled price is recorded yet."
     px = Decimal(check["price"])
-    message = f"The last sampled price was ${px}."
+    message = f"When I last checked{_when(check)}, {p.symbol} was {_usd(px)}"
     if p.entry.op in ("drop", "below", "above"):
         target = Decimal(str(p.entry.value))
+        basis = ""
         if p.entry.op == "drop":
             if not check.get("reference"):
-                return message + " The reference price is missing."
+                return message + ". The reference price is missing."
             base = Decimal(check["reference"])
             target = base * (1 - target / 100)
-            message += f" The reference was ${base}."
+            basis = f" for a {p.entry.value:g}% drop from {_basis(p)} of {_usd(base)}"
         above = p.entry.op == "above"
         met = px >= target if above else px <= target
         direction = "at or above" if above else "at or below"
-        message += f" The rule requires a price {direction} ${target}."
-        message += (
-            " This sample met the price condition."
-            if met
-            else " This sample missed the threshold."
-        )
+        if met:
+            message += f", which met your threshold{basis}. Your rule requires a price {direction} {_usd(target)}."
+        else:
+            message += f", so it missed your {_usd(target)} threshold{basis}. Your rule requires a price {direction} that level."
         if p.entry.op == "drop":
             message += " " + sampling_note(p.symbol)
-    elif p.entry.op != "now":
-        message += " The price alone cannot verify the full entry rule."
-    return message
+        return message
+    if p.entry.op == "now":
+        return message + "."
+    return message + ", but the price alone cannot verify your full rule."
+
+
+def _fill_cause(p, receipt):
+    reason = (receipt or {}).get("reason")
+    if reason == p.entry.op:
+        if reason == "drop":
+            return (
+                f" because {p.symbol} fell at least {p.entry.value:g}% from {_basis(p)}"
+            )
+        if reason == "now":
+            return " because your rule called for an immediate entry"
+        return " because your entry condition was met"
+    return {
+        "Requested close": " because a close was requested",
+        "Holding limit": " because your holding limit was reached",
+        "Stop loss": " because your stop loss triggered",
+        "Take profit": " because your take-profit target was reached",
+        "Scheduled entry": " because the next scheduled installment was due",
+    }.get(reason, "")
 
 
 def _execution(s, p, trail, fills, question):
@@ -230,14 +272,18 @@ def _execution(s, p, trail, fills, question):
             ),
             None,
         )
+        actor = "The simulation" if p.mode == "Simulation" else "Your testnet order"
+        verb = "bought" if last["side"] == "buy" else "sold"
         text = (
-            f"Latest {p.mode} {last['side']} fill was {last['quantity']} {p.symbol} "
-            f"at ${last['price']}, fee ${last['fee']}."
+            f"{actor} {verb} {last['quantity']} {p.symbol} at {_usd(last['price'])}"
+            f"{_when(last)}{_fill_cause(p, receipt)}. "
+            f"The fee for this {p.mode} {last['side']} fill was {_usd(last['fee'], 4)}."
         )
         if receipt and receipt.get("reason"):
-            text += f" Recorded reason was {receipt['reason']}."
             if receipt["reason"] == p.entry.op:
                 text += " " + _rule(p)
+            elif receipt["reason"] == "Requested close" or not _fill_cause(p, receipt):
+                text += f" Recorded reason was {receipt['reason']}."
             # Simulation records the trigger immediately before booking. Testnet
             # records it immediately before submission of the matching order.
             match = (
@@ -265,7 +311,7 @@ def _execution(s, p, trail, fills, question):
                     and trigger.get("cloid", last["cloid"]) == last["cloid"]
                     and trigger.get("price")
                 ):
-                    text += f" The sampled trigger price was ${trigger['price']}."
+                    text += f" The sampled trigger price was {_usd(trigger['price'])}."
         else:
             text += " No matching execution reason was recorded."
         if receipt and receipt["type"] == "PARTIALLY_FILLED":
@@ -277,13 +323,17 @@ def _execution(s, p, trail, fills, question):
     event = next((e for e in reversed(trail) if e["type"] == state), None)
     if state in _UNRESOLVED_ORDER:
         return _UNRESOLVED_ORDER[state], event
-    prefix = f"No {side + ' ' if side else ''}fill is recorded for this version. "
+    prefix = f"No {side + ' ' if side else ''}fill is recorded for this version."
     if p.mode == "Watch":
-        prefix = "Watch mode cannot submit orders. "
+        prefix = "This rule only watches prices and cannot submit orders."
         if state == "CLOSED" and event and event.get("action") == "alert":
-            return prefix + "The alert fired.", event
+            price = f" at {_usd(event['price'])}" if event.get("price") else ""
+            return (
+                f"Your alert fired{_when(event)} because {p.symbol} met your condition{price}. {prefix}",
+                event,
+            )
     if state == "ACTIVE":
-        return prefix + _last_sample(p, s.get("last_check")) + " " + _rule(p), event
+        return f"{_last_sample(p, s.get('last_check'))} {prefix} {_rule(p)}", event
     message = {
         "READY": "Review and replay this version before confirming it.",
         "AWAITING_CONFIRMATION": "This version still needs confirmation.",
@@ -297,7 +347,7 @@ def _execution(s, p, trail, fills, question):
     }.get(state, "No further execution reason was verified.")
     if event and state in ("REJECTED", "EXPIRED") and event.get("reason"):
         message += f" Recorded reason was {event['reason']}."
-    return prefix + message, event
+    return f"{message} {prefix}", event
 
 
 def explain_version(db, user, s, question):
@@ -367,9 +417,10 @@ def explain_version(db, user, s, question):
         fill_count=len(fills),
         last_check_time=(s.get("last_check") or {}).get("time"),
     )
-    summary = f"Version {version} in {p.mode} has {len(fills)} recorded {'fill' if len(fills) == 1 else 'fills'}. {reason}"
+    summary = reason
     if kind in ("recommendation", "history"):
         summary += " " + execution
+    summary += f" Version {version} in {p.mode} has {len(fills)} recorded {'fill' if len(fills) == 1 else 'fills'}."
     return {
         "status": s["status"],
         "reason": reason,

@@ -777,11 +777,28 @@ def suggestions(idea):
             )
         if len(re.findall(r"below|above|高于|低于", t)) > 1:
             raise ValueError("Use a structured rule for multiple price bounds")
-        if basic["mode"] != "Watch":
+        rationale = "Proposed interpretation. Verify amount, entry and exit."
+        if (
+            basic["mode"] == "Simulation"
+            and u["intent"] == "Market Opinion"
+            and intent_guard.crowd_opinion(intent_guard.without_mode(t))
+        ):
+            # No measurable crowd signal or existing holding was supplied.
+            # Only simulate the user's completed clarification, never defaults.
+            missing = question(u, a)
+            if missing:
+                raise ValueError(
+                    f"Answer {missing['field']} before simulating this view"
+                )
+            rationale = (
+                "This simulation uses your answers. It does not detect crowd behavior "
+                "or assume an existing position to close."
+            )
+        elif basic["mode"] != "Watch":
             intent_guard.check_order(intent_guard.without_mode(t), entry)
         add(
             basic["symbol"] + " " + basic["side"],
-            "Proposed interpretation. Verify amount, entry and exit.",
+            rationale,
             entry=entry,
             basis="instruction"
             if a.get("basis") == "Instruction price"

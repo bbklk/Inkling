@@ -86,6 +86,14 @@ def _check_clause(text, *, drop=False, friday=False, limit=False, conditional=Tr
 
 
 def check_order(text, entry):
+    # These are timing synonyms for a proposed immediate entry only. Keep the
+    # original text intact for Testnet eligibility and origin verification.
+    if entry.op == "now":
+        text, immediate = re.subn(
+            r"\b(?:right\s+(?:away|now)|immediately)\b|马上|立刻|立即", " ", text
+        )
+        if immediate and len(_SYMBOL.findall(text)) > 1:
+            raise ValueError("Specify one asset for an immediate order")
     terms = entry.children if entry.op == "all" else [entry]
     ops = {term.op for term in terms}
     _check_clause(
@@ -94,6 +102,18 @@ def check_order(text, entry):
         friday="friday" in ops,
         limit=bool(ops & {"below", "above"}),
         conditional=entry.op != "now" and not _ETH_VIEW.fullmatch(text.strip(" .。")),
+    )
+
+
+def crowd_opinion(text):
+    """A contrarian view supplies context, never a side or an entry signal."""
+    return bool(
+        re.fullmatch(
+            r"(?:每?当)?(?:大家|所有人|别人|人们)(?:都)?(?:在)?(?:抢着|争着|争相|急着|纷纷)?上车"
+            r"(?:的时候|时)?,?(?:我)?(?:想|宁愿|更愿意|打算)?(?:先)?下车"
+            r"(?:等一等|等等|等一下|等一会儿?)?[。.!]?",
+            re.sub(r"\s+", "", text),
+        )
     )
 
 

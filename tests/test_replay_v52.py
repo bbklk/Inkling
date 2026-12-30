@@ -140,11 +140,18 @@ def test_touch_during_replay_is_not_a_runtime_fill(monkeypatch, mode):
     assert all(
         word in reply["reason"] for word in ["$98", "$97", "missed", "brief touch"]
     )
+    assert reply["reason"].startswith("When I last checked")
+    assert reply["summary"].startswith(reply["reason"])
     sample("97")
     reply = ask(client, path, body, "Why did it buy?")
     evidence = reply["evidence"]
     if mode == "Watch":
         assert evidence["fill_count"] == 0
+        assert reply["reason"].startswith("Your alert fired at ")
+        assert "because ETH met your condition at $97.00" in reply["reason"]
+        stale = ask(client, path, body, "Why haven't you alerted me yet?")
+        assert stale["summary"].startswith(reply["reason"])
+        assert stale["events"] == reply["events"]
         assert (
             "cannot submit orders" in reply["reason"]
             and "alert fired" in reply["reason"]
@@ -157,7 +164,8 @@ def test_touch_during_replay_is_not_a_runtime_fill(monkeypatch, mode):
             "Simulation buy fill" in reply["reason"]
             and "trigger price was $97." in reply["reason"]
         )
-        assert reply["fills"][0]["price"] in reply["reason"]
+        assert reply["fills"][0]["price"] == "97.0485"
+        assert "$97.05" in reply["reason"] and "fell at least 3%" in reply["reason"]
         assert "No sell fill" in ask(client, path, body, "为什么还没卖？")["reason"]
 
 
@@ -266,3 +274,29 @@ def test_today_refreshes_legacy_drafts_but_retains_confirmed_evidence(monkeypatc
     legacy()
     assert "replay_entry_policy" not in client.get(path).json()["backtest"]
     assert "replay_entry_policy" not in client.post(path + "/backtest", json=ref).json()
+
+
+def test_why_formats_immediate_fill_without_changing_the_receipt():
+    client = signup("Alex")
+    user = client.get("/api/me/home").json()["user"]["id"]
+    with Session(db.engine) as session, session.begin():
+        s = strategies.save(session, user, "Buy ETH", "ETH", "Immediate entry.", Plan())
+        sid = s["strategy_id"]
+        db.put(session, "strategies", user, sid, s | {"status": "MONITORING"})
+        order = {"strategy_id": sid, "version": 1, "cloid": "first", "side": "buy"}
+        fill = order | {
+            "time": 1,
+            "quantity": "0.0129",
+            "price": "1538.919075",
+            "fee": "0.008933425230375",
+        }
+        db.put(session, "fills", user, "first", fill)
+        db.record(session, user, "FILLED", reason="now", **order)
+    body = {"strategy_id": sid, "version": 1, "request_id": "why"}
+    reply = ask(client, "/api/strategies/" + sid, body, "Why did you buy?")
+    assert reply["fills"] == [fill]
+    assert reply["summary"].startswith(reply["reason"])
+    assert reply["reason"].startswith("The simulation bought 0.0129 ETH at $1,538.92")
+    assert "00:00:01 UTC" in reply["reason"] and "$0.0089" in reply["reason"]
+    assert "immediate entry" in reply["reason"] and "now" not in reply["reason"]
+    assert reply["events"][-1]["reason"] == "now"
